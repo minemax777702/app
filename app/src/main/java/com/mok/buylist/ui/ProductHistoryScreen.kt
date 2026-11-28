@@ -213,23 +213,19 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         var draftPeriod by remember { mutableStateOf(pricePeriod) }
         var draftStore by remember { mutableStateOf(priceStoreFilter) }
         var draftUnit by remember { mutableStateOf(effectiveUnit) }
-        AppSheet(onDismissRequest = { priceFiltersOpen = false }, containerColor = p.sheet,
-            title = { SheetHeader("Фильтры графика") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FilterSelect("Период", draftPeriod.title, PricePeriod.entries.map { it.title }) { draftPeriod = PricePeriod.entries[it] }
-                    val ids = listOf<String?>(null) + rows.map { it.storeId }.distinct()
-                    FilterSelect("Магазин", storeLabel(draftStore), ids.map(::storeLabel)) { draftStore = ids[it] }
-                    FilterSelect("Единица цены", if (draftUnit == "kg") "За кг" else "За штуку", listOf("За штуку", "За кг")) {
-                        draftUnit = if (it == 1) "kg" else "piece"
-                    }
-                    TextButton(onClick = { draftPeriod = PricePeriod.MONTH; draftStore = null; draftUnit = if (ownProduct?.isWeighted == true) "kg" else "piece" }) {
-                        Text("Сбросить фильтры", color = p.text)
-                    }
-                }
-            }, confirmButton = { SheetActionButton(onClick = {
-                pricePeriod = draftPeriod; priceStoreFilter = draftStore; priceUnit = draftUnit; priceFiltersOpen = false
-            }) { Text("Применить") } })
+        FreshCutFilterSheet(
+            title = "Фильтры графика",
+            onDismiss = { priceFiltersOpen = false },
+            onReset = { draftPeriod = PricePeriod.MONTH; draftStore = null; draftUnit = if (ownProduct?.isWeighted == true) "kg" else "piece" },
+            onApply = { pricePeriod = draftPeriod; priceStoreFilter = draftStore; priceUnit = draftUnit; priceFiltersOpen = false },
+        ) {
+            FilterSelect("Период", draftPeriod.title, PricePeriod.entries.map { it.title }) { draftPeriod = PricePeriod.entries[it] }
+            val ids = listOf<String?>(null) + rows.map { it.storeId }.distinct()
+            FilterSelect("Магазин", storeLabel(draftStore), ids.map(::storeLabel)) { draftStore = ids[it] }
+            FilterSelect("Единица цены", if (draftUnit == "kg") "За кг" else "За штуку", listOf("За штуку", "За кг")) {
+                draftUnit = if (it == 1) "kg" else "piece"
+            }
+        }
     }
     val periodRows = remember(pricedRows, pricePeriod, today, zone) {
         pricesForPeriod(pricedRows, pricePeriod, today, zone)
@@ -708,7 +704,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             if (detailTab == 0) item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     FreshCutSectionTitle("Динамика цен", Modifier.weight(1f))
-                    TextButton(onClick = { priceFiltersOpen = true }) { Text("Фильтры", color = p.text) }
+                    FreshCutFilterAction(onClick = { priceFiltersOpen = true })
                 }
                 HistoryCard {
                     Text("${pricePeriod.title} · ${storeLabel(priceStoreFilter)} · ${if (effectiveUnit == "kg") "за кг" else "за шт."}",
