@@ -167,12 +167,16 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 FreshCutToolbarAction(R.drawable.ic_shield,"Безопасность",
                     {passkeySheet=true},enabled=!busy)
             }} else null)
-        if (pendingCount > 0) Text("Ожидают синхронизации: $pendingCount",color=p.textSecondary,fontSize=13.sp)
-        status?.let { message ->
-            FreshCutStatusCard(message,
-                if (pendingCount > 0) "Изменения ожидают синхронизации." else "Можно повторить синхронизацию.",
-                if (busy) "Подключение…" else "Повторить", { perform { cloud.refresh() } },
-                warning = true, enabled = !busy)
+        if (pendingCount > 0 || status != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                androidx.compose.material3.TextButton(onClick = { perform { cloud.refresh() } }, enabled = !busy) {
+                    if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = p.textSecondary, strokeWidth = 2.dp)
+                    else Icon(painterResource(R.drawable.ic_info), null, Modifier.size(18.dp), tint = p.textSecondary)
+                    Spacer(Modifier.width(6.dp))
+                    Text(status ?: "Синхронизация", color = p.textSecondary, fontSize = 12.sp)
+                    if (pendingCount > 0) Text(" · $pendingCount", color = p.textSecondary, fontSize = 12.sp)
+                }
+            }
         }
         val tabs = if(adminOnly) listOf("Пользователи","Группы") else listOf("Списки","Группы")
         val selectedTab = tab.coerceAtMost(tabs.lastIndex)
@@ -369,7 +373,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                             }
                         }
                     }
-                    if(pendingCount>0 && row!=null && pendingRemoval==null && !discardName) Text("Изменения ожидают синхронизации",color=p.textSecondary,fontSize=12.sp)
+
                 }
             },confirmButton={
                 val removal = pendingRemoval
