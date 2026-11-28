@@ -15,8 +15,8 @@ HEAD = "b" * 40
 class ScopeTests(unittest.TestCase):
     def test_unique_scenario_groups(self):
         names = [name for group in scope.UI.values() for name in group]
-        self.assertEqual(len(names), 50)
-        self.assertEqual(len(set(names)), 50)
+        self.assertEqual(len(names), len(set(names)))
+        self.assertIn("notifications-populated", scope.UI["shopping"])
         self.assertIn("group-list-edit", scope.UI["groups"])
 
     def test_legacy_partial_manifest_retains_only_complete_groups(self):
