@@ -65,6 +65,17 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     var addingMembers by remember { mutableStateOf(false) }
     var leavingGroup by remember { mutableStateOf<CloudGroup?>(null) }
     var newListGroup by remember { mutableStateOf<String?>(null) }
+    fun closeListEditor() {
+        val parentId = newListGroup
+        listSheet = false
+        newListGroup = null
+        editingList = null
+        if (parentId != null) {
+            editingGroup = directory.groups.firstOrNull { it.id == parentId }
+            groupSheet = editingGroup != null
+            addingMembers = false
+        }
+    }
     var deletion by remember { mutableStateOf<Pair<String, suspend () -> Unit>?>(null) }
     var discardEditor by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun perform(action: suspend () -> Unit) {
@@ -218,10 +229,10 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         val canEditVisibility = directory.canEditMemberVisibility(group)
         val visibilityChanged = canEditVisibility && membersVisibility != (row?.membersVisibility ?: "all_members")
         val listChanged = title.trim()!=row?.name.orEmpty() || group!=(row?.group ?: newListGroup) || visibilityChanged
-        AppSheet(onDismissRequest={if(listChanged) discardEditor={listSheet=false} else listSheet=false},containerColor=p.sheet,title={SheetHeader(if(row==null)"Новый список" else "Список")},text={
+        AppSheet(onDismissRequest={if(!busy) { if(listChanged) discardEditor={closeListEditor()} else closeListEditor() }},containerColor=p.sheet,title={SheetHeader(if(row==null)"Новый список" else "Список")},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
                 SheetTextField(title,{title=it.take(100)},"Название")
-                if(row==null){
+                if(row==null && newListGroup==null){
                     val choices=directory.groups.filter{directory.participates(it)}
                     FilterSelect("Группа",choices.firstOrNull{it.id==group}?.name ?: "Личный",listOf("Личный")+choices.map{it.name}) { index -> group=choices.getOrNull(index-1)?.id }
                 }
@@ -246,10 +257,10 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         },required=busy,confirmButton={
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 if(row!=null) Box(Modifier.weight(1f)) {
-                    SheetDeleteButton("Удалить",{listSheet=false;deletion="Удалить список?" to suspend { cloud.removeList(row.id);notifyPending("Список удалён · ${row.name}") }},enabled=!busy && !listChanged)
+                    SheetDeleteButton("Удалить",{deletion="Удалить список?" to suspend { cloud.removeList(row.id);notifyPending("Список удалён · ${row.name}");closeListEditor() }},enabled=!busy && !listChanged)
                 }
                 Box(Modifier.weight(1f)) {
-                    SheetActionButton(onClick={perform{cloud.saveList(row?.id,title,group,if(visibilityChanged) membersVisibility else null);notifyPending((if(row==null) "Список создан" else "Список изменён")+" · "+title.trim());listSheet=false}},enabled=!busy && title.isNotBlank() && (row==null || listChanged)){Text("Сохранить")}
+                    SheetActionButton(onClick={perform{cloud.saveList(row?.id,title,group,if(visibilityChanged) membersVisibility else null);notifyPending((if(row==null) "Список создан" else "Список изменён")+" · "+title.trim());closeListEditor()}},enabled=!busy && title.isNotBlank() && (row==null || listChanged)){Text("Сохранить")}
                 }
             }
         })
@@ -404,7 +415,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         val candidates = directory.people.filter { it.id != me.id && it.active &&
             directory.members.any { member -> member.group == row.id && member.user == it.id } }
         var successor by remember(row.id) { mutableStateOf<String?>(null) }
-        AppSheet(onDismissRequest={if(!busy)leavingGroup=null},containerColor=p.sheet,
+        AppSheet(onDismissRequest={if(!busy){leavingGroup=null;editingGroup=row;groupSheet=true}},containerColor=p.sheet,
             title={SheetHeader("Выйти из группы?")},text={
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text(row.name,color=p.text,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
