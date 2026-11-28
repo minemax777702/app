@@ -175,12 +175,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         }
         if (!catalogReady && rows.isEmpty() && ownRows.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-                    androidx.compose.material3.CircularProgressIndicator(color = p.textSecondary)
-                    Text("Загружаем каталог…", color = p.textSecondary, fontSize = 14.sp)
-                }
-            }
+            FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
         } else if (rows.isEmpty() && ownRows.isEmpty()) {
             FreshCutEmptyState(
                 icon = if (query.isBlank()) R.drawable.ic_package else R.drawable.ic_search,
