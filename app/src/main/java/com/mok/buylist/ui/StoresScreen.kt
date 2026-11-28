@@ -99,6 +99,7 @@ internal fun StoresScreen(
     var shopName by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var discardStoreEdit by remember { mutableStateOf(false) }
     var choosingProduct by remember { mutableStateOf(false) }
     var creatingStoreProduct by remember { mutableStateOf(false) }
     var chosenProductKey by remember { mutableStateOf<String?>(null) }
@@ -264,6 +265,7 @@ internal fun StoresScreen(
         AppSheet(
             onDismissRequest = { choosingProduct = false },
             required = saving,
+            required = saving,
             containerColor = p.sheet,
             title = { SheetHeader(if (chosen == null) "Товар магазина" else "Цена в магазине") },
             text = {
@@ -369,7 +371,8 @@ internal fun StoresScreen(
     if (creating || editing != null) {
         val current = editing
         AppSheet(
-            onDismissRequest = { creating = false; editing = null },
+            onDismissRequest = { if (shopName.trim() != current?.name.orEmpty()) discardStoreEdit = true else { creating = false; editing = null } },
+            required = saving,
             containerColor = p.sheet,
             title = { SheetHeader(if (current == null) "Новый магазин" else "Название магазина") },
             text = {
@@ -380,7 +383,7 @@ internal fun StoresScreen(
             },
             confirmButton = {
                 SheetActionButton(enabled = !saving && shopName.isNotBlank() &&
-                    shopName.length <= 100, onClick = {
+                    shopName.length <= 100 && shopName.trim() != current?.name.orEmpty(), onClick = {
                     saving = true
                     if (current == null) {
                         viewModel.createStore(shopName) { made ->
@@ -395,10 +398,14 @@ internal fun StoresScreen(
                             else editing = null
                         }
                     }
-                }) { Text("Сохранить") }
+                }) { Text(if (current == null) "Создать" else "Сохранить") }
             },
         )
     }
+    if (discardStoreEdit) SheetDiscardConfirmation(
+        onContinue = { discardStoreEdit = false },
+        onDiscard = { discardStoreEdit = false; creating = false; editing = null },
+    )
     pendingDelete?.let { shop ->
         AppSheet(
             onDismissRequest = { pendingDelete = null },
