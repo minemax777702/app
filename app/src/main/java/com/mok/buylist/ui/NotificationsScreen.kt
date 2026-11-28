@@ -30,7 +30,7 @@ internal fun NotificationsScreen(
     availableUndoIds: Set<String>,
     onBack: () -> Unit,
     onUndo: (String) -> Unit,
-    onClear: (NotificationGroup?) -> Unit,
+    onDismiss: (String) -> Unit,
     onClearAll: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -65,8 +65,7 @@ internal fun NotificationsScreen(
             if (undoable.isNotEmpty()) {
                 item(key = "group:undoable") {
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Можно отменить", Modifier.weight(1f), color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        Text(undoable.size.toString(), color = p.textSecondary, fontSize = 12.sp)
+                        NotificationHeading("Можно отменить", undoable.size)
                     }
                 }
                 items(undoable, key = { it.id }) { action ->
@@ -86,14 +85,12 @@ internal fun NotificationsScreen(
                 }
                 item(key = "group:${group.name}") {
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(group.title, Modifier.weight(1f), color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        Text(entries.size.toString(), color = p.textSecondary, fontSize = 12.sp)
-                        FreshCutToolbarAction(R.drawable.ic_trash, "Очистить раздел", { onClear(group) })
+                        NotificationHeading(group.title, entries.size)
                     }
                 }
                 items(entries.take(limit), key = { it.id }) { action ->
                     NotificationRow(action, group, date.format(Instant.ofEpochMilli(action.at).atZone(zone)),
-                        canUndo = false, onUndo = { onUndo(action.id) })
+                        canUndo = false, onUndo = { onUndo(action.id) }, onDismiss = { onDismiss(action.id) })
                 }
                 if (entries.size > limit) item(key = "more:${group.name}") {
                     TextButton(onClick = {
@@ -132,7 +129,7 @@ internal fun NotificationsScreen(
 }
 
 @Composable
-private fun NotificationRow(action: ListAction, group: NotificationGroup, timestamp: String, canUndo: Boolean, onUndo: () -> Unit) {
+private fun NotificationRow(action: ListAction, group: NotificationGroup, timestamp: String, canUndo: Boolean, onUndo: () -> Unit, onDismiss: () -> Unit = {}) {
     val p = LocalPalette.current
     val icon = when (group) {
         NotificationGroup.COMPLETED -> R.drawable.ic_list_check
@@ -169,5 +166,19 @@ private fun NotificationRow(action: ListAction, group: NotificationGroup, timest
 
         }
         if (canUndo) TextButton(onClick = onUndo) { Text("Отменить", color = p.text) }
+        else androidx.compose.material3.IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.Top)) {
+            Icon(painterResource(R.drawable.ic_close), "Удалить уведомление", Modifier.size(20.dp), tint = p.textSecondary)
+        }
+    }
+}
+
+@Composable
+private fun NotificationHeading(title: String, count: Int) {
+    val p = LocalPalette.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, Modifier.weight(1f, fill = false), color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.clip(RoundedCornerShape(12.dp)).background(p.field).padding(horizontal = 8.dp, vertical = 3.dp)) {
+            Text(count.toString(), color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }
