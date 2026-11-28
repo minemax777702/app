@@ -317,7 +317,7 @@ def capture_authenticated():
     if not capture("authenticated", ("Группы",)):
         return
     AUTHENTICATED.add(theme)
-    if wants("authenticated", "cloud-groups", "group-detail", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups"):
+    if wants("authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups"):
         if route("cloud-groups", ("Группы",), ("Семья","Дача","Пустая группа")):
             if route("group-detail", ("Семья",), ("Участники · 2","Мария")):
                 if route("group-remove-member-confirm", ("Исключить из группы",), ("Исключить участника?",)):
@@ -327,6 +327,8 @@ def capture_authenticated():
                 if route("group-add-member", ("Добавить участников",), ("Добавить участников",)):
                     child("group-create-user", ("Создать пользователя",), ("Новый пользователь",))
                     close_sheet()
+                if wants("group-list-edit"):
+                    route("group-list-edit", ("Покупки на неделю",), ("Видимость участников", "Сохранить"))
                 back()
         start()
         tap("Профиль")
@@ -416,11 +418,11 @@ def main():
             else:
                 globals()["theme"] = mode
                 shell("cmd", "uimode", "night", "yes" if mode == "dark" else "no")
-            if FIXTURE and wants("login-form", "authenticated", "cloud-groups", "group-detail", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"):
+            if FIXTURE and wants("login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"):
                 capture_authenticated()
         except (subprocess.SubprocessError, ET.ParseError, RuntimeError, ValueError) as e:
             records.append(dict(theme=mode, screen="capture-error", status="error", reason=str(e)))
-    required = {"welcome", "registration", "shopping", "notifications", "add", "custom-product", "catalog", "stores", "archive", "statistics", "stats-filters", "stats-stores", "stats-products", "stats-trend", "profile", "theme", "updates", "backup", "account", "account-registration", "login-form", "authenticated", "cloud-groups", "group-detail", "group-add-member", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "catalog-populated", "product-detail", "archive-populated", "archive-expanded", "statistics-populated"}
+    required = {"welcome", "registration", "shopping", "notifications", "add", "custom-product", "catalog", "stores", "archive", "statistics", "stats-filters", "stats-stores", "stats-products", "stats-trend", "profile", "theme", "updates", "backup", "account", "account-registration", "login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-add-member", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "catalog-populated", "product-detail", "archive-populated", "archive-expanded", "statistics-populated"}
     if FIXTURE:
         required.update({"store-detail", "store-detail-empty", "store-product-picker", "store-product-picker-empty",
                          "store-product-picker-no-results", "store-product-price", "store-custom-product",
@@ -432,7 +434,7 @@ def main():
     selected = required if SELECTED is None else SELECTED
     records[:] = [r for r in records if r["screen"] in selected or r["status"] == "error"]
     captured = {(r["theme"], r["screen"]) for r in records if r["status"] == "captured"}
-    auth_required = FIXTURE and bool(selected & {"login-form", "authenticated", "cloud-groups", "group-detail", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"})
+    auth_required = FIXTURE and bool(selected & {"login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"})
     auth_complete = AUTHENTICATED == {"light", "dark"}
     scope_complete = (not auth_required or auth_complete) and all((mode, screen) in captured for mode in ("light", "dark") for screen in selected) and len(records) == 2 * len(selected) and all(r["status"] == "captured" for r in records)
     coverage_complete = scope_complete and selected == required and auth_complete
