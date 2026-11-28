@@ -241,127 +241,131 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         val visible = available.filter { it.name.contains(query.trim(), ignoreCase = true) }.sortedBy { it.name }
         val nameChanged = manage && row != null && title.trim() != row.name
         val actionsEnabled = !busy && !nameChanged
-        AppSheet(onDismissRequest={
-            if(!busy) {
-                when {
-                    pendingRemoval != null -> pendingRemoval = null
-                    discardName -> discardName = false
-                    addingMembers -> addingMembers = false
-                    nameChanged || (original == null && title.isNotBlank()) -> discardName = true
-                    else -> groupSheet = false
+        // Each internal step has its own sheet lifetime. A dismiss may return to
+        // another step rather than remove the group editor from composition.
+        key(pendingRemoval?.id, discardName, addingMembers) {
+            AppSheet(onDismissRequest={
+                if(!busy) {
+                    when {
+                        pendingRemoval != null -> pendingRemoval = null
+                        discardName -> discardName = false
+                        addingMembers -> addingMembers = false
+                        nameChanged || (original == null && title.isNotBlank()) -> discardName = true
+                        else -> groupSheet = false
+                    }
                 }
-            }
-        },containerColor=p.sheet,title={
-            SheetHeader(when {
-                pendingRemoval != null -> "Исключить участника?"
-                discardName -> "Отменить изменения?"
-                addingMembers -> "Добавить участников"
-                original == null -> "Новая группа"
-                else -> "Группа"
-            })
-        },text={
-            Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-                if (pendingRemoval != null) {
-                    Text(pendingRemoval?.name.orEmpty(), color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Участник потеряет доступ к общим спискам этой группы.", color = p.textSecondary, fontSize = 14.sp)
-                    FreshCutSecondaryButton("Отмена", { pendingRemoval = null }, enabled = !busy)
-                } else if (discardName) {
-                    Text("Название не будет сохранено.", color = p.textSecondary, fontSize = 14.sp)
-                    FreshCutSecondaryButton("Продолжить редактирование", { discardName = false }, enabled = !busy)
-                } else if(addingMembers && row != null && manage) {
-                    if(available.isNotEmpty()) {
-                        SheetTextField(query,{query=it.take(100)},"Поиск пользователя")
-                        visible.take(memberLimit).forEach { user ->
-                            FreshCutListRow(R.drawable.ic_user_round,user.name,
-                                selected=user.id in chosen,showChevron=false,onClick={
-                                    chosen=if(user.id in chosen) chosen-user.id else chosen+user.id
-                                })
-                        }
-                        if (visible.size > memberLimit) FreshCutSecondaryButton("Показать ещё", { memberLimit += 10 }, enabled = !busy)
-                        if(query.isNotBlank() && visible.isEmpty()) Text(
-                            stringResource(R.string.empty_user_search_description), color=p.textSecondary,fontSize=13.sp)
-                    } else if(!me.admin) Text(
-                        stringResource(R.string.empty_users_description),color=p.textSecondary,fontSize=13.sp)
-                    if(me.admin) FreshCutListRow(R.drawable.ic_user_plus,"Создать пользователя",
-                        showChevron=false,onClick={
-                            createUserGroup=row.id;groupSheet=false;createUser=true
-                        })
-                } else if(original != null && row == null) {
-                    Text("Группа недоступна",color=p.textSecondary,fontSize=14.sp)
-                } else {
-                    if(manage) SheetTextField(title,{title=it.take(100)},"Название", readOnly = busy)
-                    else Text(row?.name.orEmpty(),color=p.text,fontSize=20.sp,fontWeight=FontWeight.SemiBold)
-                    if (nameChanged) Text("Сохраните название перед другими действиями.", color = p.textSecondary, fontSize = 13.sp)
-                    if(row!=null) {
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                            FreshCutSectionTitle("Участники · ${members.size}",Modifier.weight(1f))
-                            if(manage) FreshCutToolbarAction(R.drawable.ic_user_plus,"Добавить участников",
-                                {addingMembers=true},primary=true,enabled=actionsEnabled)
-                        }
-                        Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                            members.forEach { user ->
-                                val owner=user.id==row.owner
+            },required=busy,containerColor=p.sheet,title={
+                SheetHeader(when {
+                    pendingRemoval != null -> "Исключить участника?"
+                    discardName -> "Отменить изменения?"
+                    addingMembers -> "Добавить участников"
+                    original == null -> "Новая группа"
+                    else -> "Группа"
+                })
+            },text={
+                Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    if (pendingRemoval != null) {
+                        Text(pendingRemoval?.name.orEmpty(), color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Участник потеряет доступ к общим спискам этой группы.", color = p.textSecondary, fontSize = 14.sp)
+                        FreshCutSecondaryButton("Отмена", { pendingRemoval = null }, enabled = !busy)
+                    } else if (discardName) {
+                        Text("Название не будет сохранено.", color = p.textSecondary, fontSize = 14.sp)
+                        FreshCutSecondaryButton("Продолжить редактирование", { discardName = false }, enabled = !busy)
+                    } else if(addingMembers && row != null && manage) {
+                        if(available.isNotEmpty()) {
+                            SheetTextField(query,{query=it.take(100)},"Поиск пользователя")
+                            visible.take(memberLimit).forEach { user ->
                                 FreshCutListRow(R.drawable.ic_user_round,user.name,
-                                    if(owner) "Владелец" else if(!user.active) "Доступ отключён" else "",
-                                    showChevron=false,
-                                    trailing=if(manage && !owner) {{ FreshCutToolbarAction(R.drawable.ic_close,
-                                        "Исключить из группы",{pendingRemoval=user},enabled=actionsEnabled) }} else null)
+                                    selected=user.id in chosen,showChevron=false,onClick={
+                                        chosen=if(user.id in chosen) chosen-user.id else chosen+user.id
+                                    })
                             }
-                        }
-                        if(!adminOnly && directory.participates(row)) {
-                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                                FreshCutSectionTitle("Списки",Modifier.weight(1f))
-                                FreshCutToolbarAction(R.drawable.ic_plus,"Создать список",{
-                                    groupSheet=false;editingList=null;newListGroup=row.id;listSheet=true
-                                },enabled=actionsEnabled && directory.participates(row))
-                            }
-                            directory.lists.filter{it.group==row.id}.forEach{item ->
-                                FreshCutListRow(R.drawable.ic_list_check,item.name,selected=workspace?.listId==item.id,showChevron=false,
-                                    onClick=if(actionsEnabled && directory.manages(item)) {{groupSheet=false;editingList=item;newListGroup=row.id;listSheet=true}} else null)
-                            }
-                        }
-                        if(!adminOnly && directory.participates(row)) {
-                            FreshCutListRow(R.drawable.ic_log_out,"Выйти из группы",showChevron=false,onClick={
-                                if(actionsEnabled){groupSheet=false;leavingGroup=row}
+                            if (visible.size > memberLimit) FreshCutSecondaryButton("Показать ещё", { memberLimit += 10 }, enabled = !busy)
+                            if(query.isNotBlank() && visible.isEmpty()) Text(
+                                stringResource(R.string.empty_user_search_description), color=p.textSecondary,fontSize=13.sp)
+                        } else if(!me.admin) Text(
+                            stringResource(R.string.empty_users_description),color=p.textSecondary,fontSize=13.sp)
+                        if(me.admin) FreshCutListRow(R.drawable.ic_user_plus,"Создать пользователя",
+                            showChevron=false,onClick={
+                                createUserGroup=row.id;groupSheet=false;createUser=true
                             })
-                        }
-                        if(manage) {
-                            SheetDeleteButton("Удалить группу",{
-                                groupSheet=false;deletion="Удалить группу?" to suspend {cloud.removeGroup(row.id);notifyPending("Группа удалена · ${row.name}")}
-                            },enabled=actionsEnabled)
+                    } else if(original != null && row == null) {
+                        Text("Группа недоступна",color=p.textSecondary,fontSize=14.sp)
+                    } else {
+                        if(manage) SheetTextField(title,{title=it.take(100)},"Название", readOnly = busy)
+                        else Text(row?.name.orEmpty(),color=p.text,fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                        if (nameChanged) Text("Сохраните название перед другими действиями.", color = p.textSecondary, fontSize = 13.sp)
+                        if(row!=null) {
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                FreshCutSectionTitle("Участники · ${members.size}",Modifier.weight(1f))
+                                if(manage) FreshCutToolbarAction(R.drawable.ic_user_plus,"Добавить участников",
+                                    {addingMembers=true},primary=true,enabled=actionsEnabled)
+                            }
+                            Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                                members.forEach { user ->
+                                    val owner=user.id==row.owner
+                                    FreshCutListRow(R.drawable.ic_user_round,user.name,
+                                        if(owner) "Владелец" else if(!user.active) "Доступ отключён" else "",
+                                        showChevron=false,
+                                        trailing=if(manage && !owner) {{ FreshCutToolbarAction(R.drawable.ic_close,
+                                            "Исключить из группы",{pendingRemoval=user},enabled=actionsEnabled) }} else null)
+                                }
+                            }
+                            if(!adminOnly && directory.participates(row)) {
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                    FreshCutSectionTitle("Списки",Modifier.weight(1f))
+                                    FreshCutToolbarAction(R.drawable.ic_plus,"Создать список",{
+                                        groupSheet=false;editingList=null;newListGroup=row.id;listSheet=true
+                                    },enabled=actionsEnabled && directory.participates(row))
+                                }
+                                directory.lists.filter{it.group==row.id}.forEach{item ->
+                                    FreshCutListRow(R.drawable.ic_list_check,item.name,selected=workspace?.listId==item.id,showChevron=false,
+                                        onClick=if(actionsEnabled && directory.manages(item)) {{groupSheet=false;editingList=item;newListGroup=row.id;listSheet=true}} else null)
+                                }
+                            }
+                            if(!adminOnly && directory.participates(row)) {
+                                FreshCutListRow(R.drawable.ic_log_out,"Выйти из группы",showChevron=false,onClick={
+                                    if(actionsEnabled){groupSheet=false;leavingGroup=row}
+                                })
+                            }
+                            if(manage) {
+                                SheetDeleteButton("Удалить группу",{
+                                    groupSheet=false;deletion="Удалить группу?" to suspend {cloud.removeGroup(row.id);notifyPending("Группа удалена · ${row.name}")}
+                                },enabled=actionsEnabled)
+                            }
                         }
                     }
+                    if(pendingCount>0 && row!=null && pendingRemoval==null && !discardName) Text("Изменения ожидают синхронизации",color=p.textSecondary,fontSize=12.sp)
                 }
-                if(pendingCount>0 && row!=null && pendingRemoval==null && !discardName) Text("Изменения ожидают синхронизации",color=p.textSecondary,fontSize=12.sp)
-            }
-        },confirmButton={
-            val removal = pendingRemoval
-            if (removal != null) {
-                SheetActionButton(onClick = {
-                    if (row != null && manage && removal.id != row.owner && removal.id in memberIds) perform {
-                        cloud.member(row.id, removal.id, false)
-                        notifyPending("Участник исключён · ${removal.name} · ${row.name}")
-                        pendingRemoval = null
+            },confirmButton={
+                val removal = pendingRemoval
+                if (removal != null) {
+                    SheetActionButton(onClick = {
+                        if (row != null && manage && removal.id != row.owner && removal.id in memberIds) perform {
+                            cloud.member(row.id, removal.id, false)
+                            notifyPending("Участник исключён · ${removal.name} · ${row.name}")
+                            pendingRemoval = null
+                        }
+                    }, destructive = true, enabled = !busy && row != null && manage && removal.id != row.owner && removal.id in memberIds) {
+                        Text("Исключить")
                     }
-                }, destructive = true, enabled = !busy && row != null && manage && removal.id != row.owner && removal.id in memberIds) {
-                    Text("Исключить")
+                } else if (discardName) {
+                    SheetActionButton(onClick = { discardName = false; groupSheet = false }, enabled = !busy, destructive = true) {
+                        Text("Не сохранять")
+                    }
+                } else if(addingMembers && row!=null && manage && available.isNotEmpty()) {
+                    SheetActionButton(onClick={perform{
+                        val selected=chosen.intersect(available.mapTo(HashSet()){it.id})
+                        selected.forEach { cloud.member(row.id,it,true) }
+                        if(selected.isNotEmpty()) notifyPending("Участники добавлены · ${row.name} · ${selected.size}")
+                        addingMembers=false
+                    }},enabled=!busy && chosen.isNotEmpty()){Text("Добавить · ${chosen.size}")}
+                } else if(!addingMembers && manage && (original==null || title.trim()!=row?.name)) {
+                    SheetActionButton(onClick={perform{cloud.saveGroup(row?.id,title);notifyPending((if(row==null) "Группа создана" else "Группа изменена")+" · "+title.trim());groupSheet=false}},
+                        enabled=!busy && title.isNotBlank()){Text(if(original==null)"Создать" else "Сохранить")}
                 }
-            } else if (discardName) {
-                SheetActionButton(onClick = { discardName = false; groupSheet = false }, enabled = !busy, destructive = true) {
-                    Text("Не сохранять")
-                }
-            } else if(addingMembers && row!=null && manage && available.isNotEmpty()) {
-                SheetActionButton(onClick={perform{
-                    val selected=chosen.intersect(available.mapTo(HashSet()){it.id})
-                    selected.forEach { cloud.member(row.id,it,true) }
-                    if(selected.isNotEmpty()) notifyPending("Участники добавлены · ${row.name} · ${selected.size}")
-                    addingMembers=false
-                }},enabled=!busy && chosen.isNotEmpty()){Text("Добавить · ${chosen.size}")}
-            } else if(!addingMembers && manage && (original==null || title.trim()!=row?.name)) {
-                SheetActionButton(onClick={perform{cloud.saveGroup(row?.id,title);notifyPending((if(row==null) "Группа создана" else "Группа изменена")+" · "+title.trim());groupSheet=false}},
-                    enabled=!busy && title.isNotBlank()){Text(if(original==null)"Создать" else "Сохранить")}
-            }
-        })
+            })
+        }
     }
     leavingGroup?.let { row ->
         val owner = row.owner == me.id
