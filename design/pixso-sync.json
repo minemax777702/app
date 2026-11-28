@@ -4093,6 +4093,40 @@
       },
       "target_key": "group-list-edit",
       "theme_mode": "24:7544"
+    },
+    {
+      "key": "light/notifications-populated",
+      "screen": "notifications-populated",
+      "theme": "light",
+      "page": "flows",
+      "section": "03 · Уведомления",
+      "frame_id": "38:3417",
+      "status": "draft",
+      "last_verified": null,
+      "section_id": "7:2538",
+      "position": {
+        "x": 492,
+        "y": 92
+      },
+      "target_key": "notifications-populated",
+      "theme_mode": "2:0"
+    },
+    {
+      "key": "dark/notifications-populated",
+      "screen": "notifications-populated",
+      "theme": "dark",
+      "page": "flows",
+      "section": "03 · Уведомления",
+      "frame_id": "38:3417",
+      "status": "draft",
+      "last_verified": null,
+      "section_id": "7:2538",
+      "position": {
+        "x": 492,
+        "y": 92
+      },
+      "target_key": "notifications-populated",
+      "theme_mode": "24:7544"
     }
   ],
   "structure_status": "shared_theme_modes_and_state_aliases",
@@ -4649,6 +4683,18 @@
       "section_id": "7:2555",
       "position": {
         "x": 1412,
+        "y": 92
+      },
+      "status": "draft"
+    },
+    {
+      "key": "notifications-populated",
+      "frame_id": "38:3417",
+      "page": "flows",
+      "section": "03 · Уведомления",
+      "section_id": "7:2538",
+      "position": {
+        "x": 492,
         "y": 92
       },
       "status": "draft"
