@@ -209,8 +209,9 @@ def plan():
     registry = json.loads(Path("design/pixso-sync.json").read_text())
     registered = {r["key"] for r in registry["screens"]}
     names = [name for group in UI.values() for name in group]
-    if len(names) != 49 or len(set(names)) != 49 or registered != {t+"/"+n for t in ("light", "dark") for n in names}:
-        raise RuntimeError("CI scope does not match 98 registered scenarios")
+    expected = {t+"/"+n for t in ("light", "dark") for n in names}
+    if len(names) != len(set(names)) or len(registry["screens"]) != len(registered) or registered != expected:
+        raise RuntimeError(f"CI scope mismatch: missing={sorted(expected - registered)}, extra={sorted(registered - expected)}, duplicates={len(names)-len(set(names))}/{len(registry['screens'])-len(registered)}")
     try:
         old_unit, old_ui = ({}, {}) if full else previous(os.environ["GITHUB_REPOSITORY"], branch)
     except (subprocess.SubprocessError, OSError, ValueError, KeyError):
@@ -227,7 +228,7 @@ def plan():
         output.write("ui_required=" + str(bool(screens)).lower() + "\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
         out.write(f"## CI scope ({'stable/full' if full else 'beta/incremental'})\n"
-                  f"JVM: {len(units)}/{len(UNIT)} groups; UI: {len(screens)*2}/98 captures.\n"
+                  f"JVM: {len(units)}/{len(UNIT)} groups; UI: {len(screens)*2}/{len(expected)} captures.\n"
                   f"Selected JVM: {', '.join(units) or 'none'}; UI: {', '.join(groups) or 'none'}.\n")
 
 
