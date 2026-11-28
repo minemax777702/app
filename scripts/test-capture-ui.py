@@ -20,6 +20,12 @@ class CaptureTests(unittest.TestCase):
     def test_recognize_launcher_anr(self):
         self.assertEqual(capture.launcher_close_target(dialog("Pixel Launcher isn't responding")), (540, 1233))
 
+    def test_recognize_google_sdk_setup_anr(self):
+        self.assertEqual(capture.launcher_close_target(dialog("com.google.android.googlesdksetup isn't responding")), (540, 1233))
+
+    def test_do_not_dismiss_other_google_anr(self):
+        self.assertIsNone(capture.launcher_close_target(dialog("com.google.android.gms isn't responding")))
+
     def test_do_not_dismiss_app_anr(self):
         self.assertIsNone(capture.launcher_close_target(dialog("Список покупок isn't responding")))
 
