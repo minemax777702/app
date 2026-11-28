@@ -45,7 +45,10 @@ def system_error_title(root):
 
 def launcher_close_target(root):
     # Never dismiss an application crash, permission prompt or arbitrary system dialog.
-    if system_error_title(root).replace("’", "'").lower() != "pixel launcher isn't responding":
+    if system_error_title(root).replace("’", "'").lower() not in {
+        "pixel launcher isn't responding",
+        "com.google.android.googlesdksetup isn't responding",
+    }:
         return None
     for node in root.iter("node"):
         if (node.get("package") == "android" and node.get("resource-id") == "android:id/aerr_close"
@@ -160,7 +163,7 @@ def start():
                 point = launcher_close_target(root)
                 if allow_recovery and not recovered and point:
                     recovered = True
-                    print(f"[{theme}] Recovering known Pixel Launcher ANR on fixture emulator", flush=True)
+                    print(f"[{theme}] Recovering known system setup/launcher ANR on fixture emulator", flush=True)
                     shell("input", "tap", str(point[0]), str(point[1]))
                     time.sleep(2)
                     continue
