@@ -428,3 +428,53 @@ internal fun FreshCutStatusCard(
         FreshCutSecondaryButton(actionLabel, onAction, enabled = enabled)
     }
 }
+
+
+/** Первичная загрузка и компактный индикатор фоновой операции используют одни размеры и цвета. */
+@Composable
+internal fun FreshCutLoading(
+    message: String,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val p = LocalPalette.current
+    Box(modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
+        if (compact) Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), color = p.textSecondary, strokeWidth = 2.dp)
+            Text(message, color = p.textSecondary, fontSize = 13.sp)
+        } else Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(UiMetrics.sectionGap)) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(32.dp), color = p.textSecondary, strokeWidth = 3.dp)
+            Text(message, color = p.textSecondary, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+internal fun FreshCutProgress(fraction: Float? = null, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val bar = modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(UiMetrics.gap))
+    if (fraction == null) androidx.compose.material3.LinearProgressIndicator(
+        modifier = bar, color = p.accent, trackColor = p.field)
+    else androidx.compose.material3.LinearProgressIndicator(
+        progress = { fraction.coerceIn(0f, 1f) }, modifier = bar, color = p.accent, trackColor = p.field)
+}
+
+@Composable
+internal fun FreshCutSyncStatus(pending: Int, status: String?, syncing: Boolean, onRetry: () -> Unit) {
+    val p = LocalPalette.current
+    if (pending <= 0 && status == null && !syncing) return
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = onRetry, enabled = !syncing && status != "Доступ отключён",
+            modifier = Modifier.heightIn(min = UiMetrics.touchTarget)) {
+            if (syncing) androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = p.textSecondary, strokeWidth = 2.dp)
+            else Icon(painterResource(if (status == null) R.drawable.ic_sync else R.drawable.ic_info), null,
+                Modifier.size(18.dp), tint = p.textSecondary)
+            Spacer(Modifier.width(6.dp))
+            Text(if (syncing) "Синхронизация…" else status ?: "Ожидают синхронизации",
+                color = p.textSecondary, fontSize = 12.sp)
+            if (pending > 0) { Spacer(Modifier.width(6.dp)); FreshCutCount(pending) }
+        }
+    }
+}
