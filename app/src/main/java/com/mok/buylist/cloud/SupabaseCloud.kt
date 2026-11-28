@@ -116,6 +116,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     @Volatile private var account: String? = null
     private val _pendingCount = MutableStateFlow(0)
     val pendingCount = _pendingCount.asStateFlow()
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing = _refreshing.asStateFlow()
 
     private fun reportFailure(stage: String, error: Throwable) {
         // Keep exception types and stack frames for diagnosis, but never log request URLs, tokens or data.
@@ -354,6 +356,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     suspend fun refresh(): Unit = refreshMutex.withLock refresh@ {
         val uid = account ?: return@refresh
         if (!authenticated(uid)) { _status.value = "Офлайн"; return@refresh }
+        _refreshing.value = true
         try {
             val profiles = rows("profiles")
             if (!authenticated(uid)) return@refresh
@@ -429,6 +432,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { reportFailure("refresh", e) }
         catch (e: LinkageError) { reportFailure("refresh linkage", e) }
+        finally { _refreshing.value = false }
     }
 
     /** A preference belongs to an account, not to an individual shopping list. */
