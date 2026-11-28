@@ -144,11 +144,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     val me = directory.me
     if (me == null) {
         if (status == null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-                androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = p.textSecondary)
-                Text("Загружаем профиль…", color = p.textSecondary, fontSize = 14.sp)
-            }
+            FreshCutLoading("Загружаем профиль…", compact = true)
             FreshCutSecondaryButton(if (busy) "Подключение…" else "Повторить", { perform { cloud.refresh() } }, enabled = !busy)
         } else if (status == "Доступ отключён") {
             Text("Доступ к аккаунту отключён. Обратитесь к администратору.", color = p.error, fontSize = 14.sp)
@@ -167,17 +163,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 FreshCutToolbarAction(R.drawable.ic_shield,"Безопасность",
                     {passkeySheet=true},enabled=!busy)
             }} else null)
-        if (pendingCount > 0 || status != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                androidx.compose.material3.TextButton(onClick = { perform { cloud.refresh() } }, enabled = !busy) {
-                    if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = p.textSecondary, strokeWidth = 2.dp)
-                    else Icon(painterResource(R.drawable.ic_info), null, Modifier.size(18.dp), tint = p.textSecondary)
-                    Spacer(Modifier.width(6.dp))
-                    Text(status ?: "Синхронизация", color = p.textSecondary, fontSize = 12.sp)
-                    if (pendingCount > 0) Text(" · $pendingCount", color = p.textSecondary, fontSize = 12.sp)
-                }
-            }
-        }
+        FreshCutSyncStatus(pendingCount, status, busy, { perform { cloud.refresh() } })
         val tabs = if(adminOnly) listOf("Пользователи","Группы") else listOf("Списки","Группы")
         val selectedTab = tab.coerceAtMost(tabs.lastIndex)
         FreshCutTabs(tabs,selectedTab,{ tab=it })
