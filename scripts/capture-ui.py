@@ -16,6 +16,11 @@ PKG = "com.mok.buylist.capture" if FIXTURE else "com.mok.buylist"
 ACT = PKG + "/com.mok.buylist.ui.MainActivity"
 records = []
 theme = "light"
+SELECTED = set(filter(None, os.getenv("CAPTURE_SCREENS", "").split(","))) or None
+AUTHENTICATED = set()
+
+def wants(*names):
+    return SELECTED is None or bool(SELECTED.intersection(names))
 
 def adb(*args, binary=False):
     return subprocess.check_output(["adb", *args], timeout=35, text=not binary)
@@ -89,6 +94,8 @@ def capture(name, expected=()):
     if not nodes or (expected and not any(x in labels for x in expected)):
         records.append(dict(theme=theme, screen=name, status="not_reached", expected=list(expected), visible=labels))
         return False
+    if not wants(name):
+        return True  # prerequisite reached; do not capture an unselected screen
     folder = OUT / theme
     folder.mkdir(exist_ok=True)
     layout_name = None
@@ -205,46 +212,54 @@ def run_theme(mode):
     shell("cmd", "uimode", "night", "yes" if mode == "dark" else "no")
     start()
     if capture("welcome", ("Продолжить без входа",)):
-        child("registration", ("Регистрация",), ("Зарегистрироваться",))
-        # Registration is a tab, not a separate destination: return to welcome.
-        start()
+        if wants("registration"):
+            child("registration", ("Регистрация",), ("Зарегистрироваться",))
+            start()
         tap("Продолжить без входа")
-    capture("shopping", ("Добавить", "Добавить товар", "Список"))
-    child("notifications", ("Уведомления",), ("Уведомления", "Нет уведомлений"))
-    if route("add", ("Добавить", "Добавить товар"), ("Создать свой товар", "Введите название или штрихкод", "Что нужно купить?")):
-        child("custom-product", ("Создать свой товар",), ("Название товара", "Свой товар"))
+    if wants("shopping", "notifications", "add", "custom-product"):
+        capture("shopping", ("Добавить", "Добавить товар", "Список"))
+        if wants("notifications"):
+            child("notifications", ("Уведомления",), ("Уведомления", "Нет уведомлений"))
+        if wants("add", "custom-product") and route("add", ("Добавить", "Добавить товар"), ("Создать свой товар", "Введите название или штрихкод", "Что нужно купить?")):
+            if wants("custom-product"):
+                child("custom-product", ("Создать свой товар",), ("Название товара", "Свой товар"))
+            start()
+    if wants("catalog", "stores", "store-edit", "store-detail-empty", "store-product-picker-empty"):
+        if route("catalog", ("Товары",), ("Нет товаров", "Действия каталога", "Магазины")):
+            if wants("stores", "store-edit", "store-detail-empty", "store-product-picker-empty") and route("stores", ("Магазины",), ("Магазины",)) and FIXTURE:
+                if wants("store-edit"):
+                    child("store-edit", ("Добавить магазин",), ("Новый магазин",))
+                if wants("store-detail-empty", "store-product-picker-empty") and route("store-detail-empty", ("Лента",), ("Нет товаров",)):
+                    if wants("store-product-picker-empty") and route("store-product-picker-empty", ("Добавить товар",), ("Товар магазина",)):
+                        close_sheet()
+                    back()
+    if wants("archive"):
         start()
-    if route("catalog", ("Товары",), ("Нет товаров", "Действия каталога", "Магазины")):
-        if route("stores", ("Магазины",), ("Магазины",)) and FIXTURE:
-            child("store-edit", ("Добавить магазин",), ("Новый магазин",))
-            if route("store-detail-empty", ("Лента",), ("Нет товаров",)):
-                if route("store-product-picker-empty", ("Добавить товар",), ("Товар магазина",)):
+        route("archive", ("Архив",), ("Архив списков", "Архив пуст"))
+    if wants("statistics", "stats-filters", "stats-stores", "stats-products", "stats-trend"):
+        start()
+        if route("statistics", ("Статистика",), ("Фильтры", "Обзор")):
+            if wants("stats-filters"):
+                child("stats-filters", ("Фильтры",), ("Фильтры статистики", "Применить"))
+            for tab, name in (("Магазины", "stats-stores"), ("Товары", "stats-products"), ("Динамика", "stats-trend")):
+                if wants(name):
+                    route(name, (tab,), ("Фильтры", "Обзор"))
+    if wants("profile", "account", "account-registration", "theme", "backup", "updates"):
+        start()
+        if route("profile", ("Профиль",), ("Оформление", "Обновления приложения")):
+            if wants("account", "account-registration") and route("account", ("Личный профиль",), ("Войти",)):
+                if wants("account-registration"):
+                    route("account-registration", ("Регистрация",), ("Зарегистрироваться",))
+            for name, label, expected in (
+                ("theme", "Оформление", ("Светлая", "Тёмная", "Тема оформления", "Системная")),
+                ("backup", "Резервная копия", ("Сохранить в файл", "Восстановить из файла")),
+                ("updates", "Обновления приложения", ("Текущая версия",)),
+            ):
+                if wants(name):
+                    start()
                     close_sheet()
-                back()
-    start()
-    route("archive", ("Архив",), ("Архив списков", "Архив пуст"))
-    start()
-    if route("statistics", ("Статистика",), ("Фильтры", "Обзор")):
-        child("stats-filters", ("Фильтры",), ("Фильтры статистики", "Применить"))
-        for tab in ("Магазины", "Товары", "Динамика"):
-            route("stats-"+{"Магазины":"stores","Товары":"products","Динамика":"trend"}[tab], (tab,), ("Фильтры", "Обзор"))
-    start()
-    if route("profile", ("Профиль",), ("Оформление", "Обновления приложения")):
-        # Capture account before updates: the update sheet may restore on relaunch.
-        if route("account", ("Личный профиль",), ("Войти",)):
-            route("account-registration", ("Регистрация",), ("Зарегистрироваться",))
-        start()
-        close_sheet()
-        tap("Профиль")
-        child("theme", ("Оформление",), ("Светлая", "Тёмная", "Тема оформления", "Системная"))
-        start()
-        close_sheet()
-        tap("Профиль")
-        child("backup", ("Резервная копия",), ("Сохранить в файл", "Восстановить из файла"))
-        start()
-        close_sheet()
-        tap("Профиль")
-        child("updates", ("Обновления приложения",), ("Текущая версия",))
+                    tap("Профиль")
+                    child(name, (label,), expected)
 
 
 def fill_field(index, value):
@@ -301,70 +316,80 @@ def capture_authenticated():
         time.sleep(1)
     if not capture("authenticated", ("Группы",)):
         return
-    if route("cloud-groups", ("Группы",), ("Семья","Дача","Пустая группа")):
-        if route("group-detail", ("Семья",), ("Участники · 2","Мария")):
-            if route("group-remove-member-confirm", ("Исключить из группы",), ("Исключить участника?",)):
-                # Closing confirmation must return to the still-open group editor.
-                close_sheet()
-                wait_visible("Добавить участников")
-            if route("group-add-member", ("Добавить участников",), ("Добавить участников",)):
-                child("group-create-user", ("Создать пользователя",), ("Новый пользователь",))
-                close_sheet()
-            back()
-    start()
-    tap("Профиль")
-    if route("administration", ("Администрирование",), ("Пользователи","Группы")):
-        child("admin-user", ("Мария",), ("Роль","Доступ к приложению","Группы"))
-        route("admin-groups", ("Группы",), ("Семья","Дача"))
-    start()
-    tap("Профиль")
-    tap("Личный профиль","Алексей")
-    child("security", ("Безопасность",), ("Вход без пароля","Сеансы"))
-    start()
-    tap("Список")
-    for _ in range(10):
-        _, root = hierarchy()
-        if any(n.get("text") == "Молоко 1,4 л" for n in root.iter("node")):
-            break
-        time.sleep(1)
-    capture("shopping-populated", ("Молоко 1,4 л","Хлеб ржаной","Яблоки"))
-    if route("catalog-populated", ("Товары",), ("Молоко 1,4 л","Хлеб ржаной","Яблоки")):
-        child("product-detail", ("Молоко 1,4 л",), ("Молоко 1,4 л",))
-    start()
-    if tap("Товары") and tap("Магазины"):
-        if route("store-detail", ("Магнит",), ("Молоко 1,4 л", "Хлеб ржаной")):
-            if route("store-product-picker", ("Добавить товар",), ("Товар магазина",)):
-                if route("store-product-price", ("Молоко 1,4 л",), ("Цена в магазине",)):
+    AUTHENTICATED.add(theme)
+    if wants("authenticated", "cloud-groups", "group-detail", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups"):
+        if route("cloud-groups", ("Группы",), ("Семья","Дача","Пустая группа")):
+            if route("group-detail", ("Семья",), ("Участники · 2","Мария")):
+                if route("group-remove-member-confirm", ("Исключить из группы",), ("Исключить участника?",)):
+                    # Closing confirmation must return to the still-open group editor.
                     close_sheet()
+                    wait_visible("Добавить участников")
+                if route("group-add-member", ("Добавить участников",), ("Добавить участников",)):
+                    child("group-create-user", ("Создать пользователя",), ("Новый пользователь",))
+                    close_sheet()
+                back()
+        start()
+        tap("Профиль")
+        if route("administration", ("Администрирование",), ("Пользователи","Группы")):
+            child("admin-user", ("Мария",), ("Роль","Доступ к приложению","Группы"))
+            route("admin-groups", ("Группы",), ("Семья","Дача"))
+    if wants("security"):
+        start()
+        tap("Профиль")
+        tap("Личный профиль","Алексей")
+        child("security", ("Безопасность",), ("Вход без пароля","Сеансы"))
+    if wants("shopping-populated"):
+        start()
+        tap("Список")
+        for _ in range(10):
+            _, root = hierarchy()
+            if any(n.get("text") == "Молоко 1,4 л" for n in root.iter("node")):
+                break
+            time.sleep(1)
+        capture("shopping-populated", ("Молоко 1,4 л","Хлеб ржаной","Яблоки"))
+    if wants("catalog-populated", "product-detail"):
+        start()
+        if route("catalog-populated", ("Товары",), ("Молоко 1,4 л","Хлеб ржаной","Яблоки")):
+            child("product-detail", ("Молоко 1,4 л",), ("Молоко 1,4 л",))
+    if wants("store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product"):
+        start()
+        if tap("Товары") and tap("Магазины"):
+            if route("store-detail", ("Магнит",), ("Молоко 1,4 л", "Хлеб ржаной")):
+                if route("store-product-picker", ("Добавить товар",), ("Товар магазина",)):
+                    if route("store-product-price", ("Молоко 1,4 л",), ("Цена в магазине",)):
+                        close_sheet()
+                    else:
+                        close_sheet()
+                if tap("Добавить товар"):
+                    if fill_field(0, "zzzznotfound"):
+                        ime = shell("dumpsys", "input_method")
+                        if re.search(r"mInputShown=true|mIsInputViewShown=true|isInputViewShown=true", ime):
+                            back()
+                        capture("store-product-picker-no-results", ("Товары не найдены",))
+                    if tap("Создать свой товар"):
+                        capture("store-custom-product", ("Свой товар",))
+                        # Cancel returns to the picker, not the store detail.
+                        close_sheet()
+                        wait_visible("Товар магазина")
+                    close_sheet()
+                # Always record the actual removal confirmation, or a failed route.
+                if wait_visible("Действия с ценой") and tap("Действия с ценой"):
+                    child("store-remove-product", ("Убрать из магазина",), ("Убрать товар из магазина?",))
                 else:
-                    close_sheet()
-            if tap("Добавить товар"):
-                if fill_field(0, "zzzznotfound"):
-                    ime = shell("dumpsys", "input_method")
-                    if re.search(r"mInputShown=true|mIsInputViewShown=true|isInputViewShown=true", ime):
-                        back()
-                    capture("store-product-picker-no-results", ("Товары не найдены",))
-                if tap("Создать свой товар"):
-                    capture("store-custom-product", ("Свой товар",))
-                    # Cancel returns to the picker, not the store detail.
-                    close_sheet()
-                    wait_visible("Товар магазина")
-                close_sheet()
-            # Always record the actual removal confirmation, or a failed route.
-            if wait_visible("Действия с ценой") and tap("Действия с ценой"):
-                child("store-remove-product", ("Убрать из магазина",), ("Убрать товар из магазина?",))
-            else:
-                records.append(dict(theme=theme, screen="store-remove-product", status="not_reached",
-                                    reason="Store detail price actions unavailable after closing picker"))
-    start()
-    # Collapsed archive rows only expose date and summary, not product names.
-    if route("archive-populated", ("Архив",), ("Личный список · 3 похода",)):
-        route("archive-expanded", ("Развернуть",), ("Молоко 1,4 л", "Хлеб ржаной"))
-    start()
-    if route("statistics-populated", ("Статистика",), ("Что купили","Расходы за выбранный период")):
-        route("stats-stores-populated", ("Магазины",), ("По магазинам",))
-        route("stats-products-populated", ("Товары",), ("Чаще всего покупаю",))
-        route("stats-trend-populated", ("Динамика",), ("Динамика расходов",))
+                    records.append(dict(theme=theme, screen="store-remove-product", status="not_reached",
+                                        reason="Store detail price actions unavailable after closing picker"))
+    if wants("archive-populated", "archive-expanded"):
+        start()
+        # Collapsed archive rows only expose date and summary, not product names.
+        if route("archive-populated", ("Архив",), ("Личный список · 3 похода",)):
+            route("archive-expanded", ("Развернуть",), ("Молоко 1,4 л", "Хлеб ржаной"))
+    if wants("statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"):
+        start()
+        if route("statistics-populated", ("Статистика",), ("Что купили","Расходы за выбранный период")):
+            route("stats-stores-populated", ("Магазины",), ("По магазинам",))
+            route("stats-products-populated", ("Товары",), ("Чаще всего покупаю",))
+            route("stats-trend-populated", ("Динамика",), ("Динамика расходов",))
+
 
 def main():
     # The emulator is disposable. No production credentials or account mutations.
@@ -386,8 +411,12 @@ def main():
             if FIXTURE:
                 shell("pm", "clear", PKG)
                 shell("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
-            run_theme(mode)
-            if FIXTURE:
+            if wants("welcome", "registration", "shopping", "notifications", "add", "custom-product", "catalog", "stores", "store-edit", "store-detail-empty", "store-product-picker-empty", "archive", "statistics", "stats-filters", "stats-stores", "stats-products", "stats-trend", "profile", "account", "account-registration", "theme", "backup", "updates"):
+                run_theme(mode)
+            else:
+                globals()["theme"] = mode
+                shell("cmd", "uimode", "night", "yes" if mode == "dark" else "no")
+            if FIXTURE and wants("login-form", "authenticated", "cloud-groups", "group-detail", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"):
                 capture_authenticated()
         except (subprocess.SubprocessError, ET.ParseError, RuntimeError, ValueError) as e:
             records.append(dict(theme=mode, screen="capture-error", status="error", reason=str(e)))
@@ -398,10 +427,16 @@ def main():
                          "store-edit", "store-remove-product", "stats-stores-populated",
                          "stats-products-populated", "stats-trend-populated",
                          "group-remove-member-confirm", "group-create-user"})
+    if SELECTED is not None and not SELECTED <= required:
+        raise SystemExit("Unknown selected capture scenario")
+    selected = required if SELECTED is None else SELECTED
+    records[:] = [r for r in records if r["screen"] in selected or r["status"] == "error"]
     captured = {(r["theme"], r["screen"]) for r in records if r["status"] == "captured"}
-    auth_complete = all((mode, "authenticated") in captured for mode in ("light", "dark"))
-    coverage_complete = auth_complete and all((mode, screen) in captured for mode in ("light", "dark") for screen in required) and all(r["status"] == "captured" for r in records)
-    metadata = {"auth_complete": auth_complete, "coverage_complete": coverage_complete, "commit":os.getenv("GITHUB_SHA"),"version":os.getenv("CAPTURE_VERSION"),"device":shell("wm","size").strip(),"density":shell("wm","density").strip(),"api":shell("getprop","ro.build.version.sdk").strip(),"screens":records}
+    auth_required = FIXTURE and bool(selected & {"login-form", "authenticated", "cloud-groups", "group-detail", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"})
+    auth_complete = AUTHENTICATED == {"light", "dark"}
+    scope_complete = (not auth_required or auth_complete) and all((mode, screen) in captured for mode in ("light", "dark") for screen in selected) and len(records) == 2 * len(selected) and all(r["status"] == "captured" for r in records)
+    coverage_complete = scope_complete and selected == required and auth_complete
+    metadata = {"auth_complete": auth_complete, "auth_required": auth_required, "scope_complete": scope_complete, "selected_screens": sorted(selected), "coverage_complete": coverage_complete, "commit":os.getenv("GITHUB_SHA"),"version":os.getenv("CAPTURE_VERSION"),"device":shell("wm","size").strip(),"density":shell("wm","density").strip(),"api":shell("getprop","ro.build.version.sdk").strip(),"screens":records}
     (OUT/"manifest.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2),encoding="utf-8")
     lines=["# UI handoff — real APK", "", f"Commit: {metadata['commit']}", f"Version: {metadata['version']}", f"Device: {metadata['device']}; {metadata['density']}; API {metadata['api']}", "", "Capture uses a disposable emulator and isolated synthetic fixtures when enabled. XML bounds are physical pixels, not editable Figma layers.", "", "## Screens"]
     for r in records:
@@ -413,10 +448,10 @@ def main():
     (OUT/"README.md").write_text("\n".join(lines),encoding="utf-8")
     if not any(r["status"]=="captured" for r in records):
         raise SystemExit("No real app screenshots captured")
-    if FIXTURE and not auth_complete:
+    if FIXTURE and auth_required and not auth_complete:
         raise SystemExit("Fixture UI authentication failed; see manifest and screenshots")
-    if FIXTURE and not coverage_complete:
-        raise SystemExit("Incomplete fixture UI coverage; see manifest and screenshots")
+    if FIXTURE and not scope_complete:
+        raise SystemExit("Incomplete selected fixture UI coverage; see manifest and screenshots")
 
 if __name__ == "__main__":
     main()

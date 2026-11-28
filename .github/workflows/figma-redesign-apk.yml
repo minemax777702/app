@@ -27,10 +27,43 @@ on:
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: fresh-cut-workflow-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      screens: ${{ steps.plan.outputs.screens }}
+      ui_required: ${{ steps.plan.outputs.ui_required }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan only affected checks
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/test-ci-scope.py
+          python3 scripts/ci-scope.py plan
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ci-plan
+          path: ci-plan.json
+          if-no-files-found: error
+          retention-days: 30
+
   build:
-    if: (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main') && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]') || (github.ref == 'refs/heads/beta' && ((github.event_name == 'workflow_dispatch' && inputs.candidate) || contains(github.event.head_commit.message, '[beta-candidate]'))))
+    needs: scope
+    if: github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main'
+    env:
+      RELEASE_BUILD: ${{ (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main') && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]') || (github.ref == 'refs/heads/beta' && ((github.event_name == 'workflow_dispatch' && inputs.candidate) || contains(github.event.head_commit.message, '[beta-candidate]')))) }}
     concurrency:
       group: fresh-cut-apk-${{ github.ref }}
       cancel-in-progress: true
@@ -44,6 +77,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: ci-plan
       - name: Determine version and channel
         id: version
         shell: bash
@@ -95,7 +131,23 @@ jobs:
         with:
           cache-read-only: false
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+      - name: Test changed code (stable runs all JVM tests)
+        run: |
+          chmod +x ./gradlew
+          python3 scripts/ci-scope.py unit
+          if [[ "$RELEASE_BUILD" != "true" ]]; then
+            ./gradlew :app:compileDebugKotlin --stacktrace --build-cache
+          fi
+      - name: Upload JVM evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-unit-evidence
+          path: unit-evidence.json
+          if-no-files-found: ignore
+          retention-days: 90
       - name: Build and verify signed release APK
+        if: env.RELEASE_BUILD == 'true'
         shell: bash
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
@@ -118,12 +170,15 @@ jobs:
           printf '%s' "$BUYLIST_KEYSTORE_BASE64" | base64 --decode > "$BUYLIST_STORE_FILE"
           unset BUYLIST_KEYSTORE_BASE64
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleRelease --stacktrace --build-cache
+          tasks=(:app:assembleRelease)
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then tasks+=(:app:lintRelease); fi
+          ./gradlew "${tasks[@]}" --stacktrace --build-cache
           "${ANDROID_HOME}/build-tools/37.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
           test -s app/build/outputs/mapping/release/mapping.txt
           bytes="$(stat -c %s app/build/outputs/apk/release/app-release.apk)"
           echo "Signed optimized Release APK: $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload R8 mapping
+        if: env.RELEASE_BUILD == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: fresh-cut-r8-mapping
@@ -131,6 +186,7 @@ jobs:
           if-no-files-found: error
           retention-days: 90
       - name: Upload APK
+        if: env.RELEASE_BUILD == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: fresh-cut-release
@@ -138,10 +194,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Beta publication is intentionally gated by tests, APK signing and all registered captures.
+  # Stable requires full capture; beta requires only affected checks and signing.
   publish:
-    needs: [build, ui-handoff]
-    if: ${{ always() && !cancelled() && needs.build.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]')) && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/beta' && needs.ui-handoff.result == 'success')) }}
+    needs: [scope, build, ui-handoff]
+    if: ${{ always() && !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]')) && (needs.ui-handoff.result == 'success' || (github.ref == 'refs/heads/beta' && needs.scope.outputs.ui_required == 'false' && needs.ui-handoff.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -211,8 +267,8 @@ jobs:
     permissions:
       contents: read
       actions: read
-    needs: build
-    if: ${{ always() && github.ref == 'refs/heads/beta' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))) }}
+    needs: [scope, build]
+    if: ${{ needs.scope.result == 'success' && needs.build.result == 'success' && (needs.scope.outputs.ui_required == 'true' || (github.event_name == 'workflow_dispatch' && inputs.adaptive_audit)) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.adaptive_audit && 60 || 35 }}
     concurrency:
@@ -222,6 +278,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: ci-plan
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -295,6 +354,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           CAPTURE_VERSION: ${{ needs.build.outputs.version || format('beta-ui-{0}', github.run_number) }}
+          CAPTURE_SCREENS: ${{ needs.scope.outputs.screens }}
           ADAPTIVE_AUDIT: ${{ github.event_name == 'workflow_dispatch' && inputs.adaptive_audit }}
         with:
           api-level: 35
@@ -305,7 +365,7 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: adb install -g app/build/outputs/apk/uiCapture/app-uiCapture.apk && CAPTURE_FIXTURE=1 python3 scripts/capture-ui.py && ( [ "$ADAPTIVE_AUDIT" != "true" ] || CAPTURE_FIXTURE=1 python3 scripts/capture-adaptive-ui.py )
+          script: adb install -g app/build/outputs/apk/uiCapture/app-uiCapture.apk && ( [ -z "$CAPTURE_SCREENS" ] || CAPTURE_FIXTURE=1 python3 scripts/capture-ui.py ) && ( [ "$ADAPTIVE_AUDIT" != "true" ] || CAPTURE_SCREENS= CAPTURE_FIXTURE=1 python3 scripts/capture-adaptive-ui.py )
       - name: Upload adaptive UI audit
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.adaptive_audit }}
         uses: actions/upload-artifact@v6
@@ -315,14 +375,23 @@ jobs:
           if-no-files-found: warn
           compression-level: 1
           retention-days: 30
-      - name: Verify complete UI coverage for current commit
-        if: ${{ always() && hashFiles('ui-handoff/manifest.json') != '' }}
-        run: |
-          python3 scripts/ui-release-gate.py --registry design/pixso-sync.json --handoff ui-handoff --commit "$GITHUB_SHA"
+      - name: Verify selected UI scenarios for current commit
+        if: ${{ always() && !cancelled() && needs.scope.outputs.ui_required == 'true' }}
+        run: python3 scripts/ci-scope.py verify-ui
+      - name: Upload UI evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-ui-evidence
+          path: ui-evidence.json
+          if-no-files-found: ignore
+          retention-days: 90
       - name: Prepare Pixso incremental update plan
+        if: needs.scope.outputs.ui_required == 'true'
         run: |
           python3 scripts/plan-pixso-sync.py --registry design/pixso-sync.json --handoff ui-handoff --output pixso-sync-input
       - name: Upload Pixso update inputs
+        if: needs.scope.outputs.ui_required == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: pixso-sync-input

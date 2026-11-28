@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Incremental beta test selection. Stable always runs the complete suite.
+
+Evidence is carried per group and source commit, never from a failed group.
+A missing baseline, unknown dependency or non-ancestor commit invalidates reuse.
+"""
+import argparse
+import collections
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import shutil
+import xml.etree.ElementTree as ET
+
+UI = {
+    "onboarding": "welcome registration account account-registration login-form".split(),
+    "shopping": "shopping shopping-populated notifications add custom-product".split(),
+    "catalog": "catalog catalog-populated product-detail".split(),
+    "stores": "stores store-detail store-detail-empty store-product-picker store-product-picker-empty store-product-picker-no-results store-product-price store-custom-product store-edit store-remove-product".split(),
+    "archive": "archive archive-populated archive-expanded".split(),
+    "stats": "statistics statistics-populated stats-filters stats-stores stats-products stats-trend stats-stores-populated stats-products-populated stats-trend-populated".split(),
+    "profile": "profile theme backup updates security".split(),
+    "groups": "authenticated cloud-groups group-detail group-add-member administration admin-user admin-groups group-remove-member-confirm group-create-user".split(),
+}
+UNIT = {"root", "data", "sync", "cloud", "ui", "update"}
+BASE = "app/src/main/java/com/mok/buylist/"
+TEST = "app/src/test/java/com/mok/buylist/"
+LEGACY_RUN = 46170249896
+LEGACY_SHA = "4da8b606fb75aebf0b2bded0514d74a08e1c0702"
+# The migration changes scheduling and the two failed journeys, not the other
+# legacy screenshot assertions. A later edit to the capture script invalidates all.
+MIGRATION_CAPTURE_BLOB = "e70040792c55e0bd67cba378436362d00f0a7f85"
+UI_FILES = {
+    "SupabasePanel.kt": {"groups"},
+    "PasskeySheet.kt": {"profile", "onboarding", "groups"},
+    "ProfileDialog.kt": {"profile", "onboarding", "groups"},
+    "SyncScreen.kt": {"profile", "onboarding", "groups"},
+    "AppUpdateSheet.kt": {"profile"},
+    "ThemeSheet.kt": {"profile"},
+    "ShoppingScreen.kt": {"shopping", "catalog", "archive", "stats", "profile", "groups", "stores", "onboarding"},
+    "AddItemSheet.kt": {"shopping", "catalog"},
+    "ItemDetailsSheet.kt": {"shopping", "catalog"},
+    "CustomProductCreationSheet.kt": {"shopping", "catalog", "stores"},
+    "CustomProductPreviews.kt": {"shopping", "catalog", "stores", "archive", "stats"},
+    "ProductsScreen.kt": {"catalog", "stores"},
+    "ProductHistoryScreen.kt": {"catalog", "archive", "stats"},
+    "StoresScreen.kt": {"stores", "catalog"},
+    "StoreSelectField.kt": {"stores", "shopping", "catalog"},
+    "StoreCatalogMembership.kt": {"stores", "catalog"},
+    "ProductStorePriceSummary.kt": {"stores", "shopping", "catalog", "stats"},
+    "ArchiveScreen.kt": {"archive", "stats"},
+    "ArchiveBuyers.kt": {"archive", "stats"},
+    "ArchiveFormat.kt": {"archive", "stats"},
+    "StatsScreen.kt": {"stats"},
+    "Stats.kt": {"stats"},
+    "UserStats.kt": {"stats"},
+    "ExpenseStats.kt": {"stats"},
+    "ExpenseStatsPanel.kt": {"stats"},
+    "ExtendedPurchaseStats.kt": {"stats"},
+    "LentaUi.kt": {"shopping", "catalog", "stores"},
+    "LentaSearchController.kt": {"shopping", "catalog", "stores"},
+    "ProductSearchSort.kt": {"shopping", "catalog"},
+    "SwipeCommit.kt": {"shopping"},
+    "NotificationsScreen.kt": {"shopping"},
+    "BarcodeScannerSheet.kt": {"shopping", "catalog", "stores"},
+    "VoiceInput.kt": {"shopping"},
+}
+AUTH = set(UI["groups"] + ["login-form", "security", "shopping-populated", "catalog-populated", "product-detail", "archive-populated", "archive-expanded", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated", "store-detail", "store-product-picker", "store-product-picker-no-results", "store-product-price", "store-custom-product", "store-remove-product"])
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True, timeout=60).strip()
+
+
+def gh(path):
+    return json.loads(run("gh", "api", path))
+
+
+def git(*args):
+    return run("git", *args)
+
+
+def ui_affected(path, migration=False):
+    if path.startswith(TEST) or path.startswith("app/src/androidTest/"):
+        return set()
+    if path == "scripts/capture-ui.py":
+        return {"groups", "stores"} if migration else set(UI)
+    if path in {"scripts/ci-scope.py", "scripts/test-ci-scope.py", "scripts/ui-release-gate.py", "scripts/test-ui-release-gate.py", ".github/workflows/figma-redesign-apk.yml", ".github/workflows/multi-catalog-checks.yml"}:
+        return set() if migration else set(UI)
+    if path.startswith(BASE + "ui/"):
+        return UI_FILES.get(path.removeprefix(BASE + "ui/"), set(UI))
+    if path.startswith(BASE + "update/"):
+        return {"profile"}
+    if path.startswith(BASE + "widget/"):
+        return {"shopping"}
+    if path.startswith("app/") or path.startswith(("gradle/", "supabase/")) or path in {"gradle.properties", "settings.gradle.kts", "build.gradle.kts", "gradlew", "gradlew.bat", "design/pixso-sync.json", "scripts/seed-ui-supabase.py", "scripts/test-capture-ui.py"}:
+        return set(UI)
+    if path.endswith(".md") or path.startswith(("docs/", "design/")):
+        return set()
+    if path.startswith(("scripts/", ".github/workflows/")):
+        return set()  # other tooling is not an app dependency
+    return set(UI)  # unknown input is conservative
+
+
+def unit_affected(path, migration=False):
+    if path.startswith(TEST):
+        relative = path.removeprefix(TEST)
+        group = relative.split("/")[0] if "/" in relative else "root"
+        return {group} if group in UNIT else set(UNIT)
+    if path.startswith(BASE + "update/"):
+        return {"update", "ui"}
+    if path.startswith(BASE + "cloud/") or path.startswith("supabase/"):
+        return {"cloud", "sync", "ui"}
+    if path == BASE + "ui/SupabasePanel.kt":
+        return {"cloud", "ui"}
+    if path.startswith(BASE + "ui/") and path.removeprefix(BASE + "ui/") in UI_FILES:
+        return {"ui", "root"} | ({"data"} if ui_affected(path) & {"shopping", "catalog", "stores", "archive", "stats"} else set())
+    if path.startswith(BASE + "data/") or path.startswith(BASE + "sync/"):
+        return set(UNIT)
+    if path.startswith("app/") or path.startswith("gradle/") or path in {"gradle.properties", "settings.gradle.kts", "build.gradle.kts", "gradlew", "gradlew.bat"}:
+        return set(UNIT)
+    if path in {"scripts/ci-scope.py", "scripts/test-ci-scope.py", ".github/workflows/figma-redesign-apk.yml", ".github/workflows/multi-catalog-checks.yml"}:
+        return set() if migration else set(UNIT)
+    if path.startswith(("scripts/", "docs/", "design/", ".github/workflows/")) or path.endswith(".md"):
+        return set()
+    return set(UNIT)
+
+
+def selected(evidence, all_groups, affected, current, full=False):
+    keep = {}
+    if not full:
+        for group, base in evidence.items():
+            if group not in all_groups or not re.fullmatch(r"[0-9a-f]{40}", str(base)):
+                continue
+            try:
+                git("merge-base", "--is-ancestor", base, current)
+                paths = git("diff", "--name-only", "--no-renames", base, current).splitlines()
+                migration = base == LEGACY_SHA and git("rev-parse", current + ":scripts/capture-ui.py") == MIGRATION_CAPTURE_BLOB
+                if not any(group in affected(path, migration) for path in paths):
+                    keep[group] = base
+            except (subprocess.SubprocessError, OSError):
+                pass
+    return sorted(set(all_groups) - keep.keys()), keep
+
+
+def groups_from_manifest(manifest, commit):
+    if manifest.get("commit") != commit or not manifest.get("auth_complete"):
+        return {}
+    by_key = collections.defaultdict(list)
+    for row in manifest.get("screens", []):
+        by_key[row["theme"], row["screen"]].append(row)
+    return {group: commit for group, names in UI.items()
+            if all(len(by_key[theme, name]) == 1 and by_key[theme, name][0]["status"] == "captured"
+                   for theme in ("light", "dark") for name in names)}
+
+
+def previous(repo, branch):
+    unit, ui = {}, {}
+    found = set()
+    runs = gh(f"repos/{repo}/actions/workflows/figma-redesign-apk.yml/runs?branch={branch}&status=completed&per_page=20")["workflow_runs"]
+    # The legacy successful signed build and partial capture are useful initial
+    # evidence. They are verified through the API, not blindly assumed.
+    ids = [r["id"] for r in runs]
+    if branch == "beta" and LEGACY_RUN not in ids:
+        ids.append(LEGACY_RUN)
+    for rid in ids:
+        try:
+            artifacts = gh(f"repos/{repo}/actions/runs/{rid}/artifacts")["artifacts"]
+            names = {a["name"] for a in artifacts if not a["expired"]}
+            for kind, target in (("unit", unit), ("ui", ui)):
+                name = "ci-" + kind + "-evidence"
+                if name in names and kind not in found:
+                    with tempfile.TemporaryDirectory() as tmp:
+                        run("gh", "run", "download", str(rid), "--repo", repo, "--name", name, "--dir", tmp)
+                        data = json.loads((Path(tmp) / (kind + "-evidence.json")).read_text())
+                        if data.get("schema") == 1:
+                            target.update(data["passed"])
+                            found.add(kind)
+            if rid == LEGACY_RUN:
+                jobs = gh(f"repos/{repo}/actions/runs/{rid}/jobs")["jobs"]
+                if "unit" not in found and any(j["name"] == "build" and j["conclusion"] == "success" and j["head_sha"] == LEGACY_SHA for j in jobs):
+                    unit.update({group: LEGACY_SHA for group in UNIT})
+                    found.add("unit")
+                if "ui" not in found and "fresh-cut-ui-handoff" in names:
+                    with tempfile.TemporaryDirectory() as tmp:
+                        run("gh", "run", "download", str(rid), "--repo", repo, "--name", "fresh-cut-ui-handoff", "--dir", tmp)
+                        manifest = json.loads((Path(tmp) / "manifest.json").read_text())
+                        ui.update(groups_from_manifest(manifest, LEGACY_SHA))
+                        found.add("ui")
+            if found == {"unit", "ui"}:
+                break
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError) as exc:
+            print("Evidence unavailable for run", rid, type(exc).__name__)
+    return unit, ui
+
+
+def write(path, data):
+    Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def plan():
+    current = os.environ["GITHUB_SHA"]
+    branch = os.environ["GITHUB_REF_NAME"]
+    full = branch == "main"
+    registry = json.loads(Path("design/pixso-sync.json").read_text())
+    registered = {r["key"] for r in registry["screens"]}
+    names = [name for group in UI.values() for name in group]
+    if len(names) != 49 or len(set(names)) != 49 or registered != {t+"/"+n for t in ("light", "dark") for n in names}:
+        raise RuntimeError("CI scope does not match 98 registered scenarios")
+    try:
+        old_unit, old_ui = ({}, {}) if full else previous(os.environ["GITHUB_REPOSITORY"], branch)
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError):
+        old_unit, old_ui = {}, {}
+    units, unit_keep = selected(old_unit, UNIT, unit_affected, current, full)
+    groups, ui_keep = selected(old_ui, UI, ui_affected, current, full)
+    screens = sorted(name for group in groups for name in UI[group])
+    result = {"commit": current, "full": full, "unit": units, "ui": groups, "screens": screens,
+              "unit_keep": unit_keep, "ui_keep": ui_keep}
+    write("ci-plan.json", result)
+    print(json.dumps(result, ensure_ascii=False))
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        output.write("screens=" + ",".join(screens) + "\n")
+        output.write("ui_required=" + str(bool(screens)).lower() + "\n")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+        out.write(f"## CI scope ({'stable/full' if full else 'beta/incremental'})\n"
+                  f"JVM: {len(units)}/{len(UNIT)} groups; UI: {len(screens)*2}/98 captures.\n"
+                  f"Selected JVM: {', '.join(units) or 'none'}; UI: {', '.join(groups) or 'none'}.\n")
+
+
+def test_classes():
+    result = {group: set() for group in UNIT}
+    for file in sorted(Path(TEST).rglob("*.kt")):
+        rel = file.relative_to(TEST)
+        group = rel.parts[0] if len(rel.parts) > 1 else "root"
+        if group not in result:
+            raise RuntimeError("Unmapped JVM test: " + str(file))
+        source = file.read_text(encoding="utf-8")
+        package = re.search(r"^package\s+([\w.]+)", source, re.M)
+        classes = re.findall(r"^(?:public\s+|internal\s+)?class\s+(\w+)", source, re.M)
+        if package and classes:
+            result[group].update(package.group(1) + "." + name for name in classes)
+        else:
+            raise RuntimeError("Cannot identify JVM test class: " + str(file))
+    return result
+
+
+def successful_test_classes(directory):
+    passed, failed = set(), set()
+    for path in directory.glob("TEST-*.xml"):
+        try:
+            suite = ET.parse(path).getroot()
+            name = suite.attrib["name"]
+            if (int(suite.attrib.get("tests", 0)) > int(suite.attrib.get("skipped", 0))
+                    and int(suite.attrib.get("failures", 0)) == 0
+                    and int(suite.attrib.get("errors", 0)) == 0):
+                passed.add(name)
+            else:
+                failed.add(name)
+        except (OSError, ValueError, KeyError, ET.ParseError):
+            continue
+    return passed - failed
+
+
+def unit(plan):
+    groups = set(plan["unit"])
+    passed = dict(plan["unit_keep"])
+    command = ["./gradlew", ":app:testDebugUnitTest", "--stacktrace", "--build-cache"]
+    expected = test_classes() if groups else {}
+    if groups and not plan["full"]:
+        for name in sorted(set().union(*(expected[g] for g in groups))):
+            command.extend(["--tests", name])
+        if "--tests" not in command:
+            raise RuntimeError("No JVM tests mapped to selected groups")
+    directory = Path("app/build/test-results/testDebugUnitTest")
+    try:
+        if groups:
+            shutil.rmtree(directory, ignore_errors=True)
+            subprocess.run(command, check=True)
+            completed = successful_test_classes(directory)
+            if any(not expected[g] or not expected[g] <= completed for g in groups):
+                raise RuntimeError("Selected JVM group has incomplete test evidence")
+    finally:
+        if groups:
+            completed = successful_test_classes(directory)
+            passed.update({g: plan["commit"] for g in groups if expected[g] and expected[g] <= completed})
+        write("unit-evidence.json", {"schema": 1, "passed": passed})
+
+
+def verify_ui(plan):
+    root = Path("ui-handoff")
+    manifest = json.loads((root / "manifest.json").read_text())
+    registry = json.loads(Path("design/pixso-sync.json").read_text())
+    spec = importlib.util.spec_from_file_location("gate", Path(__file__).with_name("ui-release-gate.py"))
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    # Preserve only groups with their complete, validated evidence. Failure in
+    # one group does not invalidate unrelated successes from this same run.
+    passed = dict(plan["ui_keep"])
+    errors = []
+    for group in plan["ui"]:
+        names = set(UI[group])
+        subset = {"screens": [row for row in registry["screens"] if row["screen"] in names]}
+        records = [row for row in manifest["screens"] if row["screen"] in names]
+        auth = not bool(names & AUTH) or manifest.get("auth_complete") is True
+        local = {**manifest, "screens": records, "coverage_complete": True, "auth_complete": auth}
+        report = gate.check(subset, local, root, plan["commit"], len(names)*2)
+        if report["passed"]:
+            passed[group] = plan["commit"]
+        else:
+            errors.extend(report["errors"])
+    write("ui-evidence.json", {"schema": 1, "passed": passed})
+    scope_ok = manifest.get("scope_complete") is True and manifest.get("selected_screens") == plan["screens"]
+    if plan["full"]:
+        complete = gate.check(registry, manifest, root, plan["commit"])
+        errors.extend(complete["errors"])
+    if not scope_ok:
+        errors.append("Selected capture scope did not complete")
+    report = {"commit": plan["commit"], "selected": len(plan["screens"])*2,
+              "reused_groups": plan["ui_keep"], "passed_groups": passed,
+              "visual_parity_verified": False, "errors": errors, "passed": not errors}
+    write(root / "release-gate.json", report)
+    print(json.dumps(report, ensure_ascii=False))
+    if errors:
+        raise SystemExit(1)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["plan", "unit", "verify-ui"])
+    args = parser.parse_args()
+    if args.action == "plan":
+        plan()
+    else:
+        current = json.loads(Path("ci-plan.json").read_text())
+        if current["commit"] != os.environ["GITHUB_SHA"]:
+            raise RuntimeError("CI plan commit mismatch")
+        (unit if args.action == "unit" else verify_ui)(current)
+
+
+if __name__ == "__main__":
+    main()

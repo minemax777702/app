@@ -191,3 +191,9 @@ CI создаёт пакет входных данных, но не пишет �
 ## Цикл 3 — статистика и группы
 
 Новые варианты статистики и групп зарегистрированы в schema 2 без новых полноэкранных фреймов. При переключении состояния шторки сохранять её нижнюю привязку. Сценарии захвата расширены до 49 на тему (98 ключей). Отдельное тестирование TalkBack исключено по просьбе пользователя; существующие свойства доступности сохранены. Сверка новых данных и baseline остаётся необходимой.
+
+## Incremental CI for beta
+
+Beta uses `scripts/ci-scope.py` to select six JVM test groups and eight UI journey groups. The planner compares the current commit against each group's last successful commit, not merely the last pushed commit. Reuse requires an ancestor commit and unchanged mapped inputs. Failed/missing groups run again; shared or unknown dependencies expand the scope. Evidence is stored in `ci-unit-evidence` and `ci-ui-evidence` artifacts. A partial UI manifest explicitly records selected screens and is not a complete baseline or a visual parity approval. The legacy run 46170249896 provides initial evidence only for its complete groups and successful signed build; the pinned capture-script migration permits skipping unaffected legacy routes once. Later changes to the capture runner invalidate its evidence.
+
+Ordinary beta pushes compile and test changed code in one workflow; the duplicate multi-catalog push trigger is removed (PR/manual checks remain). A beta release compiles and verifies the signed APK and requires successful selected checks. If no UI group needs a rerun, the emulator and disposable database are skipped. Main always executes all JVM tests, all 98 registered captures, and lint for the signed stable release, without evidence reuse. Explicit adaptive audit remains available separately. No automatic Pixso baseline acceptance.
