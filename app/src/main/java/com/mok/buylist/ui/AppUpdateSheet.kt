@@ -11,15 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
-import androidx.compose.animation.core.*
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
 import com.mok.buylist.update.DownloadProgress
@@ -320,7 +312,7 @@ internal fun AppUpdateSheet(onClose: () -> Unit) {
                                 modifier = Modifier.weight(1f), color = p.textSecondary, fontSize = 13.sp)
                             Text("${progress.percent}%", color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         }
-                        UpdateProgressBar(if (progress.verifying) null else progress.fraction)
+                        FreshCutProgress(if (progress.verifying) null else progress.fraction)
                         Text(when {
                             progress.verifying -> "Проверка целостности и подписи"
                             stalled -> "Ожидаем данные…"
@@ -329,7 +321,7 @@ internal fun AppUpdateSheet(onClose: () -> Unit) {
                         if (!progress.verifying) FreshCutSecondaryButton(
                             if (downloadCancelled) "Отмена…" else "Отменить загрузку",
                             { downloadCancelled = true; downloadJob?.cancel() }, enabled = !downloadCancelled)
-                    } else if (checking || installing) UpdateProgressBar(null)
+                    } else if (checking || installing) FreshCutProgress(null)
                     if (downloadCancelled && !downloading) Text("Обновление можно скачать повторно.",
                         color = p.textSecondary, fontSize = 14.sp)
                     error?.let { UpdateInlineNotice(it, warning = true) }
@@ -362,7 +354,7 @@ internal fun AppUpdateSheet(onClose: () -> Unit) {
                         if (expandedHistory == entry.version.code) ReleaseChangelog(entry.changelog)
                     }
                     historyError?.let { UpdateInlineNotice(it, warning = true) }
-                    if (historyLoading) UpdateProgressBar(null)
+                    if (historyLoading) FreshCutProgress(null)
                     else if (historyMore) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         FreshCutToolbarAction(if (historyError != null) R.drawable.ic_sync else R.drawable.ic_chevron_down,
                             if (historyError != null) "Повторить" else "Показать ещё", { loadHistory() })
@@ -378,28 +370,6 @@ internal fun AppUpdateSheet(onClose: () -> Unit) {
 }
 
 /** Solid rounded track and fill; no Material stop dot or gap. */
-@Composable
-private fun UpdateProgressBar(fraction: Float?) {
-    val p = LocalPalette.current
-    val value = fraction?.coerceIn(0f, 1f)
-    val animated = animateFloatAsState(value ?: 0f, tween(220), label = "download-progress").value
-    val phase = if (value == null) {
-        val transition = rememberInfiniteTransition(label = "update-progress")
-        transition.animateFloat(-0.32f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)),
-            label = "indeterminate").value
-    } else 0f
-    Canvas(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp)).semantics {
-        progressBarRangeInfo = value?.let { ProgressBarRangeInfo(it, 0f..1f) } ?: ProgressBarRangeInfo.Indeterminate
-    }) {
-        val radius = CornerRadius(size.height / 2)
-        drawRoundRect(p.field, cornerRadius = radius)
-        val left = if (value == null) (phase * size.width).coerceAtLeast(0f) else 0f
-        val right = if (value == null) ((phase + 0.32f) * size.width).coerceIn(0f, size.width) else animated * size.width
-        if (right > left) drawRoundRect(p.accent, topLeft = Offset(left, 0f),
-            size = Size(right - left, size.height), cornerRadius = radius)
-    }
-}
-
 @Composable
 private fun UpdateInlineNotice(message: String, warning: Boolean) {
     val p = LocalPalette.current
