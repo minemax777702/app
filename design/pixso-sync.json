@@ -4059,6 +4059,40 @@
           "State": "Create user"
         }
       }
+    },
+    {
+      "key": "light/group-list-edit",
+      "screen": "group-list-edit",
+      "theme": "light",
+      "page": "flows",
+      "section": "05 · Группы",
+      "frame_id": "37:4286",
+      "status": "draft",
+      "last_verified": null,
+      "section_id": "7:2555",
+      "position": {
+        "x": 1412,
+        "y": 92
+      },
+      "target_key": "group-list-edit",
+      "theme_mode": "2:0"
+    },
+    {
+      "key": "dark/group-list-edit",
+      "screen": "group-list-edit",
+      "theme": "dark",
+      "page": "flows",
+      "section": "05 · Группы",
+      "frame_id": "37:4286",
+      "status": "draft",
+      "last_verified": null,
+      "section_id": "7:2555",
+      "position": {
+        "x": 1412,
+        "y": 92
+      },
+      "target_key": "group-list-edit",
+      "theme_mode": "24:7544"
     }
   ],
   "structure_status": "shared_theme_modes_and_state_aliases",
@@ -4604,6 +4638,18 @@
       "position": {
         "x": 492,
         "y": 1092
+      },
+      "status": "draft"
+    },
+    {
+      "key": "group-list-edit",
+      "frame_id": "37:4286",
+      "page": "flows",
+      "section": "05 · Группы",
+      "section_id": "7:2555",
+      "position": {
+        "x": 1412,
+        "y": 92
       },
       "status": "draft"
     }
