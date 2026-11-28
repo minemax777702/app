@@ -229,15 +229,16 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     LaunchedEffect(destination) { onDestinationChange(destination.name) }
     val screenStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val shoppingListState = rememberLazyListState()
+    var rootReset by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().background(p.background)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (destination) {
+            androidx.compose.runtime.key(rootReset) { when (destination) {
                 FreshCutDestination.LIST -> screenStates.SaveableStateProvider("list") {
         if (showNotifications) {
             BackHandler { showNotifications = false }
             val availableUndoIds by viewModel.availableUndoIds.collectAsStateWithLifecycle()
             NotificationsScreen(actions, availableUndoIds, onBack = { showNotifications = false },
-                onUndo = viewModel::undoAction, onClear = viewModel::clearNotifications,
+                onUndo = viewModel::undoAction, onDismiss = viewModel::dismissNotification,
                 onClearAll = viewModel::clearAllNotifications)
         } else Column(Modifier.fillMaxSize()) {
             Header(
@@ -388,9 +389,20 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 listPicker = listPicker,
             )
         }
-            }
+            } }
         }
-        FreshCutNavigation(destination, { navigate(it) },
+        FreshCutNavigation(destination, { target ->
+            if (target == destination) {
+                when (target) {
+                    FreshCutDestination.LIST -> { showNotifications = false; scope.launch { shoppingListState.scrollToItem(0) } }
+                    FreshCutDestination.ARCHIVE -> screenStates.removeState("archive")
+                    FreshCutDestination.STATS -> screenStates.removeState("stats")
+                    else -> screenStates.removeState(target.name)
+                }
+                rootReset++
+            }
+            navigate(target)
+        },
             Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp))
     }
 
