@@ -308,6 +308,14 @@ internal fun FreshCutToolbarAction(icon: Int, label: String, onClick: () -> Unit
     }
 }
 
+/** Единое действие создания сущности после списка. */
+@Composable
+internal fun FreshCutCreateAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        FreshCutToolbarAction(R.drawable.ic_plus, label, onClick, enabled = enabled)
+    }
+}
+
 /** Равномерные вкладки раздела: не требуют горизонтальной прокрутки. */
 @Composable
 internal fun FreshCutTabs(labels: List<String>, current: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
