@@ -219,9 +219,18 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 if(row==null){
                     val choices=directory.groups.filter{directory.participates(it)}
                     FilterSelect("Группа",choices.firstOrNull{it.id==group}?.name ?: "Личный",listOf("Личный")+choices.map{it.name}) { index -> group=choices.getOrNull(index-1)?.id }
-                }else SheetDeleteButton("Удалить список",{listSheet=false;deletion="Удалить список?" to suspend { cloud.removeList(row.id);notifyPending("Список удалён · ${row.name}") }},enabled=!busy)
+                }
             }
-        },confirmButton={SheetActionButton(onClick={listSheet=false;perform{cloud.saveList(row?.id,title,group);notifyPending((if(row==null) "Список создан" else "Список изменён")+" · "+title.trim())}},enabled=!busy && title.isNotBlank()){Text("Сохранить")}})
+        },required=busy,confirmButton={
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                if(row!=null) Box(Modifier.weight(1f)) {
+                    SheetDeleteButton("Удалить",{listSheet=false;deletion="Удалить список?" to suspend { cloud.removeList(row.id);notifyPending("Список удалён · ${row.name}") }},enabled=!busy)
+                }
+                Box(Modifier.weight(1f)) {
+                    SheetActionButton(onClick={perform{cloud.saveList(row?.id,title,group);notifyPending((if(row==null) "Список создан" else "Список изменён")+" · "+title.trim());listSheet=false}},enabled=!busy && title.isNotBlank() && (row==null || title.trim()!=row.name || group!=row.group)){Text("Сохранить")}
+                }
+            }
+        })
     }
     if(groupSheet) {
         val original = editingGroup
@@ -235,7 +244,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         val manage = original == null || (row != null && directory.manages(row))
         val members = if(row == null) emptyList() else directory.people.filter { user ->
             user.id == row.owner || directory.members.any { it.group == row.id && it.user == user.id }
-        }.sortedWith(compareByDescending<CloudPerson> { it.id == row.owner }.thenBy { it.name })
+        }.sortedWith(compareByDescending<CloudPerson> { it.id == row.owner }.thenByDescending { it.id == me.id }.thenBy { it.name })
         val memberIds = members.mapTo(HashSet()) { it.id }
         val available = directory.people.filter { it.active && it.id !in memberIds }
         val visible = available.filter { it.name.contains(query.trim(), ignoreCase = true) }.sortedBy { it.name }
@@ -305,9 +314,13 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                                 members.forEach { user ->
                                     val owner=user.id==row.owner
                                     FreshCutListRow(R.drawable.ic_user_round,user.name,
-                                        if(owner) "Владелец" else if(!user.active) "Доступ отключён" else "",
+                                        (if(owner) "Владелец" else if(!user.active) "Доступ отключён" else "Участник") + (if(user.id==me.id) " · Вы" else ""),
                                         showChevron=false,
-                                        trailing=if(manage && !owner) {{ FreshCutToolbarAction(R.drawable.ic_close,
+                                        trailing=if(user.id==me.id && !adminOnly && directory.participates(row)) {{
+                                            FreshCutToolbarAction(R.drawable.ic_log_out,"Выйти из группы",{
+                                                groupSheet=false;leavingGroup=row
+                                            },enabled=actionsEnabled)
+                                        }} else if(manage && !owner && user.id!=me.id) {{ FreshCutToolbarAction(R.drawable.ic_close,
                                             "Исключить из группы",{pendingRemoval=user},enabled=actionsEnabled) }} else null)
                                 }
                             }
@@ -322,16 +335,6 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                                     FreshCutListRow(R.drawable.ic_list_check,item.name,selected=workspace?.listId==item.id,showChevron=false,
                                         onClick=if(actionsEnabled && directory.manages(item)) {{groupSheet=false;editingList=item;newListGroup=row.id;listSheet=true}} else null)
                                 }
-                            }
-                            if(!adminOnly && directory.participates(row)) {
-                                FreshCutListRow(R.drawable.ic_log_out,"Выйти из группы",showChevron=false,onClick={
-                                    if(actionsEnabled){groupSheet=false;leavingGroup=row}
-                                })
-                            }
-                            if(manage) {
-                                SheetDeleteButton("Удалить группу",{
-                                    groupSheet=false;deletion="Удалить группу?" to suspend {cloud.removeGroup(row.id);notifyPending("Группа удалена · ${row.name}")}
-                                },enabled=actionsEnabled)
                             }
                         }
                     }
@@ -360,9 +363,18 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                         if(selected.isNotEmpty()) notifyPending("Участники добавлены · ${row.name} · ${selected.size}")
                         addingMembers=false
                     }},enabled=!busy && chosen.isNotEmpty()){Text("Добавить · ${chosen.size}")}
-                } else if(!addingMembers && manage && (original==null || title.trim()!=row?.name)) {
-                    SheetActionButton(onClick={perform{cloud.saveGroup(row?.id,title);notifyPending((if(row==null) "Группа создана" else "Группа изменена")+" · "+title.trim());groupSheet=false}},
-                        enabled=!busy && title.isNotBlank()){Text(if(original==null)"Создать" else "Сохранить")}
+                } else if(!addingMembers && manage) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        if(row!=null) Box(Modifier.weight(1f)) {
+                            SheetDeleteButton("Удалить",{
+                                groupSheet=false;deletion="Удалить группу?" to suspend {cloud.removeGroup(row.id);notifyPending("Группа удалена · ${row.name}")}
+                            },enabled=actionsEnabled)
+                        }
+                        Box(Modifier.weight(1f)) {
+                            SheetActionButton(onClick={perform{cloud.saveGroup(row?.id,title);notifyPending((if(row==null) "Группа создана" else "Группа изменена")+" · "+title.trim());groupSheet=false}},
+                                enabled=!busy && title.isNotBlank() && (original==null || nameChanged)){Text(if(original==null)"Создать" else "Сохранить")}
+                        }
+                    }
                 }
             })
         }
