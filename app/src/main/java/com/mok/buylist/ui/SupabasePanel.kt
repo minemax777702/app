@@ -66,6 +66,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     var leavingGroup by remember { mutableStateOf<CloudGroup?>(null) }
     var newListGroup by remember { mutableStateOf<String?>(null) }
     var deletion by remember { mutableStateOf<Pair<String, suspend () -> Unit>?>(null) }
+    var discardEditor by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun perform(action: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -205,15 +206,16 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
 
     if(editName) {
         var title by remember { mutableStateOf(me.name) }
-        AppSheet(onDismissRequest={editName=false},containerColor=p.sheet,title={SheetHeader("Профиль")},text={
+        AppSheet(onDismissRequest={if(title.trim()!=me.name) discardEditor={editName=false} else editName=false},required=busy,containerColor=p.sheet,title={SheetHeader("Профиль")},text={
             SheetTextField(title,{title=it.take(50)},"Имя")
-        },confirmButton={SheetActionButton(onClick={ editName=false;perform{cloud.renameSelf(title);notify("Имя профиля изменено")} },enabled=!busy && title.isNotBlank()){Text("Сохранить")}})
+        },confirmButton={SheetActionButton(onClick={ perform{cloud.renameSelf(title);notify("Имя профиля изменено");editName=false} },enabled=!busy && title.isNotBlank() && title.trim()!=me.name){Text("Сохранить")}})
     }
     if(listSheet) {
         val row=editingList
         var title by remember(row){mutableStateOf(row?.name.orEmpty())}
         var group by remember(row,newListGroup){mutableStateOf(row?.group ?: newListGroup)}
-        AppSheet(onDismissRequest={listSheet=false},containerColor=p.sheet,title={SheetHeader(if(row==null)"Новый список" else "Список")},text={
+        val listChanged = title.trim()!=row?.name.orEmpty() || group!=(row?.group ?: newListGroup)
+        AppSheet(onDismissRequest={if(listChanged) discardEditor={listSheet=false} else listSheet=false},containerColor=p.sheet,title={SheetHeader(if(row==null)"Новый список" else "Список")},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
                 SheetTextField(title,{title=it.take(100)},"Название")
                 if(row==null){
@@ -224,7 +226,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         },required=busy,confirmButton={
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 if(row!=null) Box(Modifier.weight(1f)) {
-                    SheetDeleteButton("Удалить",{listSheet=false;deletion="Удалить список?" to suspend { cloud.removeList(row.id);notifyPending("Список удалён · ${row.name}") }},enabled=!busy)
+                    SheetDeleteButton("Удалить",{listSheet=false;deletion="Удалить список?" to suspend { cloud.removeList(row.id);notifyPending("Список удалён · ${row.name}") }},enabled=!busy && !listChanged)
                 }
                 Box(Modifier.weight(1f)) {
                     SheetActionButton(onClick={perform{cloud.saveList(row?.id,title,group);notifyPending((if(row==null) "Список создан" else "Список изменён")+" · "+title.trim());listSheet=false}},enabled=!busy && title.isNotBlank() && (row==null || title.trim()!=row.name || group!=row.group)){Text("Сохранить")}
@@ -412,7 +414,8 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         var admin by remember(row){mutableStateOf(row.admin)}
         var active by remember(row){mutableStateOf(row.active)}
         var groupQuery by remember(row.id){mutableStateOf("")}
-        AppSheet(onDismissRequest={person=null},containerColor=p.sheet,title={SheetHeader(row.name)},text={
+        val personChanged = personName.trim()!=row.name || admin!=row.admin || active!=row.active
+        AppSheet(onDismissRequest={if(personChanged) discardEditor={person=null} else person=null},required=busy,containerColor=p.sheet,title={SheetHeader(row.name)},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
                 SheetTextField(personName,{personName=it.take(50)},"Имя")
                 FilterSelect("Роль",if(admin) "Администратор" else "Пользователь",listOf("Пользователь","Администратор")) { admin=it==1 }
@@ -431,7 +434,13 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                     }
                 }
             }
-        },confirmButton={SheetActionButton(onClick={person=null;perform{cloud.updatePerson(row.id,personName,admin,active);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim())}},enabled=!busy){Text("Сохранить")}})
+        },confirmButton={SheetActionButton(onClick={perform{cloud.updatePerson(row.id,personName,admin,active);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},enabled=!busy && personChanged && personName.isNotBlank()){Text("Сохранить")}})
+    }
+    discardEditor?.let { discard ->
+        AppSheet(onDismissRequest={discardEditor=null},containerColor=p.sheet,title={SheetHeader("Отменить изменения?")},text={
+            Text("Несохранённые изменения будут потеряны.",color=p.textSecondary,fontSize=14.sp)
+            FreshCutSecondaryButton("Продолжить редактирование",{discardEditor=null})
+        },confirmButton={SheetActionButton(onClick={discardEditor=null;discard()},destructive=true){Text("Не сохранять")}})
     }
     deletion?.let{(title,action)->
         AppSheet(onDismissRequest={deletion=null},containerColor=p.sheet,title={SheetHeader(title)},text={
