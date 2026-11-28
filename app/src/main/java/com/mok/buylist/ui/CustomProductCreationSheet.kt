@@ -98,6 +98,7 @@ internal fun CustomProductCreationSheet(
 
     if (!scanning) AppSheet(
         onDismissRequest = { if (!saving && !scanning) onDismiss() },
+        required = saving,
         containerColor = p.sheet,
         title = { SheetHeader("Свой товар") }, minBodyHeight = 480.dp,
         text = {
