@@ -57,6 +57,32 @@ class ScopeTests(unittest.TestCase):
     def test_common_ui_invalidates_all(self):
         self.assertEqual(scope.ui_affected(scope.BASE + "ui/AppSheet.kt"), set(scope.UI))
 
+
+    def test_shared_component_transitive_references(self):
+        shared = scope.BASE + "ui/FreshCutComponents.kt"
+        old = "package ui\n\nfun Progress() { old() }\n\nfun Wrapper() { Progress() }\n"
+        new = old.replace("old()", "new()")
+        def git(*args):
+            if args[0] == "show":
+                return old if args[1].startswith(BASE) else new
+            if args[0] == "grep":
+                rev = args[4]
+                if args[3] == r"\bProgress\b":
+                    return rev + ":" + shared
+                if args[3] == r"\bWrapper\b":
+                    return rev + ":" + shared + "\n" + rev + ":" + scope.BASE + "ui/AppUpdateSheet.kt"
+                raise AssertionError(args)
+            raise AssertionError(args)
+        with patch.object(scope, "git", side_effect=git):
+            self.assertEqual(scope.shared_ui_affected(shared, BASE, HEAD), {"profile"})
+
+    def test_shared_unknown_import_change_invalidates_all(self):
+        shared = scope.BASE + "ui/FreshCutComponents.kt"
+        old = "package ui\n\nfun Progress() {}\n"
+        new = "package ui\nimport other.Progress\n\nfun Progress() {}\n"
+        with patch.object(scope, "git", side_effect=[old, new]):
+            self.assertEqual(scope.shared_ui_affected(shared, BASE, HEAD), set(scope.UI))
+
     def test_changed_test_only_its_jvm_group(self):
         path = scope.TEST + "data/BarcodeRulesTest.kt"
         self.assertEqual(scope.unit_affected(path), {"data"})
