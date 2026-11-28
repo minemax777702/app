@@ -220,7 +220,7 @@ private fun NoticeBanner(
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (pendingCount > 0) {
-                    Text("+$pendingCount", color = p.textSecondary, fontSize = 11.sp)
+                    FreshCutCount(pendingCount)
                 }
             }
             if (notice.opensUpdates) {
