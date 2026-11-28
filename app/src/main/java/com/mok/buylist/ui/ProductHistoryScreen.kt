@@ -262,6 +262,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     if (barcodeEditorOpen && !scanningBarcode && (product != null || ownProduct != null)) {
         AppSheet(
             onDismissRequest = { if (!barcodeSaving) barcodeEditorOpen = false },
+            required = barcodeSaving,
             containerColor = p.sheet,
             title = { SheetHeader(if (editingBarcode == null) "Добавить штрихкод" else "Изменить штрихкод") }, minBodyHeight = 280.dp,
             text = {
@@ -342,6 +343,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             else com.mok.buylist.data.parsePriceKopecks(ownPriceInput)
         AppSheet(
             onDismissRequest = { if (!savingOwnDetails) editingOwnDetails = false },
+            required = savingOwnDetails,
             containerColor = p.sheet,
             title = { SheetHeader("Редактировать товар") }, minBodyHeight = 480.dp,
             text = {
@@ -384,6 +386,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             else com.mok.buylist.data.parsePriceKopecks(linkedPrice)
         AppSheet(
             onDismissRequest = { if (!savingLink) editingStoreLink = false },
+            required = savingLink,
             containerColor = p.sheet,
             title = { SheetHeader("Цена и магазин") }, minBodyHeight = 430.dp,
             text = {
