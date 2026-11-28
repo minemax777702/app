@@ -66,13 +66,43 @@ internal fun SheetActionButton(onClick: () -> Unit, enabled: Boolean = true, des
 @Composable
 internal fun SheetDeleteButton(title: String, onClick: () -> Unit, enabled: Boolean = true, icon: Int = R.drawable.ic_trash) {
     val p = LocalPalette.current
-    OutlinedButton(onClick=onClick, enabled=enabled, modifier=Modifier.fillMaxWidth().heightIn(min = UiMetrics.fieldHeight),
-        shape=RoundedCornerShape(UiMetrics.controlRadius), border=androidx.compose.foundation.BorderStroke(1.dp,p.error),
+    OutlinedButton(onClick=onClick, enabled=enabled, modifier=Modifier.fillMaxWidth().heightIn(min = UiMetrics.primaryHeight),
+        shape=RoundedCornerShape(UiMetrics.controlRadius), border=androidx.compose.foundation.BorderStroke(1.dp,if(enabled) p.error else p.line),
         colors=ButtonDefaults.outlinedButtonColors(contentColor=p.error, disabledContentColor=p.disabledInk)) {
         Icon(painterResource(icon),null,Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(title, style = UiTextStyles.action, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
+}
+
+/** Единая нижняя панель редактирования: равные колонки и размеры касания. */
+@Composable
+internal fun SheetEditorActions(
+    onSave: () -> Unit,
+    saveEnabled: Boolean,
+    onDelete: (() -> Unit)? = null,
+    deleteEnabled: Boolean = true,
+    saveLabel: String = "Сохранить",
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+        if (onDelete != null) Box(Modifier.weight(1f)) {
+            SheetDeleteButton("Удалить", onDelete, enabled = deleteEnabled)
+        }
+        Box(Modifier.weight(1f)) {
+            SheetActionButton(onClick = onSave, enabled = saveEnabled) { Text(saveLabel) }
+        }
+    }
+}
+
+@Composable
+internal fun SheetDiscardConfirmation(onContinue: () -> Unit, onDiscard: () -> Unit) {
+    val p = LocalPalette.current
+    AppSheet(onDismissRequest = onContinue, containerColor = p.sheet,
+        title = { SheetHeader("Отменить изменения?") },
+        text = { Text("Несохранённые изменения будут потеряны.", color = p.textSecondary, fontSize = 14.sp) },
+        confirmButton = { SheetActionButton(onClick = onDiscard, destructive = true) { Text("Не сохранять") } },
+        dismissButton = { SheetActionButton(onClick = onContinue) { Text("Продолжить редактирование") } },
+        showSecondaryAction = true)
 }
 
 @Composable
