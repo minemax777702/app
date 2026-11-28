@@ -259,14 +259,13 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 }
             }
         },required=busy,confirmButton={
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                if(row!=null) Box(Modifier.weight(1f)) {
-                    SheetDeleteButton("Удалить",{deletion="Удалить список?" to suspend { cloud.removeList(row.id);notifyPending("Список удалён · ${row.name}");closeListEditor() }},enabled=!busy && !listChanged)
-                }
-                Box(Modifier.weight(1f)) {
-                    SheetActionButton(onClick={perform{cloud.saveList(row?.id,title,group,if(visibilityChanged) membersVisibility else null);notifyPending((if(row==null) "Список создан" else "Список изменён")+" · "+title.trim());closeListEditor()}},enabled=!busy && title.isNotBlank() && (row==null || listChanged)){Text("Сохранить")}
-                }
-            }
+            SheetEditorActions(
+                onSave = { perform { cloud.saveList(row?.id,title,group,if(visibilityChanged) membersVisibility else null);notifyPending((if(row==null) "Список создан" else "Список изменён")+" · "+title.trim());closeListEditor() } },
+                saveEnabled = !busy && title.isNotBlank() && (row==null || listChanged),
+                onDelete = row?.let { item -> { deletion = "Удалить список?" to suspend { cloud.removeList(item.id);notifyPending("Список удалён · ${item.name}");closeListEditor() } } },
+                deleteEnabled = !busy && !listChanged,
+                saveLabel = if (row == null) "Создать" else "Сохранить",
+            )
         })
     }
     if(groupSheet) {
@@ -399,17 +398,13 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                         addingMembers=false
                     }},enabled=!busy && chosen.isNotEmpty()){Text("Добавить · ${chosen.size}")}
                 } else if(!addingMembers && manage) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        if(row!=null) Box(Modifier.weight(1f)) {
-                            SheetDeleteButton("Удалить",{
-                                groupSheet=false;deletion="Удалить группу?" to suspend {cloud.removeGroup(row.id);notifyPending("Группа удалена · ${row.name}")}
-                            },enabled=actionsEnabled)
-                        }
-                        Box(Modifier.weight(1f)) {
-                            SheetActionButton(onClick={perform{cloud.saveGroup(row?.id,title);notifyPending((if(row==null) "Группа создана" else "Группа изменена")+" · "+title.trim());groupSheet=false}},
-                                enabled=!busy && title.isNotBlank() && (original==null || nameChanged)){Text(if(original==null)"Создать" else "Сохранить")}
-                        }
-                    }
+                    SheetEditorActions(
+                        onSave = { perform { cloud.saveGroup(row?.id,title);notifyPending((if(row==null) "Группа создана" else "Группа изменена")+" · "+title.trim());groupSheet=false } },
+                        saveEnabled = !busy && title.isNotBlank() && (original==null || nameChanged),
+                        onDelete = row?.let { item -> { deletion = "Удалить группу?" to suspend { cloud.removeGroup(item.id);notifyPending("Группа удалена · ${item.name}");groupSheet=false } } },
+                        deleteEnabled = actionsEnabled,
+                        saveLabel = if(original==null) "Создать" else "Сохранить",
+                    )
                 }
             })
         }
@@ -470,10 +465,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         },confirmButton={SheetActionButton(onClick={perform{cloud.updatePerson(row.id,personName,admin,active);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},enabled=!busy && personChanged && personName.isNotBlank()){Text("Сохранить")}})
     }
     discardEditor?.let { discard ->
-        AppSheet(onDismissRequest={discardEditor=null},containerColor=p.sheet,title={SheetHeader("Отменить изменения?")},text={
-            Text("Несохранённые изменения будут потеряны.",color=p.textSecondary,fontSize=14.sp)
-            FreshCutSecondaryButton("Продолжить редактирование",{discardEditor=null})
-        },confirmButton={SheetActionButton(onClick={discardEditor=null;discard()},destructive=true){Text("Не сохранять")}})
+        SheetDiscardConfirmation(onContinue = { discardEditor = null }, onDiscard = { discardEditor = null; discard() })
     }
     deletion?.let{(title,action)->
         AppSheet(onDismissRequest={deletion=null},containerColor=p.sheet,title={SheetHeader(title)},text={
@@ -484,7 +476,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         var newName by remember { mutableStateOf("") }
         var newEmail by remember { mutableStateOf("") }
         var newPassword by remember { mutableStateOf("") }
-        AppSheet(onDismissRequest={if(!busy){createUser=false;if(createUserGroup!=null){groupSheet=true;addingMembers=true};createUserGroup=null}},containerColor=p.sheet,title={SheetHeader("Новый пользователь")},text={
+        AppSheet(onDismissRequest={if(!busy){createUser=false;if(createUserGroup!=null){groupSheet=true;addingMembers=true};createUserGroup=null}},required=busy,containerColor=p.sheet,title={SheetHeader("Новый пользователь")},text={
             Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 SheetTextField(newName,{newName=it.take(50)},"Имя")
                 SheetTextField(newEmail,{newEmail=it.take(254)},"Электронная почта",keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email))
