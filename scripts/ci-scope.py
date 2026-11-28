@@ -69,7 +69,7 @@ UI_FILES = {
     "BarcodeScannerSheet.kt": {"shopping", "catalog", "stores"},
     "VoiceInput.kt": {"shopping"},
 }
-AUTH = set(UI["groups"] + ["login-form", "security", "shopping-populated", "catalog-populated", "product-detail", "archive-populated", "archive-expanded", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated", "store-detail", "store-product-picker", "store-product-picker-no-results", "store-product-price", "store-custom-product", "store-remove-product"])
+AUTH = set(UI["groups"] + ["login-form", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "archive-populated", "archive-expanded", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated", "store-detail", "store-product-picker", "store-product-picker-no-results", "store-product-price", "store-custom-product", "store-remove-product"])
 
 
 def run(*args):
