@@ -130,8 +130,86 @@ def unit_affected(path, migration=False):
     return set(UNIT)
 
 
+
+# Only explicitly mapped shared declarations can narrow the scope. Compare complete
+# top-level declaration bodies (including annotations and signatures), not diff hunk
+# headings. Imports, new/removed declarations, parsing ambiguity and unknown callers
+# invalidate all groups. Transitive dependencies are discovered in both revisions.
+SHARED_UI = {"FreshCutComponents.kt", "AppSheet.kt", "AppDropdownMenu.kt"}
+TOP_LEVEL = re.compile(r"(?m)^(?:(?:internal|private|public|protected|inline|suspend|tailrec|operator|infix|data|sealed|abstract|open|final|value|enum|annotation|const|lateinit|actual|expect)\s+)*(?:fun|class|object|interface|typealias|val|var)\s+([A-Za-z_]\w*)\b")
+
+
+def declarations(source):
+    # Project style: top-level declarations and their closing braces are at column 0.
+    # Include intervening comments/annotations in the following declaration.
+    matches = list(TOP_LEVEL.finditer(source))
+    if not matches or len({m.group(1) for m in matches}) != len(matches):
+        return None
+    starts = []
+    for m in matches:
+        pos = m.start()
+        while pos > 0:
+            end = pos - 1
+            start = source.rfind("\n", 0, end) + 1
+            line = source[start:end].strip()
+            if not line or line.startswith(("@", "//", "/*", "*", "*/")):
+                pos = start
+            else:
+                break
+        starts.append(pos)
+    prefix = source[:starts[0]]
+    bodies = {m.group(1): source[starts[i]:starts[i+1] if i+1 < len(starts) else len(source)]
+              for i, m in enumerate(matches)}
+    return prefix, bodies
+
+
+def shared_ui_affected(path, base, current):
+    try:
+        old = declarations(git("show", base + ":" + path))
+        new = declarations(git("show", current + ":" + path))
+        if not old or not new or old[0] != new[0] or old[1].keys() != new[1].keys():
+            return set(UI)
+        changed = {name for name in old[1] if old[1][name] != new[1][name]}
+        if not changed:
+            return set(UI)  # git reports a change not explained by declarations
+        groups = set()
+        # Search references in both trees, including references from shared helpers.
+        for revision in (base, current):
+            pending = set(changed)
+            seen = set()
+            while pending:
+                name = pending.pop()
+                if name in seen:
+                    continue
+                seen.add(name)
+                pattern = r"\\b" + name + r"\\b"
+                # git grep exit 1 means no match; any other error is conservative.
+                try:
+                    hits = git("grep", "-l", "-E", pattern, revision, "--", BASE).splitlines()
+                except subprocess.CalledProcessError as exc:
+                    if exc.returncode == 1:
+                        continue
+                    raise
+                for hit in hits:
+                    caller = hit.split(":", 1)[1]
+                    if caller.removeprefix(BASE + "ui/") in SHARED_UI:
+                        parsed = declarations(git("show", revision + ":" + caller))
+                        if not parsed or re.search(pattern, parsed[0]):
+                            return set(UI)
+                        pending.update(n for n, body in parsed[1].items()
+                                       if n != name and re.search(pattern, body))
+                    else:
+                        groups.update(ui_affected(caller))
+                    if groups == set(UI):
+                        return groups
+        return groups or set(UI)
+    except (subprocess.SubprocessError, OSError, ValueError, IndexError):
+        return set(UI)
+
+
 def selected(evidence, all_groups, affected, current, full=False):
     keep = {}
+    impacts = {}
     if not full:
         for group, base in evidence.items():
             if group not in all_groups or not re.fullmatch(r"[0-9a-f]{40}", str(base)):
@@ -140,7 +218,15 @@ def selected(evidence, all_groups, affected, current, full=False):
                 git("merge-base", "--is-ancestor", base, current)
                 paths = git("diff", "--name-only", "--no-renames", base, current).splitlines()
                 migration = base == LEGACY_SHA and git("rev-parse", current + ":scripts/capture-ui.py") == MIGRATION_CAPTURE_BLOB
-                if not any(group in affected(path, migration) for path in paths):
+                def impact(path):
+                    key = (base, path)
+                    if key not in impacts:
+                        if affected is ui_affected and path.removeprefix(BASE + "ui/") in SHARED_UI:
+                            impacts[key] = shared_ui_affected(path, base, current)
+                        else:
+                            impacts[key] = affected(path, migration)
+                    return impacts[key]
+                if not any(group in impact(path) for path in paths):
                     keep[group] = base
             except (subprocess.SubprocessError, OSError):
                 pass
