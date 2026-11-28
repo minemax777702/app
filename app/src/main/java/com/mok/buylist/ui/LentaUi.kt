@@ -113,7 +113,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                 ) {
                     Text("Загружаем все результаты · страниц: ${state.pagesLoaded}",
                         color = p.textSecondary, fontSize = 12.sp)
-                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = p.accent)
+                    FreshCutProgress()
                     FreshCutSecondaryButton("Остановить поиск", controller::stop, enabled = state.pending || state.loading)
                 }
             }
@@ -173,14 +173,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                         "Продолжить поиск", controller::searchOnline)
                 }
                 if (searching && !fullSort) item(key = "search-loading") {
-                    val loadingSize = Modifier.heightIn(min = 56.dp)
-                    Box(Modifier.fillMaxWidth().then(loadingSize),
-                        contentAlignment = Alignment.Center) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = p.textSecondary)
-                            Text(if (ready) "Ищем товары…" else "Загружаем каталог…", color = p.textSecondary, fontSize = 13.sp)
-                        }
-                    }
+                    FreshCutLoading(if (ready) "Ищем товары…" else "Загружаем каталог…", compact = true)
                 }
                 if (searching && !fullSort && ready) item(key = "search-stop") {
                     FreshCutSecondaryButton("Остановить поиск", controller::stop, enabled = state.pending || state.loading)
