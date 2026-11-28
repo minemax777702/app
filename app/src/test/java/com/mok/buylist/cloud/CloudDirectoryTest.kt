@@ -49,4 +49,24 @@ class CloudDirectoryTest {
             assertFalse(d.participates(group))
         }
     }
+
+    @Test fun restrictedRosterRetainsOwnerAndSelfWithoutRevokingShoppingAccess() {
+        val hidden = shared.copy(membersVisibility = "admin_only")
+        val d = directory("member").copy(
+            people = listOf(CloudPerson("other", "Other", false, true),
+                CloudPerson("member", "Member", false, true),
+                CloudPerson("owner", "Owner", false, true)),
+            lists = listOf(hidden, shared.copy(id = "second")),
+            members = listOf(CloudMember(group.id, "member"), CloudMember(group.id, "other"))
+        )
+        assertEquals(listOf("owner", "member"), d.visibleMembers(group, hidden).map { it.id })
+        assertEquals(listOf("owner", "member", "other"), d.visibleMembers(group, shared).map { it.id })
+        assertEquals(listOf("owner", "member"), d.visibleMembers(group).map { it.id })
+        assertTrue(d.manages(hidden))
+        assertFalse(d.canEditMemberVisibility(group.id))
+        val owner = d.copy(me = d.people.first { it.id == "owner" })
+        assertTrue(owner.canEditMemberVisibility(group.id))
+        assertEquals(3, owner.visibleMembers(group, hidden).size)
+        assertEquals(1, owner.visibleMembers(group, hidden).count { it.id == "owner" })
+    }
 }
