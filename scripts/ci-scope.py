@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 
 UI = {
     "onboarding": "welcome registration account account-registration login-form".split(),
-    "shopping": "shopping shopping-populated notifications add custom-product".split(),
+    "shopping": "shopping shopping-populated notifications notifications-populated add custom-product".split(),
     "catalog": "catalog catalog-populated product-detail".split(),
     "stores": "stores store-detail store-detail-empty store-product-picker store-product-picker-empty store-product-picker-no-results store-product-price store-custom-product store-edit store-remove-product".split(),
     "archive": "archive archive-populated archive-expanded".split(),
