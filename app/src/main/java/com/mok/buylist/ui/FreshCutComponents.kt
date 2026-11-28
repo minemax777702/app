@@ -140,7 +140,7 @@ internal fun FreshCutNavigation(
             val active = destination == current
             val ink = if (active) p.text else p.textSecondary
             Column(Modifier.weight(1f).heightIn(min = UiMetrics.primaryHeight).clip(RoundedCornerShape(UiMetrics.nestedRadius))
-                .clickable(role = Role.Tab) { if (!active) onSelect(destination) }
+                .clickable(role = Role.Tab) { onSelect(destination) }
                 .semantics { selected = active },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
