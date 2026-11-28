@@ -197,3 +197,9 @@ CI создаёт пакет входных данных, но не пишет �
 Beta uses `scripts/ci-scope.py` to select six JVM test groups and eight UI journey groups. The planner compares the current commit against each group's last successful commit, not merely the last pushed commit. Reuse requires an ancestor commit and unchanged mapped inputs. Failed/missing groups run again; shared or unknown dependencies expand the scope. Evidence is stored in `ci-unit-evidence` and `ci-ui-evidence` artifacts. A partial UI manifest explicitly records selected screens and is not a complete baseline or a visual parity approval. The legacy run 46170249896 provides initial evidence only for its complete groups and successful signed build; the pinned capture-script migration permits skipping unaffected legacy routes once. Later changes to the capture runner invalidate its evidence.
 
 Ordinary beta pushes compile and test changed code in one workflow; the duplicate multi-catalog push trigger is removed (PR/manual checks remain). A beta release compiles and verifies the signed APK and requires successful selected checks. If no UI group needs a rerun, the emulator and disposable database are skipped. Main always executes all JVM tests, all 98 registered captures, and lint for the signed stable release, without evidence reuse. Explicit adaptive audit remains available separately. No automatic Pixso baseline acceptance.
+
+### Уведомления и синхронизация
+
+- `notifications-populated` — `38:3417`, обе темы, захват через действие с тестовым товаром; статус draft до сверки PNG/XML.
+- Компактный индикатор синхронизации заменяет развернутую карточку офлайн в образцах `34:7899` и `34:7930`; успешная синхронизация не отображается.
+- 51 сценарий, 102 ключа захвата в актуальном реестре. Повторное нажатие активной вкладки возвращает к корню раздела; дочерний редактор списка возвращается в исходную группу.
