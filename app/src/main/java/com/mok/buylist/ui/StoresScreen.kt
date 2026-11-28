@@ -157,9 +157,8 @@ internal fun StoresScreen(
                         })
                 }
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                SheetActionButton(onClick = { shopName = ""; error = null; creating = true }) { Text("Добавить магазин") }
-            }
+            FreshCutCreateAction("Добавить магазин", { shopName = ""; error = null; creating = true },
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         } else {
             val entries = remember(store.id, currentProducts, products, lenta, custom, storeLinks, address, identities, stores) {
                 val history = products.filter { it.storeId == store.id }
@@ -191,7 +190,7 @@ internal fun StoresScreen(
                 FreshCutSectionTitle("Товары", Modifier.weight(1f))
                 FreshCutToolbarAction(R.drawable.ic_plus, "Добавить товар", {
                     choosingProduct = true; chosenProductKey = null; choiceQuery = ""; linkPrice = ""; linkError = null
-                }, primary = true)
+                })
             }
             if (visibleEntries.isEmpty()) {
                 FreshCutEmptyState(
