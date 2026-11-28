@@ -40,7 +40,7 @@ import kotlinx.serialization.json.*
 
 internal data class CloudPerson(val id: String, val name: String, val admin: Boolean, val active: Boolean)
 internal data class CloudGroup(val id: String, val name: String, val owner: String)
-internal data class CloudList(val id: String, val name: String, val owner: String?, val group: String?, val revision: Long)
+internal data class CloudList(val id: String, val name: String, val owner: String?, val group: String?, val revision: Long, val membersVisibility: String = "all_members")
 internal data class CloudMember(val group: String, val user: String)
 internal data class CreatedCloudPerson(val id: String, val confirmationSent: Boolean)
 internal data class CloudDirectory(
@@ -50,6 +50,17 @@ internal data class CloudDirectory(
 ) {
     fun manages(group: CloudGroup) = me?.let { it.active && (it.id == group.owner || it.admin) } == true
     fun participates(group: CloudGroup) = me?.let { person -> person.active && (group.owner == person.id || members.any { it.group == group.id && it.user == person.id }) } == true
+    fun canEditMemberVisibility(groupId: String?) = groupId != null && groups.any { it.id == groupId && manages(it) }
+    fun visibleMembers(group: CloudGroup, list: CloudList? = null): List<CloudPerson> {
+        val current = me ?: return emptyList()
+        val all = manages(group) || if (list != null) list.membersVisibility == "all_members"
+            else lists.filter { it.group == group.id }.all { it.membersVisibility == "all_members" }
+        return people.filter { user ->
+            (user.id == group.owner || members.any { it.group == group.id && it.user == user.id }) &&
+                (all || user.id == group.owner || user.id == current.id)
+        }.sortedWith(compareByDescending<CloudPerson> { it.id == group.owner }
+            .thenByDescending { it.id == current.id }.thenBy { it.name })
+    }
     fun manages(list: CloudList) = me?.let { person ->
         person.active && (list.owner == person.id || groups.any { it.id == list.group && participates(it) })
     } == true
@@ -67,7 +78,7 @@ private fun JsonObject.string(key: String): String? = this[key]?.jsonPrimitive?.
 private fun JsonObject.flag(key: String) = this[key]?.jsonPrimitive?.booleanOrNull == true
 private fun JsonObject.person() = CloudPerson(string("id")!!, string("display_name")!!, string("role") == "admin", flag("active"))
 private fun JsonObject.group() = CloudGroup(string("id")!!, string("name")!!, string("owner_id")!!)
-private fun JsonObject.list() = CloudList(string("id")!!, string("name")!!, string("owner_id"), string("group_id"), getValue("revision").jsonPrimitive.long)
+private fun JsonObject.list() = CloudList(string("id")!!, string("name")!!, string("owner_id"), string("group_id"), getValue("revision").jsonPrimitive.long, string("members_visibility") ?: "all_members")
 
 /** Auth owns the persisted session. Room is a separate offline cache for each account/list. */
 @OptIn(FlowPreview::class)
@@ -582,7 +593,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                         put("id", l.id); put("name", l.name)
                         put("owner_id", l.owner?.let { JsonPrimitive(it) } ?: JsonNull)
                         put("group_id", l.group?.let { JsonPrimitive(it) } ?: JsonNull)
-                        put("revision", l.revision); put("archived", false)
+                        put("revision", l.revision); put("archived", false); put("members_visibility", l.membersVisibility)
                     } }))
                     put("members", JsonArray(dir.members.map { m -> buildJsonObject {
                         put("group_id", m.group); put("user_id", m.user); put("active", true)
@@ -614,9 +625,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             "list_create" -> if (dir.lists.any { it.id == id }) dir else {
                 val group = op.string("group")
                 if (group != null && dir.groups.none { it.id == group && dir.participates(it) }) dir
-                else dir.copy(lists = (dir.lists + CloudList(id, name, if (group == null) dir.me?.id else null, group, 0)).sortedBy { it.name })
+                else dir.copy(lists = (dir.lists + CloudList(id, name, if (group == null) dir.me?.id else null, group, 0, op.string("members_visibility") ?: "all_members")).sortedBy { it.name })
             }
-            "list_rename" -> dir.copy(lists = dir.lists.map { if (it.id == id) it.copy(name = name) else it }.sortedBy { it.name })
+            "list_rename" -> dir.copy(lists = dir.lists.map { if (it.id == id) it.copy(name = name, membersVisibility = op.string("members_visibility") ?: it.membersVisibility) else it }.sortedBy { it.name })
             "list_remove" -> dir.copy(lists = dir.lists.filterNot { it.id == id })
             "member" -> {
                 val user = requireNotNull(op.string("user"))
@@ -628,7 +639,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     }
 
     private suspend fun enqueue(kind: String, id: String, name: String? = null, group: String? = null,
-                                user: String? = null, active: Boolean? = null) {
+                                user: String? = null, active: Boolean? = null, membersVisibility: String? = null) {
         mutex.withLock {
             val me = requireNotNull(directory.value.me)
             check(account == me.id)
@@ -637,7 +648,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 put("at", MutationClock.next())
                 put("kind", kind); put("id", id)
                 name?.let { put("name", it) }; group?.let { put("group", it) }
-                user?.let { put("user", it) }; active?.let { put("active", it) }
+                user?.let { put("user", it) }; active?.let { put("active", it) }; membersVisibility?.let { put("members_visibility", it) }
             }
             val projected = project(directory.value, op)
             storePending(me.id, pending(me.id) + op)
@@ -668,13 +679,14 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                             if (kind == "list_create") {
                                 val group = op.string("group")
                                 if (group == null) put("owner_id",uid) else put("group_id",group)
+                                op.string("members_visibility")?.let { put("members_visibility", it) }
                             }
                         }
                         check(authenticated(uid))
                         api().from(table).insert(body = JsonArray(listOf(stamped(values, at, opId))))
                     }
                 }
-                "group_rename", "list_rename" -> applied = update(table,id,buildJsonObject { put("name",requireNotNull(op.string("name"))) }, at, opId)
+                "group_rename", "list_rename" -> applied = update(table,id,buildJsonObject { put("name",requireNotNull(op.string("name"))); op.string("members_visibility")?.let { put("members_visibility", it) } }, at, opId)
                 "group_remove", "list_remove" -> {
                     // An archived row may no longer be editable; recognize the completed operation on retry.
                     val row = api().from(table).select { filter { eq("id",id) } }.rows().singleOrNull()
@@ -824,7 +836,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         check(directory.value.manages(row) && row.owner != person)
         enqueue("member", group, user = person, active = active)
     }
-    suspend fun saveList(id: String?, name: String, group: String?) {
+    suspend fun saveList(id: String?, name: String, group: String?, membersVisibility: String? = null) {
         val current = directory.value
         val person = requireNotNull(current.me)
         check(person.active)
@@ -833,7 +845,11 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         } else {
             check(current.lists.any { it.id == id && current.manages(it) })
         }
-        enqueue(if (id == null) "list_create" else "list_rename", id ?: java.util.UUID.randomUUID().toString(), name.trim().take(100), group)
+        if (membersVisibility != null) {
+            check(membersVisibility in setOf("all_members", "admin_only"))
+            check(current.canEditMemberVisibility(group))
+        }
+        enqueue(if (id == null) "list_create" else "list_rename", id ?: java.util.UUID.randomUUID().toString(), name.trim().take(100), group, membersVisibility = membersVisibility)
     }
     suspend fun removeList(id: String) {
         val current = directory.value
