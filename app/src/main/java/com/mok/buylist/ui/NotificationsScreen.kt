@@ -177,8 +177,6 @@ private fun NotificationHeading(title: String, count: Int) {
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, Modifier.weight(1f, fill = false), color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Box(Modifier.clip(RoundedCornerShape(12.dp)).background(p.field).padding(horizontal = 8.dp, vertical = 3.dp)) {
-            Text(count.toString(), color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        }
+        FreshCutCount(count)
     }
 }
