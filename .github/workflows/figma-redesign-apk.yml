@@ -328,7 +328,7 @@ jobs:
           set +a
           export CAPTURE_DB_URL="$DB_URL" CAPTURE_SERVICE_KEY="$SERVICE_ROLE_KEY"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/schema.sql"
-          for migration in groups_as_list_containers timestamp_ordered_metadata allow_member_leave_group transfer_group_owner_and_leave user_lenta_settings 20261127231642_optimize_group_owner_index 20261127231645_consolidate_group_member_update_policy; do
+          for migration in groups_as_list_containers timestamp_ordered_metadata allow_member_leave_group transfer_group_owner_and_leave user_lenta_settings 20261127231642_optimize_group_owner_index 20261127231645_consolidate_group_member_update_policy 20261128190925_list_members_visibility; do
             psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/$migration.sql"
           done
           test -n "$ANON_KEY"
