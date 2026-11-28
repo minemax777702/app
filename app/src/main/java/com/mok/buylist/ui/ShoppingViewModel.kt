@@ -480,6 +480,15 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             ?.let { undoAction(it.id) }
     }
 
+    internal fun dismissNotification(id: String) {
+        viewModelScope.launch { actionMutex.withLock {
+            val action = actions.value.firstOrNull { it.id == id } ?: return@withLock
+            if (action.canUndo && repository.canUndoListAction(action.before, action.after, action.removedAt)) return@withLock
+            journal.clear(setOf(id))
+            accountJournal?.clear(setOf(id))
+        } }
+    }
+
     internal fun clearNotifications(group: NotificationGroup?) {
         viewModelScope.launch { actionMutex.withLock {
             val snapshot = actions.value
