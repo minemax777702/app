@@ -265,7 +265,6 @@ internal fun StoresScreen(
         AppSheet(
             onDismissRequest = { choosingProduct = false },
             required = saving,
-            required = saving,
             containerColor = p.sheet,
             title = { SheetHeader(if (chosen == null) "Товар магазина" else "Цена в магазине") },
             text = {
