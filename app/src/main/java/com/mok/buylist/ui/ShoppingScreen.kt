@@ -266,7 +266,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 val list = visibleRows
                 val empty = list?.isEmpty()
                 when {
-                    empty == null || list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator(color = p.textSecondary) }
+                    empty == null || list == null -> FreshCutLoading("Загружаем список…", Modifier.fillMaxSize())
                     empty && allPurchased -> Column(
                         Modifier.fillMaxSize().padding(horizontal = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
