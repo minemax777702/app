@@ -177,7 +177,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
             }
             selectedTab == 1 -> {
                 directory.groups.filter { adminOnly || directory.participates(it) }.forEach { group ->
-                    val memberCount = directory.members.count{it.group==group.id && it.user!=group.owner}+1
+                    val memberCount = directory.visibleMembers(group).size
                     val subtitle = if(adminOnly) "Участников: $memberCount" else "Списков: ${directory.lists.count{it.group==group.id}} · Участников: $memberCount"
                     FreshCutListRow(R.drawable.ic_group,group.name,subtitle,showChevron=false,
                         onClick={ editingGroup=group;addingMembers=false;groupSheet=true })
@@ -214,13 +214,33 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         val row=editingList
         var title by remember(row){mutableStateOf(row?.name.orEmpty())}
         var group by remember(row,newListGroup){mutableStateOf(row?.group ?: newListGroup)}
-        val listChanged = title.trim()!=row?.name.orEmpty() || group!=(row?.group ?: newListGroup)
+        var membersVisibility by remember(row?.id, group) { mutableStateOf(row?.membersVisibility ?: "all_members") }
+        val canEditVisibility = directory.canEditMemberVisibility(group)
+        val visibilityChanged = canEditVisibility && membersVisibility != (row?.membersVisibility ?: "all_members")
+        val listChanged = title.trim()!=row?.name.orEmpty() || group!=(row?.group ?: newListGroup) || visibilityChanged
         AppSheet(onDismissRequest={if(listChanged) discardEditor={listSheet=false} else listSheet=false},containerColor=p.sheet,title={SheetHeader(if(row==null)"Новый список" else "Список")},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
                 SheetTextField(title,{title=it.take(100)},"Название")
                 if(row==null){
                     val choices=directory.groups.filter{directory.participates(it)}
                     FilterSelect("Группа",choices.firstOrNull{it.id==group}?.name ?: "Личный",listOf("Личный")+choices.map{it.name}) { index -> group=choices.getOrNull(index-1)?.id }
+                }
+                if(group!=null && canEditVisibility) {
+                    FilterSelect("Видимость участников",
+                        if(membersVisibility=="admin_only") "Только администратор" else "Все пользователи",
+                        listOf("Только администратор","Все пользователи")) { index ->
+                        if(!busy) membersVisibility=if(index==0) "admin_only" else "all_members"
+                    }
+                }
+                val listGroup=directory.groups.firstOrNull { it.id==group }
+                if(row!=null && listGroup!=null) {
+                    val visibleMembers=directory.visibleMembers(listGroup,row.copy(membersVisibility=membersVisibility))
+                    FreshCutSectionTitle("Участники")
+                    visibleMembers.forEach { user ->
+                        FreshCutListRow(R.drawable.ic_user_round,user.name,
+                            (if(user.id==listGroup.owner) "Владелец" else if(user.admin) "Администратор" else "Участник") +
+                                (if(user.id==me.id) " · Вы" else ""),showChevron=false)
+                    }
                 }
             }
         },required=busy,confirmButton={
@@ -229,7 +249,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                     SheetDeleteButton("Удалить",{listSheet=false;deletion="Удалить список?" to suspend { cloud.removeList(row.id);notifyPending("Список удалён · ${row.name}") }},enabled=!busy && !listChanged)
                 }
                 Box(Modifier.weight(1f)) {
-                    SheetActionButton(onClick={perform{cloud.saveList(row?.id,title,group);notifyPending((if(row==null) "Список создан" else "Список изменён")+" · "+title.trim());listSheet=false}},enabled=!busy && title.isNotBlank() && (row==null || title.trim()!=row.name || group!=row.group)){Text("Сохранить")}
+                    SheetActionButton(onClick={perform{cloud.saveList(row?.id,title,group,if(visibilityChanged) membersVisibility else null);notifyPending((if(row==null) "Список создан" else "Список изменён")+" · "+title.trim());listSheet=false}},enabled=!busy && title.isNotBlank() && (row==null || listChanged)){Text("Сохранить")}
                 }
             }
         })
@@ -244,9 +264,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         var pendingRemoval by remember(original?.id) { mutableStateOf<CloudPerson?>(null) }
         var memberLimit by remember(original?.id, addingMembers, query) { mutableIntStateOf(5) }
         val manage = original == null || (row != null && directory.manages(row))
-        val members = if(row == null) emptyList() else directory.people.filter { user ->
-            user.id == row.owner || directory.members.any { it.group == row.id && it.user == user.id }
-        }.sortedWith(compareByDescending<CloudPerson> { it.id == row.owner }.thenByDescending { it.id == me.id }.thenBy { it.name })
+        val members = if(row == null) emptyList() else directory.visibleMembers(row)
         val memberIds = members.mapTo(HashSet()) { it.id }
         val available = directory.people.filter { it.active && it.id !in memberIds }
         val visible = available.filter { it.name.contains(query.trim(), ignoreCase = true) }.sortedBy { it.name }
@@ -316,7 +334,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                                 members.forEach { user ->
                                     val owner=user.id==row.owner
                                     FreshCutListRow(R.drawable.ic_user_round,user.name,
-                                        (if(owner) "Владелец" else if(!user.active) "Доступ отключён" else "Участник") + (if(user.id==me.id) " · Вы" else ""),
+                                        (if(owner) "Владелец" else if(!user.active) "Доступ отключён" else if(user.admin) "Администратор" else "Участник") + (if(user.id==me.id) " · Вы" else ""),
                                         showChevron=false,
                                         trailing=if(user.id==me.id && !adminOnly && directory.participates(row)) {{
                                             FreshCutToolbarAction(R.drawable.ic_log_out,"Выйти из группы",{
