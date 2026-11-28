@@ -24,7 +24,7 @@ UI = {
     "archive": "archive archive-populated archive-expanded".split(),
     "stats": "statistics statistics-populated stats-filters stats-stores stats-products stats-trend stats-stores-populated stats-products-populated stats-trend-populated".split(),
     "profile": "profile theme backup updates security".split(),
-    "groups": "authenticated cloud-groups group-detail group-add-member administration admin-user admin-groups group-remove-member-confirm group-create-user".split(),
+    "groups": "authenticated cloud-groups group-detail group-list-edit group-add-member administration admin-user admin-groups group-remove-member-confirm group-create-user".split(),
 }
 UNIT = {"root", "data", "sync", "cloud", "ui", "update"}
 BASE = "app/src/main/java/com/mok/buylist/"
