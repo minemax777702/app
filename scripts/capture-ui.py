@@ -182,6 +182,16 @@ def close_sheet():
         return tap("Close sheet", "Закрыть")
     return False
 
+def wait_visible(label, attempts=8):
+    for _ in range(attempts):
+        _, root = hierarchy()
+        if any(n.get("package") == PKG and label in (n.get("text"), n.get("content-desc"))
+               for n in root.iter("node")):
+            return True
+        time.sleep(.4)
+    return False
+
+
 def child(name, labels, expected=()):
     if route(name, labels, expected):
         if not close_sheet():
@@ -293,7 +303,10 @@ def capture_authenticated():
         return
     if route("cloud-groups", ("Группы",), ("Семья","Дача","Пустая группа")):
         if route("group-detail", ("Семья",), ("Участники · 2","Мария")):
-            child("group-remove-member-confirm", ("Исключить из группы",), ("Исключить участника?",))
+            if route("group-remove-member-confirm", ("Исключить из группы",), ("Исключить участника?",)):
+                # Closing confirmation must return to the still-open group editor.
+                close_sheet()
+                wait_visible("Добавить участников")
             if route("group-add-member", ("Добавить участников",), ("Добавить участников",)):
                 child("group-create-user", ("Создать пользователя",), ("Новый пользователь",))
                 close_sheet()
@@ -333,9 +346,16 @@ def capture_authenticated():
                     capture("store-product-picker-no-results", ("Товары не найдены",))
                 if tap("Создать свой товар"):
                     capture("store-custom-product", ("Свой товар",))
+                    # Cancel returns to the picker, not the store detail.
+                    close_sheet()
+                    wait_visible("Товар магазина")
                 close_sheet()
-            if tap("Действия с ценой"):
+            # Always record the actual removal confirmation, or a failed route.
+            if wait_visible("Действия с ценой") and tap("Действия с ценой"):
                 child("store-remove-product", ("Убрать из магазина",), ("Убрать товар из магазина?",))
+            else:
+                records.append(dict(theme=theme, screen="store-remove-product", status="not_reached",
+                                    reason="Store detail price actions unavailable after closing picker"))
     start()
     # Collapsed archive rows only expose date and summary, not product names.
     if route("archive-populated", ("Архив",), ("Личный список · 3 похода",)):
