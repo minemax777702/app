@@ -182,7 +182,7 @@ def shared_ui_affected(path, base, current):
                 if name in seen:
                     continue
                 seen.add(name)
-                pattern = r"\\b" + name + r"\\b"
+                pattern = r"\b" + name + r"\b"
                 # git grep exit 1 means no match; any other error is conservative.
                 try:
                     hits = git("grep", "-l", "-E", pattern, revision, "--", BASE).splitlines()
