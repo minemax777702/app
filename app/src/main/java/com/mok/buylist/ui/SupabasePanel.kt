@@ -41,6 +41,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     val workspace by cloud.workspace.collectAsStateWithLifecycle()
     val status by cloud.status.collectAsStateWithLifecycle()
     val pendingCount by cloud.pendingCount.collectAsStateWithLifecycle()
+    val refreshing by cloud.refreshing.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     fun notify(text: String) { activity?.notifyAccount(text) }
@@ -163,7 +164,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 FreshCutToolbarAction(R.drawable.ic_shield,"Безопасность",
                     {passkeySheet=true},enabled=!busy)
             }} else null)
-        FreshCutSyncStatus(pendingCount, status, busy, { perform { cloud.refresh() } })
+        FreshCutSyncStatus(pendingCount, status, refreshing, { if (!busy && !refreshing) perform { cloud.refresh() } })
         val tabs = if(adminOnly) listOf("Пользователи","Группы") else listOf("Списки","Группы")
         val selectedTab = tab.coerceAtMost(tabs.lastIndex)
         FreshCutTabs(tabs,selectedTab,{ tab=it })
