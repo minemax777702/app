@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -336,6 +337,47 @@ internal fun FreshCutTabs(labels: List<String>, current: Int, onSelect: (Int) ->
     }
 }
 
+/** Общая кнопка открытия фильтров; параметры определяются конкретным экраном. */
+@Composable
+internal fun FreshCutFilterAction(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onClick = onClick, modifier = modifier.heightIn(min = UiMetrics.touchTarget)) {
+        Text("Фильтры", color = LocalPalette.current.text, style = UiTextStyles.action)
+    }
+}
+
+@Composable
+internal fun FreshCutFilterSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    onReset: () -> Unit,
+    onApply: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    AppSheet(
+        onDismissRequest = onDismiss,
+        containerColor = LocalPalette.current.sheet,
+        title = { SheetHeader(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.sectionGap)) {
+                content()
+                TextButton(onClick = onReset, modifier = Modifier.heightIn(min = UiMetrics.touchTarget)) {
+                    Text("Сбросить", color = LocalPalette.current.text, style = UiTextStyles.action)
+                }
+            }
+        },
+        confirmButton = { SheetActionButton(onClick = onApply) { Text("Применить") } },
+    )
+}
+
+@Composable
+internal fun FreshCutCount(count: Int, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    Box(modifier.clip(RoundedCornerShape(UiMetrics.nestedRadius)).background(p.field)
+        .padding(horizontal = UiMetrics.gap, vertical = 3.dp), contentAlignment = Alignment.Center) {
+        Text(count.toString(), color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
 /** One labeled dropdown, shared by filter sheets. */
 @Composable
 internal fun FilterSelect(label: String, value: String, options: List<String>, onSelect: (Int) -> Unit) {
@@ -346,13 +388,17 @@ internal fun FilterSelect(label: String, value: String, options: List<String>, o
         Box(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().heightIn(min = UiMetrics.fieldHeight).clip(RoundedCornerShape(UiMetrics.controlRadius))
                 .background(p.card).border(1.dp,p.controlOutline,RoundedCornerShape(UiMetrics.controlRadius))
-                .clickable { expanded = true }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                .clickable(enabled = options.size > 1, role = Role.Button, onClickLabel = "Выбрать $label") { expanded = true }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(value, Modifier.weight(1f), color = p.text, fontSize = 14.sp)
-                Icon(painterResource(R.drawable.ic_chevron_down), "Выбрать $label", Modifier.size(20.dp), tint = p.textSecondary)
+                if (options.size > 1) Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(20.dp).rotate(if (expanded) 180f else 0f), tint = p.textSecondary)
             }
             AppDropdownMenu(expanded, { expanded = false }) {
                 options.forEachIndexed { index, title ->
-                    AppDropdownMenuItem(text = { Text(title) }, onClick = { expanded = false; onSelect(index) })
+                    AppDropdownMenuItem(
+                        text = { Text(title, fontWeight = if (title == value) FontWeight.SemiBold else FontWeight.Normal) },
+                        onClick = { expanded = false; onSelect(index) },
+                        trailingIcon = if (title == value) { { Icon(painterResource(R.drawable.ic_check), "Выбрано", Modifier.size(20.dp)) } } else null,
+                    )
                 }
             }
         }
