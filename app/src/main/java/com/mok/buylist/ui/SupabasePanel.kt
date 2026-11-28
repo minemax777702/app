@@ -185,19 +185,19 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
             !adminOnly && selectedTab == 0 -> {
                 directory.lists.filter{it.group==null}.forEach { row ->
                     FreshCutListRow(R.drawable.ic_list_check,row.name,
-                        selected=workspace?.listId==row.id,showChevron=false,
+                        selected=workspace?.listId==row.id,
                         onClick={ editingList=row;newListGroup=null;listSheet=true })
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.End) { FreshCutToolbarAction(R.drawable.ic_plus,"Создать список",{ editingList=null;newListGroup=null;listSheet=true },enabled=!busy) }
+                FreshCutCreateAction("Создать список",{ editingList=null;newListGroup=null;listSheet=true },enabled=!busy)
             }
             selectedTab == 1 -> {
                 directory.groups.filter { adminOnly || directory.participates(it) }.forEach { group ->
                     val memberCount = directory.visibleMembers(group).size
                     val subtitle = if(adminOnly) "Участников: $memberCount" else "Списков: ${directory.lists.count{it.group==group.id}} · Участников: $memberCount"
-                    FreshCutListRow(R.drawable.ic_group,group.name,subtitle,showChevron=false,
+                    FreshCutListRow(R.drawable.ic_group,group.name,subtitle,
                         onClick={ editingGroup=group;addingMembers=false;groupSheet=true })
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.End) { FreshCutToolbarAction(R.drawable.ic_plus,"Создать группу",{editingGroup=null;addingMembers=false;groupSheet=true},enabled=!busy) }
+                FreshCutCreateAction("Создать группу",{editingGroup=null;addingMembers=false;groupSheet=true},enabled=!busy)
             }
             else -> {
                 directory.people.forEach { row ->
@@ -207,7 +207,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                         else -> "Пользователь"
                     },showChevron=me.id!=row.id,onClick=if(me.id!=row.id) {{person=row}} else null)
                 }
-                FreshCutSecondaryButton("Создать пользователя",{createUserGroup=null;createUser=true},enabled=!busy)
+                FreshCutCreateAction("Создать пользователя",{createUserGroup=null;createUser=true},enabled=!busy)
             }
         }
         if (!adminOnly && !fixedLogout) FreshCutSecondaryButton("Выйти",{perform{
@@ -367,7 +367,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                                     },enabled=actionsEnabled && directory.participates(row))
                                 }
                                 directory.lists.filter{it.group==row.id}.forEach{item ->
-                                    FreshCutListRow(R.drawable.ic_list_check,item.name,selected=workspace?.listId==item.id,showChevron=false,
+                                    FreshCutListRow(R.drawable.ic_list_check,item.name,selected=workspace?.listId==item.id,
                                         onClick=if(actionsEnabled && directory.manages(item)) {{groupSheet=false;editingList=item;newListGroup=row.id;listSheet=true}} else null)
                                 }
                             }
