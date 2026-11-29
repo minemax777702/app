@@ -100,6 +100,10 @@ fun ArchiveScreen(
     var pendingDelete by remember { mutableStateOf<ArchivedList?>(null) }
     var receiptUid by rememberSaveable { mutableStateOf<String?>(null) }
     var printUid by rememberSaveable { mutableStateOf<String?>(null) }
+    var importingReceipt by rememberSaveable { mutableStateOf(false) }
+    var editUid by rememberSaveable { mutableStateOf<String?>(null) }
+    var barcodeUid by rememberSaveable { mutableStateOf<String?>(null) }
+    var receiptImportWarning by remember { mutableStateOf<String?>(null) }
     var details by remember { mutableStateOf<Pair<ArchivedList, Int>?>(null) }
     var selectedProduct by rememberSaveable { mutableStateOf<String?>(null) }
     var skippedForRepeat by rememberSaveable(expandedId) { mutableStateOf(arrayListOf<Int>()) }
@@ -109,6 +113,22 @@ fun ArchiveScreen(
     val now = remember { System.currentTimeMillis() }
     val userNames = remember(users) { users.associate { it.id to it.name } }
     val multiUser = users.size > 1
+    if (importingReceipt) {
+        ReceiptCreateScreen(viewModel, onBack = { importingReceipt = false }, onCreated = { result ->
+            importingReceipt = false; barcodeUid = result.uid; receiptImportWarning = result.warning
+        })
+        return
+    }
+    val barcodeArchive = allArchive.firstOrNull { it.uid == barcodeUid } ?: archive.firstOrNull { it.uid == barcodeUid }
+    if (barcodeArchive != null) {
+        ArchiveBarcodeScreen(barcodeArchive, viewModel, onBack = { barcodeUid = null; expandedId = barcodeArchive.id })
+        return
+    }
+    val editArchive = allArchive.firstOrNull { it.uid == editUid } ?: archive.firstOrNull { it.uid == editUid }
+    if (editArchive != null) {
+        ArchiveEditScreen(editArchive, viewModel, onBack = { editUid = null })
+        return
+    }
     val printArchive = allArchive.firstOrNull { it.uid == printUid } ?: archive.firstOrNull { it.uid == printUid }
     if (printArchive != null) {
         ReceiptPrintScreen(com.mok.buylist.data.archiveReceiptPrint(printArchive, stores), "Чек приложения", onBack = { printUid = null })
@@ -140,6 +160,10 @@ fun ArchiveScreen(
             if (archive.isNotEmpty() && onOpenStats != null) {
                 HeaderButton(R.drawable.ic_chart, stringResource(R.string.stats_open), onOpenStats)
             }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            FreshCutSecondaryButton("Импортировать чек", { importingReceipt = true })
+            receiptImportWarning?.let { Text("Архив создан, но чек не прикреплён: $it", color = p.error, fontSize = 12.sp) }
         }
         if (archive.isEmpty()) {
             EmptyArchive(Modifier.weight(1f))
@@ -174,6 +198,8 @@ fun ArchiveScreen(
                         onDelete = { pendingDelete = list },
                         onReceipt = { receiptUid = list.uid },
                         onPrint = { printUid = list.uid },
+                        onEdit = { editUid = list.uid },
+                        onBarcodes = { barcodeUid = list.uid },
                         onInfo = { index -> details = list to index },
                         buyers = remember(list) { listBuyers(list) },
                         userNames = userNames,
@@ -262,6 +288,8 @@ private fun ArchiveCard(
     onDelete: () -> Unit,
     onReceipt: () -> Unit,
     onPrint: () -> Unit,
+    onEdit: () -> Unit,
+    onBarcodes: () -> Unit,
     onInfo: (Int) -> Unit,
     /** Кто купил: один человек подписывается на самом списке, несколько — на товарах. */
     buyers: ListBuyers,
@@ -327,6 +355,8 @@ private fun ArchiveCard(
             if (expanded) {
                 FreshCutSecondaryButton("Сформировать чек", onPrint)
                 FreshCutSecondaryButton("Сверить кассовый чек", onReceipt)
+                FreshCutSecondaryButton("Редактировать состав", onEdit)
+                FreshCutSecondaryButton("Штрихкоды товаров", onBarcodes)
                 Column(Modifier.padding(top = 8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Выбрано $chosen из ${names.size}", Modifier.weight(1f),

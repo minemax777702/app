@@ -11,6 +11,10 @@ internal class ReceiptAttachments(context: Context, namespace: String) {
 
     fun read(uid: String): ReceiptDocument? = prefs.getString(uid, null)?.let(::parseReceiptJson)
 
+    fun archiveFor(receipt: ReceiptDocument): String? = prefs.all.entries.firstOrNull { (key, value) ->
+        !key.startsWith("links:") && value is String && runCatching { parseReceiptJson(value).key == receipt.key }.getOrDefault(false)
+    }?.key
+
     @Synchronized fun attach(uid: String, receipt: ReceiptDocument): String? {
         val previous = read(uid)
         if (previous != null && previous.key != receipt.key) return "К этому походу уже прикреплён другой чек"

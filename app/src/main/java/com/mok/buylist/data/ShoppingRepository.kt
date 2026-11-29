@@ -836,6 +836,115 @@ class ShoppingRepository(
         }
     }
 
+    private suspend fun receiptStore(raw: String): ShoppingStore {
+        val name = normalizeName(raw)
+        require(name.isNotBlank() && name.length <= 100) { "Укажите название магазина" }
+        return createStore(name) ?: error("Не удалось сохранить магазин")
+    }
+
+    /** Match only an exact known code or exact name in this store; never guess a variant. */
+    private suspend fun archiveCatalogProduct(rawName: String, rawCode: String, weighted: Boolean, storeId: String, seed: String): Pair<Long?, String> {
+        val name = normalizeName(rawName)
+        val code = rawCode.trim()
+        require(name.isNotBlank() && name.length <= MAX_CUSTOM_PRODUCT_NAME_LENGTH) { "Проверьте название товара" }
+        require(code.isBlank() || validProductBarcode(code)) { "Некорректный штрихкод" }
+        val own = dao.getCustomProducts().filterNot { it.deleted }
+        val ownAliases = dao.getCustomProductBarcodes().filterNot { it.deleted }
+        val lenta = dao.getLentaProducts()
+        val lentaAliases = dao.getProductBarcodes().filterNot { it.deleted }
+        val links = dao.getStoreProducts().filter { it.storeId == storeId && !it.deleted }.mapTo(HashSet()) { it.productKey }
+        val customMatches = own.filter { row ->
+            row.isWeighted == weighted && if (code.isNotBlank()) ownAliases.any { it.productId == row.id && com.mok.buylist.sync.barcodeMatches(it.code, code) }
+            else customKey(row.id) in links && nameKeyOf(row.name) == nameKeyOf(name)
+        }
+        val lentaMatches = lenta.filter { row ->
+            (row.isWeighted == null || row.isWeighted == weighted) && if (code.isNotBlank())
+                lentaAliases.any { it.productId == row.id && com.mok.buylist.sync.barcodeMatches(it.code, code) }
+            else (storeId == lentaStoreId() || "lenta:${row.id}" in links) && nameKeyOf(row.name) == nameKeyOf(name)
+        }
+        if (customMatches.size == 1 && lentaMatches.isEmpty()) return null to customMatches.single().id
+        if (lentaMatches.size == 1 && customMatches.isEmpty()) return lentaMatches.single().id to ""
+        // Ambiguous barcode belongs to existing catalog entries. Do not create a new alias.
+        val codeTaken = code.isNotBlank() && (ownAliases.any { com.mok.buylist.sync.barcodeMatches(it.code, code) } ||
+            lentaAliases.any { com.mok.buylist.sync.barcodeMatches(it.code, code) })
+        val id = UUID.nameUUIDFromBytes(seed.toByteArray(Charsets.UTF_8)).toString()
+        val savedCode = if (codeTaken) "" else code
+        val now = com.mok.buylist.sync.MutationClock.next()
+        val existing = own.firstOrNull { it.id == id }
+        if (existing == null) {
+            dao.upsertCustomProduct(CustomProduct(id = id, name = name, barcode = savedCode, updatedAt = now, isWeighted = weighted))
+            if (savedCode.isNotBlank()) dao.upsertCustomProductBarcode(CustomProductBarcode(id, savedCode, now))
+        }
+        return null to id
+    }
+
+    internal suspend fun createArchiveFromReceipt(receipt: ReceiptDocument, rawStore: String, units: Map<Int, Int>): ReceiptArchiveResult {
+        val uid = receiptArchiveUid(receipt)
+        val lines = resolvedReceiptImportLines(receipt, units)
+        val completed = receiptDateMillis(receipt.date) ?: error("Не удалось определить дату и время чека")
+        val existing = withContext(Dispatchers.IO) { receiptAttachments.archiveFor(receipt) }
+        require(existing == null || existing == uid) { "Этот чек уже прикреплён к другому походу" }
+        db.withTransaction {
+            require(dao.getTombstones().none { it.kind == TombKind.ARCHIVE.code && it.target == uid }) { "Архив этого чека был удалён" }
+            val archives = dao.getArchives()
+            require(archives.none { it.uid == uid }) { "Архив этого чека уже существует" }
+            val ids = lines.indices.map { receiptEntryId(receipt, it) }.toSet()
+            require(archives.none { a -> a.events.any { decodePurchaseEvent(it)?.id in ids } }) { "Позиции чека уже есть в архиве" }
+            require(dao.getTombstones().none { it.kind == TombKind.ARCHIVE.code && ids.any { id -> it.target == com.mok.buylist.sync.archivePurchaseDeletionKey(id) } }) { "Позиции этого чека уже удалялись из архива" }
+            val store = receiptStore(rawStore)
+            val now = com.mok.buylist.sync.MutationClock.next()
+            val events = lines.mapIndexed { index, line ->
+                val (productId, ownId) = archiveCatalogProduct(line.name.take(MAX_CUSTOM_PRODUCT_NAME_LENGTH), line.barcode, line.weighted, store.id,
+                    "receipt-product:" + receipt.key + ":" + index)
+                val key = productId?.let { "lenta:$it" } ?: customKey(ownId)
+                attachBoughtProductToStore(store.id, key, now)
+                PurchaseEvent(receiptEntryId(receipt, index), productId, normalizeName(line.name), line.price, "receipt",
+                    line.quantity ?: 1, completed, profile.id, "", "", 0, weightGrams = line.grams,
+                    customProductId = ownId, storeId = store.id, revisedAt = now)
+            }
+            val archive = ArchivedList(uid = uid, completedAt = completed, itemCount = events.size,
+                items = events.joinToString("\n") { it.name }, buyers = events.joinToString("\n") { it.buyer },
+                quantities = events.joinToString("\n") { it.quantity.toString() }, purchaseEvents = events.joinToString("\n", transform = ::encodePurchaseEvent))
+            check(archivedPurchaseTotal(archive).kopecks == receipt.total) { "Итог архива не совпадает с чеком" }
+            dao.insertArchived(archive)
+        }
+        // Room is the durable source of purchases; attachment is a separate local file.
+        val warning = withContext(Dispatchers.IO) { receiptAttachments.attach(uid, receipt) }
+        return ReceiptArchiveResult(uid, warning)
+    }
+
+    internal suspend fun editArchivePurchase(expected: ArchivedList, eventId: String?, name: String, barcode: String,
+        storeName: String, price: Long?, quantity: Int, grams: Int?): String? = db.withTransaction {
+        if (quantity !in 1..999 || (grams != null && (grams !in 1..999000 || quantity != 1)) || (price != null && price < 0))
+            return@withTransaction "Проверьте цену и количество"
+        val current = dao.getArchives().firstOrNull { it.uid == expected.uid } ?: return@withTransaction "Поход не найден"
+        if (current.purchaseEvents != expected.purchaseEvents || current.items != expected.items)
+            return@withTransaction "Архив изменился. Откройте редактор заново"
+        val store = receiptStore(storeName)
+        val now = com.mok.buylist.sync.MutationClock.next()
+        if (eventId == null) {
+            val id = UUID.randomUUID().toString()
+            val (productId, ownId) = archiveCatalogProduct(name, barcode, grams != null, store.id, "manual-archive:$id")
+            val event = PurchaseEvent(id, productId, normalizeName(name), price, "manual", quantity, current.completedAt,
+                profile.id, "", "", 0, weightGrams = grams, customProductId = ownId, storeId = store.id, revisedAt = now)
+            attachBoughtProductToStore(store.id, productId?.let { "lenta:$it" } ?: customKey(ownId), now)
+            dao.updateArchived(current.copy(items = (current.names + event.name).joinToString("\n"), itemCount = current.names.size + 1,
+                buyers = (current.buyerIds + event.buyer).joinToString("\n"), quantities = (current.counts + quantity).joinToString("\n"),
+                purchaseEvents = (current.events + encodePurchaseEvent(event)).joinToString("\n")))
+        } else {
+            val index = current.events.indexOfFirst { decodePurchaseEvent(it)?.id == eventId }
+            if (index < 0) return@withTransaction "Покупка не найдена"
+            val event = checkNotNull(decodePurchaseEvent(current.events[index]))
+            val revised = amendPurchaseEvent(current.events[index], price, store.id, now, quantity, grams, replaceUnit = true)
+                ?: return@withTransaction "Не удалось изменить покупку"
+            val events = current.events.toMutableList().apply { set(index, revised) }
+            val counts = current.counts.toMutableList().apply { set(index, quantity) }
+            attachBoughtProductToStore(store.id, event.productId?.let { "lenta:$it" } ?: event.customProductId.takeIf { it.isNotBlank() }?.let(::customKey).orEmpty(), now)
+            dao.updateArchived(current.copy(purchaseEvents = events.joinToString("\n"), quantities = counts.joinToString("\n")))
+        }
+        null
+    }
+
     internal suspend fun receiptLinks(uid: String, receipt: ReceiptDocument) = withContext(Dispatchers.IO) { receiptAttachments.links(uid, receipt) }
     internal suspend fun saveReceiptLink(uid: String, receipt: ReceiptDocument, index: Int, key: String) = withContext(Dispatchers.IO) { receiptAttachments.link(uid, receipt, index, key) }
 

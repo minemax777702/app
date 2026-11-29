@@ -538,6 +538,17 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         return com.mok.buylist.data.ReceiptApi.fetch(qr, token)
     }
 
+    internal suspend fun createArchiveFromReceipt(receipt: com.mok.buylist.data.ReceiptDocument, store: String, units: Map<Int, Int>) =
+        actionMutex.withLock { repository.createArchiveFromReceipt(receipt, store, units).also { app.cloud.signal() } }
+    internal suspend fun editArchivePurchase(list: ArchivedList, eventId: String?, name: String, barcode: String, store: String, price: Long?, quantity: Int, grams: Int?) =
+        actionMutex.withLock { repository.editArchivePurchase(list, eventId, name, barcode, store, price, quantity, grams).also { if (it == null) app.cloud.signal() } }
+    internal suspend fun addArchiveBarcode(eventId: String, code: String, list: ArchivedList): String? = actionMutex.withLock {
+        val event = list.events.mapNotNull(::decodePurchaseEvent).firstOrNull { it.id == eventId } ?: return@withLock "Покупка не найдена"
+        val error = if (event.customProductId.isNotBlank()) repository.changeCustomBarcode(event.customProductId, null, code)
+            else event.productId?.let { lenta.addBarcode(it, code) } ?: "Товар не привязан к каталогу"
+        if (error == null) app.cloud.signal()
+        error
+    }
     internal suspend fun attachedReceipt(uid: String) = repository.attachedReceipt(uid)
     internal suspend fun attachReceipt(uid: String, receipt: com.mok.buylist.data.ReceiptDocument) =
         repository.attachReceipt(uid, receipt)
