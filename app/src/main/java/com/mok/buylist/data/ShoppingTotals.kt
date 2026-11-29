@@ -89,7 +89,7 @@ internal fun purchaseEvent(item: ShoppingItem, product: LentaProduct?, now: Long
         item.weightGrams, item.customProductId, storeId))
 }
 
-private fun encodePurchaseEvent(event: PurchaseEvent): String {
+internal fun encodePurchaseEvent(event: PurchaseEvent): String {
     val bytes = ByteArrayOutputStream()
     DataOutputStream(bytes).use { out ->
         out.writeUTF(event.id); out.writeLong(event.productId ?: 0)

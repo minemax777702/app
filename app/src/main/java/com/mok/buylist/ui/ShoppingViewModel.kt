@@ -541,9 +541,15 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     internal suspend fun attachedReceipt(uid: String) = repository.attachedReceipt(uid)
     internal suspend fun attachReceipt(uid: String, receipt: com.mok.buylist.data.ReceiptDocument) =
         repository.attachReceipt(uid, receipt)
+    internal suspend fun receiptLinks(uid: String, receipt: com.mok.buylist.data.ReceiptDocument) = repository.receiptLinks(uid, receipt)
+    internal suspend fun saveReceiptLink(uid: String, receipt: com.mok.buylist.data.ReceiptDocument, index: Int, key: String) = repository.saveReceiptLink(uid, receipt, index, key)
+    internal suspend fun addReceiptPurchase(uid: String, receipt: com.mok.buylist.data.ReceiptDocument, index: Int, product: com.mok.buylist.data.LentaProduct?, customId: String?, name: String?, barcode: String, weighted: Boolean): String? = actionMutex.withLock {
+        if (product != null) lenta.save(product)
+        repository.addReceiptPurchase(uid, receipt, index, product?.id, customId, name, barcode, weighted).also { if (it == null) app.cloud.signal() }
+    }
     internal suspend fun detachReceipt(uid: String) = repository.detachReceipt(uid)
     internal suspend fun applyReceiptCorrections(list: ArchivedList, changes: List<com.mok.buylist.data.ReceiptChange>) =
-        actionMutex.withLock { repository.applyReceiptCorrections(list, changes) }
+        actionMutex.withLock { repository.applyReceiptCorrections(list, changes).also { if (it == null) app.cloud.signal() } }
 
     fun deleteArchived(list: ArchivedList) {
         viewModelScope.launch { repository.deleteArchived(list.id) }

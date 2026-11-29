@@ -836,6 +836,51 @@ class ShoppingRepository(
         }
     }
 
+    internal suspend fun receiptLinks(uid: String, receipt: ReceiptDocument) = withContext(Dispatchers.IO) { receiptAttachments.links(uid, receipt) }
+    internal suspend fun saveReceiptLink(uid: String, receipt: ReceiptDocument, index: Int, key: String) = withContext(Dispatchers.IO) { receiptAttachments.link(uid, receipt, index, key) }
+
+    internal suspend fun addReceiptPurchase(uid: String, receipt: ReceiptDocument, index: Int, productId: Long?, customId: String?, newName: String?, newBarcode: String, weighted: Boolean): String? = db.withTransaction {
+        val current = dao.getArchives().firstOrNull { it.uid == uid } ?: return@withTransaction "Поход не найден"
+        if (receiptAttachments.read(uid)?.key != receipt.key) return@withTransaction "Чек не прикреплён"
+        val raw = receiptLines(receipt).getOrNull(index) ?: return@withTransaction "Позиция не найдена"
+        val line = if (raw.unit == -1) raw.copy(unit = if (weighted) 11 else 0) else raw
+        if (!line.supported || line.weighted != weighted || line.computedTotal() != line.sum) return@withTransaction "Проверьте единицу продажи, цену и сумму чека"
+        val eventId = receiptEntryId(receipt, index)
+        if (current.events.any { decodePurchaseEvent(it)?.id == eventId }) return@withTransaction "Позиция уже добавлена"
+        val now = com.mok.buylist.sync.MutationClock.next()
+        val lenta = productId?.let { dao.findLentaProduct(it) }
+        if (productId != null && lenta == null) return@withTransaction "Товар Ленты не сохранён"
+        val code = newBarcode.trim()
+        if (code.isNotEmpty() && !validProductBarcode(code)) return@withTransaction "Некорректный штрихкод"
+        val custom = if (customId != null) dao.getCustomProducts().firstOrNull { it.id == customId && !it.deleted }
+            ?: return@withTransaction "Товар не найден"
+        else if (lenta == null) {
+            val name = normalizeName(newName.orEmpty())
+            if (name.isBlank() || name.length > MAX_CUSTOM_PRODUCT_NAME_LENGTH) return@withTransaction "Проверьте название товара"
+            val active = dao.getCustomProducts().filterNot { it.deleted }
+            val aliases = dao.getCustomProductBarcodes().filterNot { it.deleted }
+            val existing = active.filter { row -> if (code.isNotBlank())
+                (row.barcode == code || aliases.any { it.productId == row.id && it.code == code })
+                else row.name.equals(name, ignoreCase = true) && row.isWeighted == weighted }
+            if (existing.size > 1) return@withTransaction "Найдено несколько товаров — выберите существующий"
+            if (code.isNotBlank() && dao.getProductBarcodes().any { !it.deleted && com.mok.buylist.sync.barcodeMatches(it.code, code) })
+                return@withTransaction "Штрихкод уже есть в каталоге Ленты"
+            existing.singleOrNull() ?: CustomProduct(id = UUID.nameUUIDFromBytes(("receipt-product:" + receipt.key + ":" + index).toByteArray()).toString(), name = name, barcode = code, updatedAt = now, isWeighted = weighted).also { row ->
+                dao.upsertCustomProduct(row)
+                if (code.isNotBlank()) dao.upsertCustomProductBarcode(CustomProductBarcode(row.id, code, now))
+            }
+        } else null
+        val name = lenta?.name ?: custom?.name ?: return@withTransaction "Товар не выбран"
+        val store = if (lenta != null || receipt.seller.contains("лента", ignoreCase = true)) lentaStoreId() else
+            current.events.mapNotNull(::decodePurchaseEvent).map { it.storeId }.filter { it.isNotBlank() }.distinct().singleOrNull().orEmpty()
+        val event = PurchaseEvent(eventId, lenta?.id, name, line.price, "receipt", line.quantity ?: 1,
+            current.completedAt, profile.id, "", "", 0, weightGrams = line.grams, customProductId = custom?.id.orEmpty(), storeId = store, revisedAt = now)
+        dao.updateArchived(current.copy(items = (current.names + name).joinToString("\n"), itemCount = current.names.size + 1,
+            buyers = (current.buyerIds + profile.id).joinToString("\n"), quantities = (current.counts + event.quantity).joinToString("\n"),
+            purchaseEvents = (current.events + encodePurchaseEvent(event)).joinToString("\n")))
+        null
+    }
+
     internal suspend fun detachReceipt(uid: String): Boolean = withContext(Dispatchers.IO) {
         receiptAttachments.remove(uid)
     }
@@ -853,6 +898,7 @@ class ShoppingRepository(
         val events = current.events.mapIndexed { index, encoded ->
             val original = decodePurchaseEvent(encoded) ?: return@mapIndexed encoded
             val change = byId[original.id] ?: return@mapIndexed encoded
+            com.mok.buylist.sync.MutationClock.observe(original.revisedAt)
             val amended = amendPurchaseEvent(encoded, change.price, original.storeId,
                 com.mok.buylist.sync.MutationClock.next(), change.quantity, change.grams)
                 ?: return@withTransaction "Не удалось исправить покупку"

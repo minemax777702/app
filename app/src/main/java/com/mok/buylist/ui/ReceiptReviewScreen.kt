@@ -33,7 +33,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewModel, onBack: () -> Unit) {
+internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: ShoppingViewModel, onBack: () -> Unit) {
+    val liveArchive by viewModel.archive.collectAsStateWithLifecycle()
+    val archive = liveArchive.firstOrNull { it.uid == initialArchive.uid } ?: initialArchive
     val p = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -42,6 +44,8 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
     var busy by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
     var choosing by remember { mutableStateOf<Int?>(null) }
+    var adding by remember { mutableStateOf<Int?>(null) }
+    val overrides = remember(archive.uid) { mutableStateMapOf<Int, String>() }
     var confirmation by remember { mutableStateOf<Pair<ArchivedList, List<ReceiptChange>>?>(null) }
     var detach by remember { mutableStateOf(false) }
     var scanner by remember { mutableStateOf(false) }
@@ -57,6 +61,7 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
     LaunchedEffect(archive.uid) {
         try {
             document = viewModel.attachedReceipt(archive.uid)
+            document?.let { overrides.putAll(viewModel.receiptLinks(archive.uid, it)) }
             tokenAvailable = viewModel.hasReceiptApiToken()
         }
         catch (e: CancellationException) { throw e }
@@ -88,10 +93,13 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
     }
     val lines = remember(document) { document?.let(::receiptLines).orEmpty() }
     val candidates = remember(archive, codes) { receiptCandidates(archive, codes) }
-    val suggested = remember(lines, candidates) { suggestedReceiptMatches(lines, candidates) }
-    val overrides = remember(document?.key) { mutableStateMapOf<Int, String>() }
     val excluded = remember(document?.key) { mutableStateMapOf<Int, Boolean>() }
-    val mapping = suggested + overrides
+    val confirmed = overrides.toMap().toMutableMap()
+    document?.let { receipt -> lines.indices.forEach { index ->
+        val id = receiptEntryId(receipt, index)
+        candidates.firstOrNull { candidate -> candidate.events.any { it.id == id } }?.let { confirmed[index] = it.key }
+    } }
+    val mapping = suggestedReceiptMatches(lines, candidates, confirmed)
     val comparisons = lines.mapIndexed { index, line ->
         val key = mapping[index]
         val candidate = candidates.firstOrNull { it.key == key && mapping.values.count { value -> value == key } == 1 }
@@ -107,6 +115,15 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
         when (line.unit) { 0 -> " шт."; 11 -> " кг"; else -> " ед. (код ${line.unit})" }
     fun oldAmount(candidate: ReceiptCandidate): String = if (candidate.weighted) formatUiWeight(candidate.grams.toLong())
         else "${candidate.quantity} шт."
+    fun saveLink(index: Int, key: String) {
+        val receipt = document ?: return
+        scope.launch {
+            if (viewModel.saveReceiptLink(archive.uid, receipt, index, key)) {
+                if (key.isNotEmpty()) overrides.entries.filter { it.value == key }.map { it.key }.forEach { overrides.remove(it) }
+                overrides[index] = key; choosing = null
+            } else message = "Не удалось сохранить соответствие"
+        }
+    }
     fun openService(url: String) {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         catch (_: Exception) { message = "Не удалось открыть браузер" }
@@ -195,6 +212,7 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
                                 Text("Исправить", color = p.text, fontSize = 12.sp)
                             }
                         }
+                        if (candidate == null) FreshCutSecondaryButton("Найти или создать товар", { adding = index }, enabled = !busy)
                     }
                 }
                 if (unmatched.isNotEmpty()) {
@@ -203,7 +221,7 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
                         Text("${candidate.name} · ${oldAmount(candidate)}", color = p.textSecondary, fontSize = 13.sp)
                     }
                 }
-                item { Text("Позиции без соответствия не добавляются и не удаляются автоматически. Цена каталога не изменится.",
+                item { Text("Недостающие позиции можно добавить вручную. Цена каталога не изменится.",
                     color = p.textSecondary, fontSize = 12.sp) }
             }
             message?.let { issue -> item { Text(issue, color = p.text, fontSize = 14.sp) } }
@@ -243,19 +261,29 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(line.name, color = p.text, fontWeight = FontWeight.SemiBold)
-                    FreshCutSecondaryButton("Нет соответствия", { overrides[index] = ""; choosing = null })
-                    val available = candidates.filter { candidate -> candidate.weighted == line.weighted &&
+                    FreshCutSecondaryButton("Нет соответствия", { saveLink(index, "") })
+                    FreshCutSecondaryButton("Найти или создать товар", { choosing = null; adding = index })
+                    val available = candidates.filter { candidate -> (line.unit == -1 || candidate.weighted == line.weighted) &&
                         mapping.none { (other, key) -> other != index && key == candidate.key } }
                         .sortedBy { receiptMatchRank(line, it) }
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                         itemsIndexed(available, key = { _, candidate -> candidate.key }) { _, candidate ->
-                            TextButton(onClick = { overrides[index] = candidate.key; choosing = null }) {
-                                Text("${candidate.name} · ${oldAmount(candidate)}", color = p.text)
+                            TextButton(onClick = { saveLink(index, candidate.key) }) {
+                                Text("${candidate.name} · ${oldAmount(candidate)} · ${candidate.sum?.let(::formatUiMoney) ?: "Без цены"}", color = p.text)
                             }
                         }
                     }
                 }
             }, confirmButton = null)
+    }
+    adding?.let { index ->
+        val receipt = document
+        val line = lines.getOrNull(index)
+        if (receipt != null && line != null) ReceiptMissingProductSheet(line, viewModel, onDismiss = { adding = null }, onAdd = { product, customId, name, code, weighted ->
+            val error = viewModel.addReceiptPurchase(archive.uid, receipt, index, product, customId, name, code, weighted)
+            if (error == null) { adding = null; message = "Позиция добавлена в архив" }
+            error
+        })
     }
     confirmation?.let { (expected, selected) ->
         AppSheet(onDismissRequest = { confirmation = null }, containerColor = p.sheet,
@@ -280,7 +308,7 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
             scope.launch {
                 busy = true
                 try {
-                    if (viewModel.detachReceipt(archive.uid)) { document = null; message = null }
+                    if (viewModel.detachReceipt(archive.uid)) { document = null; overrides.clear(); message = null }
                     else message = "Не удалось открепить чек"
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { message = "Не удалось открепить чек" }

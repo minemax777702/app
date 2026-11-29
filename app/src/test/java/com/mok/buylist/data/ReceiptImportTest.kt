@@ -20,6 +20,21 @@ class ReceiptImportTest {
         assertEquals(receipt, parseReceiptJson(receipt.sanitizedJson()))
     }
 
+    @Test fun uniqueCoffeeAndReceiptRounding() {
+        val event = checkNotNull(decodePurchaseEvent(purchaseEvent(ShoppingItem(name = "Кофе растворимый JACOBS", productId = 10L), null, 1L, "buyer", 39999L)))
+        val candidate = ReceiptCandidate("coffee", listOf(event), emptySet())
+        val line = ReceiptLine("КОФЕ JACOBS 95г", 0, java.math.BigDecimal.ONE, 39999L, 39999L)
+        assertEquals("coffee", suggestedReceiptMatches(listOf(line), listOf(candidate))[0])
+        assertFalse(compareReceiptLine(line.copy(unit = -1), candidate).differs)
+        val shrimp = checkNotNull(decodePurchaseEvent(purchaseEvent(ShoppingItem(name = "Креветки", weightGrams = 832), null, 1L, "buyer", 74999L)))
+        val row = receiptLines(parseReceiptJson(json)).first()
+        val change = compareReceiptLine(row, ReceiptCandidate("shrimp", listOf(shrimp), emptySet())).changes!!.single()
+        assertEquals(48900L, change.price)
+        assertEquals(832, change.grams)
+        val corrected = shrimp.copy(unitPrice = change.price, weightGrams = change.grams)
+        assertFalse(compareReceiptLine(row, ReceiptCandidate("shrimp", listOf(corrected), emptySet())).differs)
+    }
+
     @Test fun checksTotalAndDoesNotTreatReturnsAsPurchases() {
         assertTrue(runCatching { parseReceiptJson(json.replace("47315", "1")) }.isFailure)
         assertTrue(runCatching { parseReceiptJson(json.replace("\"operationType\":1", "\"operationType\":2")) }.isFailure)
@@ -35,13 +50,16 @@ class ReceiptImportTest {
         val candidates = receiptCandidates(archive)
         val lines = receiptLines(receipt)
         val matches = suggestedReceiptMatches(lines, candidates)
-        assertEquals(2, matches.size)
-        val corrected = compareReceiptLine(lines[1], candidates.single { it.key == matches[1] })
+        assertEquals(1, matches.size)
+        assertFalse(matches.containsKey(1)) // несколько вкусов: только ручной выбор
+        val beefKey = candidates.single { it.name.contains("говядина") }.key
+        val confirmed = suggestedReceiptMatches(lines, candidates, mapOf(1 to beefKey))
+        val corrected = compareReceiptLine(lines[1], candidates.single { it.key == confirmed[1] })
         assertTrue(corrected.differs)
         assertEquals(2, corrected.changes!!.single().quantity)
         assertEquals(3315L, corrected.changes.single().price)
         assertNull(compareReceiptLine(lines[1], null).changes)
         assertFalse(suggestedReceiptMatches(listOf(lines[1].copy(name = "SHEBA 75г")), candidates).containsKey(0))
-        assertNull(compareReceiptLine(lines[1].copy(sum = 1), candidates.single { it.key == matches[1] }).changes)
+        assertNull(compareReceiptLine(lines[1].copy(sum = 1), candidates.single { it.key == beefKey }).changes)
     }
 }

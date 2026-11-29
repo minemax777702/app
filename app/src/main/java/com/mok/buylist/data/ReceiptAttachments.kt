@@ -20,5 +20,21 @@ internal class ReceiptAttachments(context: Context, namespace: String) {
         return if (prefs.edit().putString(uid, receipt.sanitizedJson()).commit()) null else "Не удалось сохранить чек"
     }
 
-    fun remove(uid: String): Boolean = prefs.edit().remove(uid).commit()
+    fun links(uid: String, receipt: ReceiptDocument): Map<Int, String> =
+        prefs.getString("links:$uid:${receipt.key}", null)?.split("\n").orEmpty().mapNotNull { row ->
+            val pair = row.split("=", limit = 2)
+            if (pair.size == 2) pair[0].toIntOrNull()?.let { it to pair[1] } else null
+        }.toMap()
+
+    @Synchronized fun link(uid: String, receipt: ReceiptDocument, index: Int, key: String): Boolean {
+        if (read(uid)?.key != receipt.key || index !in receiptLines(receipt).indices) return false
+        val current = links(uid, receipt).filterValues { key.isEmpty() || it != key } + (index to key)
+        return prefs.edit().putString("links:$uid:${receipt.key}", current.entries.joinToString("\n") { "${it.key}=${it.value}" }).commit()
+    }
+
+    fun remove(uid: String): Boolean {
+        val edit = prefs.edit().remove(uid)
+        prefs.all.keys.filter { it.startsWith("links:$uid:") }.forEach { edit.remove(it) }
+        return edit.commit()
+    }
 }

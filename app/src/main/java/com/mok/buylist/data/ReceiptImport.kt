@@ -8,6 +8,7 @@ internal data class ReceiptLine(val name: String, val unit: Int, val amount: Big
     val price: Long, val sum: Long, val barcode: String = "") {
     val weighted get() = unit == 11
     val supported get() = unit == 0 || unit == 11
+    fun forCandidate(candidate: ReceiptCandidate): ReceiptLine = if (unit == -1) copy(unit = if (candidate.weighted) 11 else 0) else this
     val quantity get() = if (unit == 0) runCatching { amount.intValueExact() }.getOrNull()?.takeIf { it in 1..999 } else null
     val grams get() = if (weighted) runCatching { amount.movePointRight(3).intValueExact() }.getOrNull()?.takeIf { it in 1..999000 } else null
     fun computedTotal(): Long? = when {
@@ -108,36 +109,97 @@ internal fun receiptCandidates(archive: ArchivedList, codes: Map<String, Set<Str
         }
 }
 
-internal fun suggestedReceiptMatches(lines: List<ReceiptLine>, candidates: List<ReceiptCandidate>): Map<Int, String> {
-    val proposed = lines.mapIndexedNotNull { index, line ->
-        if (!line.supported) return@mapIndexedNotNull null
-        val compatible = candidates.filter { it.weighted == line.weighted }
-        val exact = if (line.barcode.isNotEmpty()) compatible.filter { candidate ->
-            candidate.codes.any { barcodeMatches(it, line.barcode) }
-        } else compatible.filter { receiptNameKey(it.name) == receiptNameKey(line.name) }
-        exact.singleOrNull()?.let { index to it.key }
+private fun receiptTokens(name: String): Set<String> = receiptNameKey(name).split(" ")
+    .filter { it.length >= 3 && it.any(Char::isLetter) && it !in setOf("россия", "товар", "упак", "штук", "штучный") }.toSet()
+
+private fun receiptFamily(name: String): String? {
+    val tokens = receiptTokens(name)
+    return when {
+        tokens.any { it == "sheba" || it.startsWith("шеба") || it.startsWith("корм") || it.startsWith("пауч") } -> "petfood"
+        tokens.any { it.startsWith("кофе") } -> "coffee"
+        tokens.any { it.startsWith("кревет") } -> "shrimp"
+        tokens.any { it.startsWith("чиабат") } -> "ciabatta"
+        tokens.any { it.startsWith("лаваш") } -> "lavash"
+        else -> null
     }
-    return proposed.filter { pair -> proposed.count { it.second == pair.second } == 1 }.toMap()
+}
+
+private fun receiptCompatible(line: ReceiptLine, candidate: ReceiptCandidate): Boolean =
+    line.unit == -1 || (line.supported && line.weighted == candidate.weighted)
+
+private fun sharedReceiptTokens(line: ReceiptLine, candidate: ReceiptCandidate): Int {
+    val a = receiptTokens(line.name); val b = receiptTokens(candidate.name)
+    return a.count { x -> b.any { y -> x == y || (minOf(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x))) } }
+}
+
+private fun sameReceiptAmount(line: ReceiptLine, candidate: ReceiptCandidate): Boolean {
+    val resolved = line.forCandidate(candidate)
+    return if (candidate.weighted) resolved.grams == candidate.grams else resolved.quantity == candidate.quantity
+}
+
+/** Приоритет штрихкода; сходство названий никогда не подменяет выбор вкуса корма. */
+internal fun suggestedReceiptMatches(lines: List<ReceiptLine>, candidates: List<ReceiptCandidate>,
+    confirmed: Map<Int, String> = emptyMap()): Map<Int, String> {
+    val result = confirmed.filter { (index, key) -> index in lines.indices &&
+        (key.isEmpty() || candidates.any { it.key == key }) }.toMutableMap()
+    fun pass(options: (Int, ReceiptLine, List<ReceiptCandidate>) -> List<ReceiptCandidate>) {
+        val free = candidates.filter { it.key !in result.values }
+        val proposed = lines.mapIndexedNotNull { i, line ->
+            if (i in result) null else options(i, line, free.filter { receiptCompatible(line, it) })
+                .singleOrNull()?.let { i to it.key }
+        }
+        proposed.filter { pair -> proposed.count { it.second == pair.second } == 1 }
+            .forEach { result[it.first] = it.second }
+    }
+    pass { _, line, free -> if (line.barcode.isBlank()) emptyList() else free.filter {
+        it.codes.any { code -> barcodeMatches(code, line.barcode) }
+    } }
+    fun ambiguousPet(line: ReceiptLine): Boolean = receiptFamily(line.name) == "petfood" &&
+        (lines.count { receiptFamily(it.name) == "petfood" } > 1 ||
+            candidates.count { receiptFamily(it.name) == "petfood" } > 1)
+    pass { _, line, free -> if (line.barcode.isNotBlank() || ambiguousPet(line)) emptyList() else
+        free.filter { receiptNameKey(it.name) == receiptNameKey(line.name) } }
+    pass { _, line, free ->
+        if (line.barcode.isNotBlank() || ambiguousPet(line)) emptyList() else {
+            val family = receiptFamily(line.name)
+            val related = free.filter { candidate ->
+                val other = receiptFamily(candidate.name)
+                (family != null && family == other && lines.count { receiptFamily(it.name) == family } == 1 &&
+                    candidates.count { receiptFamily(it.name) == family } == 1) ||
+                    (sharedReceiptTokens(line, candidate) >= 2 && (family == null || family == other))
+            }
+            // Не связываем неоднозначные названия только на основании одинаковой цены.
+            if (related.size == 1) related.filter { sameReceiptAmount(line, it) ||
+                sharedReceiptTokens(line, it) >= 2 } else emptyList()
+        }
+    }
+    return result
 }
 
 internal fun receiptMatchRank(line: ReceiptLine, candidate: ReceiptCandidate): Int {
     if (line.barcode.isNotBlank() && candidate.codes.any { barcodeMatches(it, line.barcode) }) return 0
     if (receiptNameKey(line.name) == receiptNameKey(candidate.name)) return 1
-    val a = receiptNameKey(line.name).split(" ").filter { it.length >= 3 }.toSet()
-    val b = receiptNameKey(candidate.name).split(" ").filter { it.length >= 3 }.toSet()
-    return 100 - a.count { token -> b.any { it == token || (minOf(it.length, token.length) >= 4 && (it.startsWith(token) || token.startsWith(it))) } }
+    return 100 - 8 * sharedReceiptTokens(line, candidate).coerceAtMost(10) -
+        (if (sameReceiptAmount(line, candidate)) 4 else 0) -
+        (if (line.sum == candidate.sum) 2 else 0)
 }
+
+internal fun receiptEntryId(document: ReceiptDocument, index: Int): String =
+    java.util.UUID.nameUUIDFromBytes(("receipt:" + document.key + ":" + index).toByteArray(Charsets.UTF_8)).toString()
 
 internal data class ReceiptChange(val eventId: String, val price: Long, val quantity: Int?, val grams: Int?)
 internal data class ReceiptComparison(val candidate: ReceiptCandidate?, val changes: List<ReceiptChange>?, val differs: Boolean, val issue: String?)
 
-internal fun compareReceiptLine(line: ReceiptLine, candidate: ReceiptCandidate?): ReceiptComparison {
+internal fun compareReceiptLine(raw: ReceiptLine, candidate: ReceiptCandidate?): ReceiptComparison {
+    val line = candidate?.let { raw.forCandidate(it) } ?: raw
     if (!line.supported) return ReceiptComparison(candidate, null, true, "Единица измерения не поддерживается")
     if (candidate == null) return ReceiptComparison(null, null, true, "Нет соответствия в архиве")
     if (line.weighted != candidate.weighted) return ReceiptComparison(candidate, null, true, "Разные единицы продажи")
-    if (line.computedTotal() != line.sum) return ReceiptComparison(candidate, null, true, "Сумма не воспроизводится по цене и количеству")
     val differentAmount = if (line.weighted) line.grams != candidate.grams else line.quantity != candidate.quantity
-    val differs = differentAmount || candidate.events.any { it.unitPrice != line.price } || candidate.sum != line.sum
+    // Кассовое округление отдельных строк может отличаться от округления объединённой строки.
+    if (!differentAmount && candidate.sum == line.sum) return ReceiptComparison(candidate, emptyList(), false, null)
+    if (line.computedTotal() != line.sum) return ReceiptComparison(candidate, null, true, "Цена, вес или сумма в чеке не согласуются — проверьте исходные данные")
+    val differs = true
     if (candidate.events.size > 1 && differentAmount)
         return ReceiptComparison(candidate, null, differs, "Несколько покупок с разным общим количеством — исправьте вручную")
     val changes = candidate.events.map { event ->
