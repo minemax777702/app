@@ -263,8 +263,9 @@ internal fun StoresScreen(
         }
         val amount = if (linkPrice.isBlank()) null else parsePriceKopecks(linkPrice)
         AppSheet(
-            onDismissRequest = { choosingProduct = false },
+            onDismissRequest = { if (!saving) choosingProduct = false },
             required = saving,
+            hasUnsavedChanges = chosen != null,
             containerColor = p.sheet,
             title = { SheetHeader(if (chosen == null) "Товар магазина" else "Цена в магазине") },
             text = {
@@ -320,7 +321,7 @@ internal fun StoresScreen(
                         SheetTextField(linkPrice, { linkPrice = it; linkError = null },
                             "Цена, ₽ (необязательно)")
                         if (store.id == lentaStoreId()) Text("Ручная цена не меняется при обновлении каталога. Очистите поле, чтобы вернуть цену каталога.", color = p.textSecondary, fontSize = 12.sp)
-                        FreshCutSecondaryButton("Выбрать другой товар", { chosenProductKey = null })
+                        FreshCutSecondaryButton("Выбрать другой товар", { chosenProductKey = null; linkPrice = ""; linkError = null })
                     }
                     linkError?.let { Text(it, color = p.error) }
                 }

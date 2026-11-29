@@ -174,6 +174,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     var savingOwnDetails by remember(productKey) { mutableStateOf(false) }
     var deleteOwnPending by remember(productKey) { mutableStateOf(false) }
     var editingStoreLink by remember(productKey) { mutableStateOf(false) }
+    var initialLink by remember(productKey) { mutableStateOf<Pair<String?, String>?>(null) }
     var linkedStore by remember(productKey) { mutableStateOf<com.mok.buylist.data.ShoppingStore?>(null) }
     var linkedPrice by remember(productKey) { mutableStateOf("") }
     var linkError by remember(productKey) { mutableStateOf<String?>(null) }
@@ -184,6 +185,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     var purchaseStore by remember(productKey) { mutableStateOf<com.mok.buylist.data.ShoppingStore?>(null) }
     var purchasePriceRevision by remember(productKey) { mutableIntStateOf(0) }
     var purchaseError by remember(productKey) { mutableStateOf<String?>(null) }
+    var savingPurchase by remember(productKey) { mutableStateOf(false) }
     var detailTab by rememberSaveable(productKey) { mutableIntStateOf(0) }
     var historyStoresExpanded by rememberSaveable(productKey) { mutableStateOf(false) }
     var historyTripsExpanded by rememberSaveable(productKey) { mutableStateOf(false) }
@@ -259,6 +261,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         AppSheet(
             onDismissRequest = { if (!barcodeSaving) barcodeEditorOpen = false },
             required = barcodeSaving,
+            hasUnsavedChanges = barcodeInput != editingBarcode.orEmpty(),
             containerColor = p.sheet,
             title = { SheetHeader(if (editingBarcode == null) "Добавить штрихкод" else "Изменить штрихкод") }, minBodyHeight = 280.dp,
             text = {
@@ -340,17 +343,15 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         AppSheet(
             onDismissRequest = { if (!savingOwnDetails) editingOwnDetails = false },
             required = savingOwnDetails,
+            hasUnsavedChanges = ownNameInput.trim() != ownProduct.name || ownWeighted != ownProduct.isWeighted ||
+                parsedPrice != ownProduct.estimatedPriceKopecks || (ownPriceInput.isNotBlank() && parsedPrice == null),
             containerColor = p.sheet,
             title = { SheetHeader("Редактировать товар") }, minBodyHeight = 480.dp,
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SheetTextField(ownNameInput,
                         { ownNameInput = it; ownDetailsError = null }, "Название товара")
-                    SheetTextField(barcodes.firstOrNull().orEmpty(), {}, "Штрихкод", readOnly = true, placeholder = "Не указан", trailingAction = {
-                        IconButton(onClick = { editingBarcode = barcodes.firstOrNull(); barcodeInput = editingBarcode.orEmpty(); barcodeError = null; barcodeEditorOpen = true }) {
-                            Icon(painterResource(R.drawable.ic_camera), "Изменить штрихкод", tint = p.text)
-                        }
-                    })
+                    SheetTextField(barcodes.firstOrNull().orEmpty(), {}, "Штрихкод", readOnly = true, placeholder = "Не указан")
                     FreshCutSegments(listOf("Штучный", "Весовой"), if (ownWeighted) 1 else 0, { ownWeighted = it == 1 })
                     SheetTextField(ownPriceInput,
                         { ownPriceInput = it; ownDetailsError = null }, if (ownWeighted) "Ориентировочная цена за кг, ₽" else "Ориентировочная цена, ₽",
@@ -381,8 +382,9 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         val price = if (linkedPrice.isBlank()) null
             else com.mok.buylist.data.parsePriceKopecks(linkedPrice)
         AppSheet(
-            onDismissRequest = { if (!savingLink) editingStoreLink = false },
+            onDismissRequest = { if (!savingLink) { editingStoreLink = false; initialLink = null } },
             required = savingLink,
+            hasUnsavedChanges = initialLink?.let { it != (linkedStore?.id to linkedPrice) } ?: (linkedStore != null || linkedPrice.isNotBlank()),
             containerColor = p.sheet,
             title = { SheetHeader("Цена и магазин") }, minBodyHeight = 430.dp,
             text = {
@@ -455,7 +457,10 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             row.storeId == com.mok.buylist.data.lentaStoreId()
         val eventProduct = products.firstOrNull { "lenta:${it.id}" == row.productKey }
         AppSheet(
-            onDismissRequest = { editingPurchase = null },
+            onDismissRequest = { if (!savingPurchase) editingPurchase = null },
+            required = savingPurchase,
+            hasUnsavedChanges = parsed != row.unitPrice || (purchasePrice.isNotBlank() && parsed == null) ||
+                (!fixedLenta && purchaseStore?.id.orEmpty() != row.storeId),
             containerColor = p.sheet,
             title = { SheetHeader("Цена и магазин") }, minBodyHeight = 430.dp,
             text = {
@@ -491,11 +496,13 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             },
             confirmButton = {
                 SheetActionButton(
-                    enabled = purchasePrice.isBlank() || parsed != null,
+                    enabled = !savingPurchase && (purchasePrice.isBlank() || parsed != null),
                     onClick = {
+                        savingPurchase = true
                         viewModel.amendPurchase(row.id, parsed,
                             if (fixedLenta) "Лента" else purchaseStore?.name.orEmpty()
                         ) { error ->
+                            savingPurchase = false
                             if (error == null) editingPurchase = null
                             else purchaseError = error
                         }
@@ -514,7 +521,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                     linkedStore = stores.firstOrNull { it.id == com.mok.buylist.data.lentaStoreId() }
                     linkedPrice = shopPrices.firstOrNull { it.storeId == com.mok.buylist.data.lentaStoreId() }?.priceKopecks
                         ?.let { BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString() }.orEmpty()
-                    linkError = null; editingStoreLink = true
+                    linkError = null; initialLink = linkedStore?.id to linkedPrice; editingStoreLink = true
                 })
             }
                         if (ownProduct != null) {
@@ -651,7 +658,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         FreshCutSectionTitle("Магазины и цены", Modifier.weight(1f))
                         FreshCutToolbarAction(R.drawable.ic_plus, "Добавить магазин", {
-                            linkedStore = null; linkedPrice = ""; linkError = null; editingStoreLink = true
+                            linkedStore = null; linkedPrice = ""; linkError = null; initialLink = linkedStore?.id to linkedPrice; editingStoreLink = true
                         }, primary = true)
                     }
                 }
@@ -667,7 +674,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                     fun editPrice() {
                         linkedStore = stores.firstOrNull { it.id == shopPrice.storeId }
                         linkedPrice = shopPrice.priceKopecks?.let { BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString() }.orEmpty()
-                        linkError = null; editingStoreLink = true
+                        linkError = null; initialLink = linkedStore?.id to linkedPrice; editingStoreLink = true
                     }
                     FreshCutListRow(R.drawable.ic_store, shopPrice.storeName,
                         if (shopPrice.manual) "Ручная цена" else date?.let { "Цена от $it" } ?: "Цена магазина",

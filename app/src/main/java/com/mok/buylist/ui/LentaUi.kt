@@ -55,11 +55,12 @@ fun LentaSettings(onDismiss: () -> Unit) {
     var address by rememberSaveable(selection.account) { mutableStateOf(selection.address) }
     val p = LocalPalette.current
     AppSheet(onDismissRequest = onDismiss, containerColor = p.sheet,
+        hasUnsavedChanges = address.trim() != selection.address,
         title = { SheetHeader("Магазин Ленты") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SheetTextField(address, { address = it.take(500) }, "Город, улица и дом")
         } },
-        confirmButton = { SheetActionButton(onClick = { app.lentaAddressSettings.save(selection.account,address); app.cloud.signal(); onDismiss() }) { Text("Сохранить", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold) } },
+        confirmButton = { SheetActionButton(enabled = address.trim() != selection.address, onClick = { app.lentaAddressSettings.save(selection.account,address); app.cloud.signal(); onDismiss() }) { Text("Сохранить", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold) } },
         dismissButton = { SheetActionButton(onClick = onDismiss) { Text("Отмена", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold) } })
 }
 

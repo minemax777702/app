@@ -527,6 +527,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
         var byWeight by remember(item.id) { mutableStateOf(true) }
         val grams = com.mok.buylist.data.parseWeightGrams(text)
         AppSheet(onDismissRequest = { weightItem = null }, containerColor = p.sheet,
+            hasUnsavedChanges = (if (byWeight) grams else null) != item.weightGrams,
             title = { SheetHeader("Количество") }, minBodyHeight = 320.dp,
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

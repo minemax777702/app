@@ -20,9 +20,10 @@ import com.mok.buylist.ui.theme.LocalPalette
 fun ProfileDialog(initialName: String, required: Boolean, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     val p = LocalPalette.current
     var name by rememberSaveable { mutableStateOf(initialName) }
-    val valid = name.isNotBlank()
+    val valid = name.isNotBlank() && (required || name.trim() != initialName.trim())
     fun submit() { if (valid) onSave(name.trim()) }
     AppSheet(onDismissRequest = onDismiss, required = required, containerColor = p.sheet,
+        hasUnsavedChanges = !required && name.trim() != initialName.trim(),
         title = { SheetHeader(if (required) stringResource(R.string.profile_title) else "Ваше имя") },
         minBodyHeight = 240.dp,
         text = {

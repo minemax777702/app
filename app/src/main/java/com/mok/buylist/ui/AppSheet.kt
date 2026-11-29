@@ -156,13 +156,19 @@ internal fun AppSheet(
     required: Boolean = false,
     showSecondaryAction: Boolean = false,
     minBodyHeight: androidx.compose.ui.unit.Dp = 0.dp,
+    hasUnsavedChanges: Boolean = false,
 ) {
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val dirtyNow by rememberUpdatedState(hasUnsavedChanges)
     val requiredNow by rememberUpdatedState(required)
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = {
-        !requiredNow || it != SheetValue.Hidden
+        if (it != SheetValue.Hidden) true else if (requiredNow) false else if (dirtyNow) {
+            confirmDiscard = true
+            false
+        } else true
     })
     AppModalSheet(
-        onDismissRequest = { if (!required) onDismissRequest() },
+        onDismissRequest = { if (!required) { if (hasUnsavedChanges) confirmDiscard = true else onDismissRequest() } },
         sheetState = state,
         containerColor = containerColor,
         contentColor = LocalPalette.current.text,
@@ -194,6 +200,10 @@ internal fun AppSheet(
             }
         }
     }
+    if (confirmDiscard) SheetDiscardConfirmation(
+        onContinue = { confirmDiscard = false },
+        onDiscard = { confirmDiscard = false; onDismissRequest() },
+    )
 }
 
 /** Общая оболочка для всех нижних панелей, включая первый запуск. */

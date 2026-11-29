@@ -89,11 +89,16 @@ internal fun ItemDetailsSheet(
     var manualPrice by remember(item.id) { mutableStateOf("") }
     var priceError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var initialManualPrice by remember(item.id) { mutableStateOf("") }
+    var discardPrice by remember(item.id) { mutableStateOf(false) }
+    val closeDetails = { if (!saving) { if (editPrice && manualPrice != initialManualPrice) discardPrice = true else onDismiss() } }
     AppModalSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = closeDetails,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = {
+            if (it != androidx.compose.material3.SheetValue.Hidden) true else if (saving) false else if (editPrice && manualPrice != initialManualPrice) { discardPrice = true; false } else true
+        }),
         containerColor = p.sheet,
-        dragHandle = { SheetDragHandle(onDismiss) },
+        dragHandle = { SheetDragHandle(closeDetails) },
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -169,6 +174,7 @@ internal fun ItemDetailsSheet(
                 } else SheetActionButton(onClick = {
                     manualPrice = shopPrices.firstOrNull { it.storeId == com.mok.buylist.data.lentaStoreId() }?.priceKopecks
                         ?.let { BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString() }.orEmpty()
+                    initialManualPrice = manualPrice
                     editPrice = true
                 }) { Text("Изменить цену Ленты") }
                 if (product != null)
@@ -178,6 +184,7 @@ internal fun ItemDetailsSheet(
             }
         }
     }
+    if (discardPrice) SheetDiscardConfirmation(onContinue = { discardPrice = false }, onDiscard = { discardPrice = false; onDismiss() })
 }
 
 @Composable

@@ -99,6 +99,7 @@ internal fun CustomProductCreationSheet(
     if (!scanning) AppSheet(
         onDismissRequest = { if (!saving && !scanning) onDismiss() },
         required = saving,
+        hasUnsavedChanges = name != initialName || barcode != initialBarcode || price.isNotBlank() || isWeighted,
         containerColor = p.sheet,
         title = { SheetHeader("Свой товар") }, minBodyHeight = 480.dp,
         text = {

@@ -208,7 +208,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
 
     if(editName) {
         var title by remember { mutableStateOf(me.name) }
-        AppSheet(onDismissRequest={if(title.trim()!=me.name) discardEditor={editName=false} else editName=false},required=busy,containerColor=p.sheet,title={SheetHeader("Профиль")},text={
+        AppSheet(onDismissRequest={editName=false},hasUnsavedChanges=title.trim()!=me.name,required=busy,containerColor=p.sheet,title={SheetHeader("Профиль")},text={
             SheetTextField(title,{title=it.take(50)},"Имя")
         },confirmButton={SheetActionButton(onClick={ perform{cloud.renameSelf(title);notify("Имя профиля изменено");editName=false} },enabled=!busy && title.isNotBlank() && title.trim()!=me.name){Text("Сохранить")}})
     }
@@ -220,7 +220,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         val canEditVisibility = directory.canEditMemberVisibility(group)
         val visibilityChanged = canEditVisibility && membersVisibility != (row?.membersVisibility ?: "all_members")
         val listChanged = title.trim()!=row?.name.orEmpty() || group!=(row?.group ?: newListGroup) || visibilityChanged
-        AppSheet(onDismissRequest={if(!busy) { if(listChanged) discardEditor={closeListEditor()} else closeListEditor() }},containerColor=p.sheet,title={SheetHeader(if(row==null)"Новый список" else "Список")},text={
+        AppSheet(onDismissRequest={if(!busy) closeListEditor()},hasUnsavedChanges=listChanged,containerColor=p.sheet,title={SheetHeader(if(row==null)"Новый список" else "Список")},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
                 SheetTextField(title,{title=it.take(100)},"Название")
                 if(row==null && newListGroup==null){
@@ -279,12 +279,12 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                     when {
                         pendingRemoval != null -> pendingRemoval = null
                         discardName -> discardName = false
-                        addingMembers -> addingMembers = false
+                        addingMembers -> { chosen = emptySet(); addingMembers = false }
                         nameChanged || (original == null && title.isNotBlank()) -> discardName = true
                         else -> groupSheet = false
                     }
                 }
-            },required=busy,containerColor=p.sheet,title={
+            },required=busy,hasUnsavedChanges=addingMembers && chosen.isNotEmpty(),containerColor=p.sheet,title={
                 SheetHeader(when {
                     pendingRemoval != null -> "Исключить участника?"
                     discardName -> "Отменить изменения?"
@@ -436,7 +436,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         val profileChanged = personName.trim()!=row.name || admin!=row.admin || active!=row.active
         val groupsChanged = chosenGroups != initialGroups
         val personChanged = profileChanged || groupsChanged
-        AppSheet(onDismissRequest={if(personChanged) discardEditor={person=null} else person=null},required=busy,containerColor=p.sheet,title={SheetHeader(row.name)},text={
+        AppSheet(onDismissRequest={person=null},hasUnsavedChanges=personChanged,required=busy,containerColor=p.sheet,title={SheetHeader(row.name)},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
                 SheetTextField(personName,{personName=it.take(50)},"Имя")
                 FilterSelect("Роль",if(admin) "Администратор" else "Пользователь",listOf("Пользователь","Администратор")) { admin=it==1 }
