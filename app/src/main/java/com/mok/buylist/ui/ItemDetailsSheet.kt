@@ -113,7 +113,13 @@ internal fun ItemDetailsSheet(
                         lowest?.let { Text(it.storeName, color = p.textSecondary, fontSize = 12.sp) }
                     }
                 }
-                SheetInfoLine("Упаковка", product?.pack?.takeIf { it.isNotBlank() && product.isWeighted != true } ?: if ((own?.isWeighted == true || product?.isWeighted == true)) "Весовой товар" else "Штучный товар")
+                val weighted = own?.isWeighted == true || product?.isWeighted == true
+                val measure = if (weighted) null else productMeasure(product?.pack.orEmpty(), item.name)
+                if (measure != null) {
+                    SheetInfoLine(if (measure.unit == MeasureUnit.MASS) "Вес упаковки" else "Объём упаковки", measure.displayAmount())
+                } else {
+                    SheetInfoLine("Упаковка", if (weighted) "Весовой товар" else product?.pack?.takeIf { it.isNotBlank() } ?: "Штучный товар")
+                }
                 SheetInfoLine("Последняя покупка", lastPurchase?.let { DateFormat.getDateInstance().format(Date(it)) } ?: "—")
                 Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
                     Text(if (barcodeList.size > 1) "Штрихкоды · ${barcodeList.size}" else "Штрихкод", Modifier.weight(1f), color = p.textSecondary, fontSize = 13.sp)

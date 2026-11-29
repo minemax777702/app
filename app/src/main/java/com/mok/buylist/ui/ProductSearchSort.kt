@@ -66,6 +66,19 @@ internal fun parsePackMeasure(text: String): PackMeasure? {
 internal fun productMeasure(pack: String, name: String): PackMeasure? =
     parsePackMeasure(pack) ?: parsePackMeasure(name)
 
+/** Фасовка не превращает штучный товар в развесной. */
+internal fun canEditPurchaseWeight(explicitWeight: Boolean?, pack: String, name: String): Boolean =
+    explicitWeight ?: (productMeasure(pack, name) == null)
+
+internal fun PackMeasure.displayAmount(): String {
+    val small = amount < BigDecimal.ONE
+    val value = if (small) amount.movePointRight(3) else amount
+    val suffix = if (small) {
+        if (unit == MeasureUnit.MASS) "г" else "мл"
+    } else unit.label
+    return value.stripTrailingZeros().toPlainString().replace('.', ',') + " " + suffix
+}
+
 internal fun unitPrice(price: Long?, measure: PackMeasure?): NormalizedPrice? {
     if (price == null || price < 0 || measure == null || measure.amount.signum() <= 0) return null
     return NormalizedPrice(BigDecimal.valueOf(price).divide(measure.amount, 12, RoundingMode.HALF_UP), measure.unit)

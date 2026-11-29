@@ -302,6 +302,10 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                                 ownEstimate = customProducts.firstOrNull { it.id == row.item.customProductId }?.estimatedPriceKopecks,
                                 address = lentaAddress,
                                 onQuantity = { viewModel.setQuantity(row.item, it) },
+                                canEditWeight = canEditPurchaseWeight(
+                                    lentaById[row.item.productId]?.isWeighted
+                                        ?: customProducts.firstOrNull { it.id == row.item.customProductId }?.isWeighted,
+                                    lentaById[row.item.productId]?.pack.orEmpty(), row.item.name),
                                 onWeight = { weightItem = row.item },
                                 onBuy = {
                                     if (row.item.productId > 0 && row.item.weightGrams == null && lentaById[row.item.productId]?.isWeighted != true) viewModel.buy(row.item)
@@ -961,6 +965,7 @@ private fun ItemRow(
     ownEstimate: Long?,
     address: String,
     onQuantity: (Int) -> Unit,
+    canEditWeight: Boolean,
     onWeight: () -> Unit,
     onBuy: () -> Unit,
     onUndo: () -> Unit,
@@ -972,7 +977,7 @@ private fun ItemRow(
     // плавно перетекали из «в списке» в «куплено».
     SwipeToRemove(enabled = row.state == RowState.ACTIVE, onRemove = onRemove, onBuy = onBuy, modifier = modifier) {
         ItemRowContent(row, onBuy, onUndo, product, shopPrices, plannedStoreId, ownEstimate,
-            address, onQuantity, onWeight, onDetails, onRemove)
+            address, onQuantity, canEditWeight, onWeight, onDetails, onRemove)
     }
 }
 
@@ -1140,6 +1145,7 @@ private fun ItemRowContent(
     ownEstimate: Long?,
     address: String,
     onQuantity: (Int) -> Unit,
+    canEditWeight: Boolean,
     onWeight: () -> Unit,
     onDetails: () -> Unit,
     onRemove: () -> Unit,
@@ -1159,7 +1165,7 @@ private fun ItemRowContent(
     val ownPrice = lowest?.priceKopecks ?: ownEstimate
     val subtitle = when {
         ownPrice != null -> {
-            val price = formatUiMoney(ownPrice)
+            val price = formatUiMoney(ownPrice) + if (product?.isWeighted == true || row.item.weightGrams != null) "/кг" else ""
             if (lowest != null) "${lowest.storeName} · $price" else price
         }
         row.item.customProductId.isNotBlank() && shopPrices.isNotEmpty() ->
@@ -1180,7 +1186,7 @@ private fun ItemRowContent(
                     CustomAccessibilityAction("Вернуть товар") { onUndo(); true },
                 ) else listOf(
                     CustomAccessibilityAction("Информация о товаре") { onDetails(); true },
-                    CustomAccessibilityAction("Изменить вес") { onWeight(); true },
+                ) + (if (canEditWeight) listOf(CustomAccessibilityAction("Изменить вес") { onWeight(); true }) else emptyList()) + listOf(
                     CustomAccessibilityAction("Удалить товар") { onRemove(); true },
                 )
             }
@@ -1189,7 +1195,7 @@ private fun ItemRowContent(
         val stacked = maxWidth < UiMetrics.shoppingInlineWidth || LocalDensity.current.fontScale >= UiMetrics.stackedFontScale
         val actions: @Composable () -> Unit = {
             ShoppingRowActions(row, finished, actionsExpanded, { actionsExpanded = it },
-                onUndo, onQuantity, onWeight, onDetails, onRemove)
+                onUndo, onQuantity, canEditWeight, onWeight, onDetails, onRemove)
         }
         Row(Modifier.fillMaxWidth().heightIn(min = UiMetrics.touchTarget),
             verticalAlignment = if (stacked) Alignment.Top else Alignment.CenterVertically) {
@@ -1262,6 +1268,7 @@ private fun ShoppingRowActions(
     onExpandedChange: (Boolean) -> Unit,
     onUndo: () -> Unit,
     onQuantity: (Int) -> Unit,
+    canEditWeight: Boolean,
     onWeight: () -> Unit,
     onDetails: () -> Unit,
     onRemove: () -> Unit,
@@ -1297,7 +1304,7 @@ private fun ShoppingRowActions(
                 AppDropdownMenu(
                     expanded = actionsExpanded, onDismissRequest = { onExpandedChange(false) },
                 ) {
-                    AppDropdownMenuItem(text = { Text("Изменить вес") },
+                    if (canEditWeight) AppDropdownMenuItem(text = { Text("Изменить вес") },
                         onClick = { onExpandedChange(false); onWeight() })
                     AppDropdownMenuItem(text = { Text("Информация о товаре") },
                         onClick = { onExpandedChange(false); onDetails() })
