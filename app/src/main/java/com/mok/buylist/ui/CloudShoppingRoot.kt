@@ -39,7 +39,7 @@ internal fun CloudShoppingRoot() {
     val groupName = directory.groups.firstOrNull { it.id == selectedList?.group }?.name
     val listContext = listOfNotNull(groupName, listName).joinToString(" · ")
     val picker: @Composable () -> Unit = {
-        if (directory.me != null && directory.lists.size > 1) {
+        if (directory.me != null && directory.accessibleLists.size > 1) {
             FreshCutToolbarAction(R.drawable.ic_list_switch, "Переключить список", {
                 error=false;selector=true
             }, enabled=!busy)
@@ -75,12 +75,12 @@ internal fun CloudShoppingRoot() {
                     finally{busy=false}
                 }
             }
-            val personal = directory.lists.filter { it.group == null }
+            val personal = directory.accessibleLists.filter { it.group == null }
             if(personal.isNotEmpty()) FreshCutSectionTitle("Личные списки")
             personal.forEach { row -> FreshCutListRow(R.drawable.ic_list_check,row.name,
                 selected=current?.listId==row.id,showChevron=false,onClick={choose(row.id)}) }
             directory.groups.filter{directory.participates(it)}.forEach { group ->
-                val lists=directory.lists.filter{it.group==group.id}
+                val lists=directory.accessibleLists.filter{it.group==group.id}
                 if(lists.isNotEmpty()) {
                     FreshCutSectionTitle(group.name)
                     lists.forEach { row -> FreshCutListRow(R.drawable.ic_list_check,row.name,

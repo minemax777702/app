@@ -61,9 +61,11 @@ internal data class CloudDirectory(
         }.sortedWith(compareByDescending<CloudPerson> { it.id == group.owner }
             .thenByDescending { it.id == current.id }.thenBy { it.name })
     }
-    fun manages(list: CloudList) = me?.let { person ->
+    fun canOpen(list: CloudList) = me?.let { person ->
         person.active && (list.owner == person.id || groups.any { it.id == list.group && participates(it) })
     } == true
+    fun manages(list: CloudList) = (me?.let { it.active && it.admin } == true) || canOpen(list)
+    val accessibleLists get() = lists.filter(::canOpen)
 }
 internal data class CloudWorkspace(val namespace: String, val userId: String, val listId: String,
     val db: AppDatabase, val profile: UserProfile, val repository: ShoppingRepository, val catalog: LentaCatalog,
@@ -333,8 +335,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val me = directory.me ?: return
             _directory.value = directory
             val id = prefs.getString("selected_$uid", null)
-            val selected = directory.lists.firstOrNull { it.id == id }
-                ?: primaryPersonalList(uid, directory) ?: directory.lists.firstOrNull()
+            val selected = directory.accessibleLists.firstOrNull { it.id == id }
+                ?: primaryPersonalList(uid, directory) ?: directory.accessibleLists.firstOrNull()
             migrateGuest(me, directory)
             if (selected != null) {
                 publishWorkspace(open(me, selected, cachedOnly = true))
@@ -389,9 +391,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 rememberDirectory(uid, profiles, groups, listRows, members)
                 _directory.value = directory
                 val preferred = prefs.getString("selected_$uid", null)
-                val selected = directory.lists.firstOrNull { it.id == preferred }
-                    ?: primaryPersonalList(uid, directory) ?: directory.lists.firstOrNull()
-                val allowed = directory.lists.mapTo(HashSet()) { it.id }
+                val selected = directory.accessibleLists.firstOrNull { it.id == preferred }
+                    ?: primaryPersonalList(uid, directory) ?: directory.accessibleLists.firstOrNull()
+                val allowed = directory.accessibleLists.mapTo(HashSet()) { it.id }
                 if (_workspace.value?.listId?.let { it !in allowed } == true) publishWorkspace(null)
                 caches.values.filter { it.userId != uid || it.listId !in allowed }.forEach {
                     closeLater(it); caches.remove(it.namespace)
@@ -404,7 +406,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     publishWorkspace(selected?.let { open(me, it, cachedOnly = true) })
                 // Reopen other existing per-list caches: an offline edit must not require
                 // manually selecting that list again after a process restart.
-                for (list in directory.lists) {
+                for (list in directory.accessibleLists) {
                     val namespace = "cloud-${me.id}-${list.id}"
                     if (namespace !in caches && context.getDatabasePath("$namespace.db").exists()) {
                         try { open(me, list, cachedOnly = true) }
@@ -508,7 +510,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     suspend fun select(listId: String?) {
         mutex.withLock {
             val me = requireNotNull(_directory.value.me)
-            val list = _directory.value.lists.single { it.id == listId }
+            val list = _directory.value.accessibleLists.single { it.id == listId }
             val next = open(me, list, cachedOnly = true)
             check(prefs.edit().putString("selected_${me.id}", list.id).commit())
             publishWorkspace(next)
@@ -628,7 +630,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 members = dir.members.filterNot { it.group == id })
             "list_create" -> if (dir.lists.any { it.id == id }) dir else {
                 val group = op.string("group")
-                if (group != null && dir.groups.none { it.id == group && dir.participates(it) }) dir
+                if (group != null && dir.groups.none { it.id == group && (dir.participates(it) || dir.manages(it)) }) dir
                 else dir.copy(lists = (dir.lists + CloudList(id, name, if (group == null) dir.me?.id else null, group, 0, op.string("members_visibility") ?: "all_members")).sortedBy { it.name })
             }
             "list_rename" -> dir.copy(lists = dir.lists.map { if (it.id == id) it.copy(name = name, membersVisibility = op.string("members_visibility") ?: it.membersVisibility) else it }.sortedBy { it.name })
@@ -657,8 +659,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val projected = project(directory.value, op)
             storePending(me.id, pending(me.id) + op)
             _directory.value = projected
-            if (_workspace.value?.listId?.let { current -> projected.lists.none { it.id == current } } == true) {
-                val selected = projected.lists.firstOrNull { it.owner == me.id } ?: projected.lists.firstOrNull()
+            if (_workspace.value?.listId?.let { current -> projected.accessibleLists.none { it.id == current } } == true) {
+                val selected = projected.accessibleLists.firstOrNull { it.owner == me.id } ?: projected.accessibleLists.firstOrNull()
                 publishWorkspace(selected?.let { open(me, it, cachedOnly = true) })
             }
         }
@@ -856,8 +858,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val projected = operations.fold(dir) { state, op -> project(state, op) }
             storePending(me.id, pending(me.id) + operations)
             _directory.value = projected
-            if (_workspace.value?.listId?.let { current -> projected.lists.none { it.id == current } } == true) {
-                val next = projected.lists.firstOrNull { it.owner == me.id } ?: projected.lists.firstOrNull()
+            if (_workspace.value?.listId?.let { current -> projected.accessibleLists.none { it.id == current } } == true) {
+                val next = projected.accessibleLists.firstOrNull { it.owner == me.id } ?: projected.accessibleLists.firstOrNull()
                 publishWorkspace(next?.let { open(me, it, cachedOnly = true) })
             }
         }
@@ -874,7 +876,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val person = requireNotNull(current.me)
         check(person.active)
         if (id == null) {
-            check(group == null || current.groups.any { it.id == group && current.participates(it) })
+            check(group == null || current.groups.any { it.id == group && (current.participates(it) || current.manages(it)) })
         } else {
             check(current.lists.any { it.id == id && current.manages(it) })
         }

@@ -2,6 +2,7 @@ package com.mok.buylist.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
@@ -54,6 +55,8 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     var authNotice by remember { mutableStateOf<String?>(null) }
     var authFailed by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
+    var adminQuery by remember(tab) { mutableStateOf("") }
+    var adminLimit by remember(tab, adminQuery) { mutableIntStateOf(20) }
     var editingList by remember { mutableStateOf<CloudList?>(null) }
     var listSheet by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<CloudGroup?>(null) }
@@ -164,13 +167,50 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                     {passkeySheet=true},enabled=!busy)
             }} else null)
         if (!adminOnly && status != null) FreshCutSecondaryButton("Повторить подключение", { perform { cloud.refresh() } }, enabled = !busy && !refreshing)
-        val tabs = if(adminOnly) listOf("Пользователи","Группы","Тестовая среда") else listOf("Списки","Группы")
+        val tabs = if(adminOnly) listOf("Пользователи","Группы","Списки","MCP") else listOf("Списки","Группы")
         val selectedTab = tab.coerceAtMost(tabs.lastIndex)
+        if (adminOnly) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.cardRadius)).background(p.card)
+                .padding(12.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                FreshCutSectionTitle("Обзор")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    listOf("Пользователи" to directory.people.size, "Группы" to directory.groups.size,
+                        "Списки" to directory.lists.size).forEachIndexed { index, (label, count) ->
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(UiMetrics.nestedRadius)).background(p.field)
+                            .clickable { tab=index }.padding(8.dp), verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                            Text(count.toString(), color=p.text, fontSize=22.sp, fontWeight=FontWeight.SemiBold)
+                            Text(label, color=p.textSecondary, fontSize=11.sp)
+                        }
+                    }
+                }
+            }
+        }
         FreshCutTabs(tabs,selectedTab,{ tab=it })
+        if (adminOnly && selectedTab != 3) SheetTextField(adminQuery,{adminQuery=it.take(100)},"Поиск")
         when {
-            adminOnly && selectedTab == 2 -> McpDiagnosticPanel()
+            adminOnly && selectedTab == 3 -> McpDiagnosticPanel()
+            adminOnly && selectedTab == 2 -> {
+                val rows = directory.lists.filter { list ->
+                    val owner = directory.people.firstOrNull { it.id == list.owner }?.name.orEmpty()
+                    val group = directory.groups.firstOrNull { it.id == list.group }?.name.orEmpty()
+                    listOf(list.name, owner, group).any { it.contains(adminQuery.trim(),ignoreCase=true) }
+                }.sortedBy { it.name.lowercase() }
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    FreshCutSectionTitle("Списки · ${rows.size}",Modifier.weight(1f))
+                    FreshCutToolbarAction(R.drawable.ic_plus,"Создать список",{editingList=null;newListGroup=null;listSheet=true},enabled=!busy)
+                }
+                rows.take(adminLimit).forEach { row ->
+                    val owner = directory.people.firstOrNull { it.id == row.owner }?.name
+                    val group = directory.groups.firstOrNull { it.id == row.group }?.name
+                    FreshCutListRow(R.drawable.ic_list_check,row.name,
+                        if(row.group!=null) "Группа · ${group.orEmpty()}" else "Личный · ${owner.orEmpty()}",
+                        onClick={editingList=row;newListGroup=null;listSheet=true})
+                }
+                if(rows.isEmpty()) Text("Списки не найдены",color=p.textSecondary,fontSize=13.sp)
+                if(rows.size>adminLimit) FreshCutSecondaryButton("Показать ещё · ${rows.size-adminLimit}",{adminLimit+=20})
+            }
             !adminOnly && selectedTab == 0 -> {
-                directory.lists.filter{it.group==null}.forEach { row ->
+                directory.accessibleLists.filter{it.group==null}.forEach { row ->
                     FreshCutListRow(R.drawable.ic_list_check,row.name,
                         selected=workspace?.listId==row.id,
                         onClick={ editingList=row;newListGroup=null;listSheet=true })
@@ -178,23 +218,36 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 FreshCutCreateAction("Создать список",{ editingList=null;newListGroup=null;listSheet=true },enabled=!busy)
             }
             selectedTab == 1 -> {
-                directory.groups.filter { adminOnly || directory.participates(it) }.forEach { group ->
+                val rows = directory.groups.filter { (adminOnly || directory.participates(it)) &&
+                    (!adminOnly || it.name.contains(adminQuery.trim(),ignoreCase=true)) }
+                if(adminOnly) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    FreshCutSectionTitle("Группы · ${rows.size}",Modifier.weight(1f))
+                    FreshCutToolbarAction(R.drawable.ic_plus,"Создать группу",{editingGroup=null;addingMembers=false;groupSheet=true},enabled=!busy)
+                }
+                rows.take(if(adminOnly) adminLimit else rows.size).forEach { group ->
                     val memberCount = directory.visibleMembers(group).size
-                    val subtitle = if(adminOnly) "Участников: $memberCount" else "Списков: ${directory.lists.count{it.group==group.id}} · Участников: $memberCount"
-                    FreshCutListRow(R.drawable.ic_group,group.name,subtitle,
+                    FreshCutListRow(R.drawable.ic_group,group.name,"Списков: ${directory.lists.count{it.group==group.id}} · Участников: $memberCount",
                         onClick={ editingGroup=group;addingMembers=false;groupSheet=true })
                 }
-                FreshCutCreateAction("Создать группу",{editingGroup=null;addingMembers=false;groupSheet=true},enabled=!busy)
+                if(adminOnly && rows.isEmpty()) Text("Группы не найдены",color=p.textSecondary,fontSize=13.sp)
+                if(adminOnly && rows.size>adminLimit) FreshCutSecondaryButton("Показать ещё · ${rows.size-adminLimit}",{adminLimit+=20})
+                if(!adminOnly) FreshCutCreateAction("Создать группу",{editingGroup=null;addingMembers=false;groupSheet=true},enabled=!busy)
             }
             else -> {
-                directory.people.forEach { row ->
+                val rows=directory.people.filter { it.name.contains(adminQuery.trim(),ignoreCase=true) }
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    FreshCutSectionTitle("Пользователи · ${rows.size}",Modifier.weight(1f))
+                    FreshCutToolbarAction(R.drawable.ic_plus,"Создать пользователя",{createUserGroup=null;createUser=true},enabled=!busy)
+                }
+                rows.take(adminLimit).forEach { row ->
                     FreshCutListRow(R.drawable.ic_user_round,row.name,when {
                         !row.active -> "Отключён"
                         row.admin -> "Администратор"
                         else -> "Пользователь"
                     },showChevron=me.id!=row.id,onClick=if(me.id!=row.id) {{person=row}} else null)
                 }
-                FreshCutCreateAction("Создать пользователя",{createUserGroup=null;createUser=true},enabled=!busy)
+                if(rows.isEmpty()) Text("Пользователи не найдены",color=p.textSecondary,fontSize=13.sp)
+                if(rows.size>adminLimit) FreshCutSecondaryButton("Показать ещё · ${rows.size-adminLimit}",{adminLimit+=20})
             }
         }
         if (!adminOnly && !fixedLogout) FreshCutSecondaryButton("Выйти",{perform{
@@ -224,7 +277,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
                 SheetTextField(title,{title=it.take(100)},"Название")
                 if(row==null && newListGroup==null){
-                    val choices=directory.groups.filter{directory.participates(it)}
+                    val choices=directory.groups.filter{directory.participates(it) || (adminOnly && directory.manages(it))}
                     FilterSelect("Группа",choices.firstOrNull{it.id==group}?.name ?: "Личный",listOf("Личный")+choices.map{it.name}) { index -> group=choices.getOrNull(index-1)?.id }
                 }
                 if(group!=null && canEditVisibility) {
@@ -345,12 +398,12 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                                             "Исключить из группы",{pendingRemoval=user},enabled=actionsEnabled) }} else null)
                                 }
                             }
-                            if(!adminOnly && directory.participates(row)) {
+                            if((adminOnly && manage) || directory.participates(row)) {
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                     FreshCutSectionTitle("Списки",Modifier.weight(1f))
                                     FreshCutToolbarAction(R.drawable.ic_plus,"Создать список",{
                                         groupSheet=false;editingList=null;newListGroup=row.id;listSheet=true
-                                    },enabled=actionsEnabled && directory.participates(row))
+                                    },enabled=actionsEnabled && (directory.participates(row) || (adminOnly && manage)))
                                 }
                                 directory.lists.filter{it.group==row.id}.forEach{item ->
                                     FreshCutListRow(R.drawable.ic_list_check,item.name,selected=workspace?.listId==item.id,

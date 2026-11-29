@@ -31,11 +31,14 @@ class CloudDirectoryTest {
         assertFalse(d.manages(personal))
     }
 
-    @Test fun administratorDoesNotAutomaticallyOwnLists() {
+    @Test fun administratorManagesMetadataWithoutContentAccess() {
         val d = directory("admin", admin = true)
         assertTrue(d.manages(group))
-        assertFalse(d.manages(shared))
-        assertFalse(d.manages(personal))
+        assertTrue(d.manages(shared))
+        assertTrue(d.manages(personal))
+        assertFalse(d.canOpen(shared))
+        assertFalse(d.canOpen(personal))
+        assertTrue(d.accessibleLists.isEmpty())
         assertFalse(d.participates(group))
     }
 
