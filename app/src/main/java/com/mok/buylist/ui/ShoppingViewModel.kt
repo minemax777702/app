@@ -520,6 +520,24 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         } }
     }
 
+    private val receiptToken by lazy {
+        com.mok.buylist.data.ReceiptApiToken(app, workspace?.userId ?: "local")
+    }
+    internal suspend fun hasReceiptApiToken(): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        receiptToken.read()?.isNotBlank() == true
+    }
+    internal suspend fun saveReceiptApiToken(token: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        receiptToken.save(token.trim())
+    }
+    internal suspend fun removeReceiptApiToken() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        receiptToken.remove()
+    }
+    internal suspend fun fetchReceipt(qr: com.mok.buylist.data.FiscalQr): com.mok.buylist.data.ReceiptDocument {
+        val token = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { receiptToken.read() }
+            ?: throw com.mok.buylist.data.ReceiptApiException("Укажите API-токен")
+        return com.mok.buylist.data.ReceiptApi.fetch(qr, token)
+    }
+
     internal suspend fun attachedReceipt(uid: String) = repository.attachedReceipt(uid)
     internal suspend fun attachReceipt(uid: String, receipt: com.mok.buylist.data.ReceiptDocument) =
         repository.attachReceipt(uid, receipt)

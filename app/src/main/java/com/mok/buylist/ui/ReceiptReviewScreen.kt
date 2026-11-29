@@ -46,6 +46,8 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
     var detach by remember { mutableStateOf(false) }
     var scanner by remember { mutableStateOf(false) }
     var qr by remember { mutableStateOf("") }
+    var tokenAvailable by remember { mutableStateOf(false) }
+    var tokenSettings by remember { mutableStateOf(false) }
     val lentaCodes by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
     val ownCodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val codes = remember(lentaCodes, ownCodes) {
@@ -53,9 +55,12 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
             ownCodes.filterNot { it.deleted }.groupBy { "custom:" + it.productId }.mapValues { (_, rows) -> rows.map { it.code }.toSet() }
     }
     LaunchedEffect(archive.uid) {
-        try { document = viewModel.attachedReceipt(archive.uid) }
+        try {
+            document = viewModel.attachedReceipt(archive.uid)
+            tokenAvailable = viewModel.hasReceiptApiToken()
+        }
         catch (e: CancellationException) { throw e }
-        catch (_: Exception) { message = "Не удалось прочитать сохранённый чек" }
+        catch (_: Exception) { message = "Не удалось прочитать чек или настройки API" }
         finally { busy = false }
     }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -113,6 +118,19 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
         }
     }
 
+    fun fetchOnline() {
+        val fiscal = parseFiscalQr(qr) ?: return
+        if (!tokenAvailable) { tokenSettings = true; return }
+        scope.launch {
+            busy = true; message = null
+            try { pending = viewModel.fetchReceipt(fiscal) }
+            catch (e: CancellationException) { throw e }
+            catch (e: ReceiptApiException) { message = e.message }
+            catch (_: Exception) { message = "Не удалось получить чек. Проверьте подключение и повторите" }
+            finally { busy = false }
+        }
+    }
+
     BackHandler(enabled = !busy, onBack = onBack)
     Column(Modifier.fillMaxSize().background(p.background).navigationBarsPadding()) {
         SubScreenHeader("Сверка чека", { if (!busy) onBack() })
@@ -122,14 +140,19 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
             if (document == null) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Откройте чек, скачайте JSON и добавьте его к этому походу.", color = p.textSecondary, fontSize = 14.sp)
-                        FreshCutSecondaryButton(if (qr.isBlank()) "Сканировать QR чека" else "Сканировать другой чек", { scanner = true }, enabled = !busy)
-                        if (qr.isNotBlank()) Text("QR распознан. При открытии сервиса строка будет скопирована. Вставьте её во вкладку «Строка».", color = p.textSecondary, fontSize = 13.sp)
-                        FreshCutSecondaryButton("Проверка чека", { copyQr(); openService("https://proverkacheka.com/") }, enabled = !busy)
-                        FreshCutSecondaryButton("Такском", { openService("https://receipt.taxcom.ru/") }, enabled = !busy)
-                        SheetActionButton(enabled = !busy, onClick = { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
-                            Text("Импортировать JSON")
+                        Text("Сканируйте QR-код и получите чек через API или импортируйте JSON.", color = p.textSecondary, fontSize = 14.sp)
+                        SheetActionButton(enabled = !busy, onClick = { scanner = true }) {
+                            Text(if (qr.isBlank()) "Сканировать QR чека" else "Сканировать другой чек")
                         }
+                        if (qr.isNotBlank()) {
+                            Text("QR распознан", color = p.textSecondary, fontSize = 13.sp)
+                            SheetActionButton(enabled = !busy, onClick = ::fetchOnline) { Text("Получить чек") }
+                        }
+                        FreshCutSecondaryButton(if (tokenAvailable) "Настройки API" else "Подключить API", { tokenSettings = true }, enabled = !busy)
+                        FreshCutSectionTitle("Другие способы")
+                        FreshCutSecondaryButton("Проверка чека в браузере", { copyQr(); openService("https://proverkacheka.com/") }, enabled = !busy)
+                        FreshCutSecondaryButton("Импортировать JSON", { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !busy)
+                        FreshCutSecondaryButton("Такском", { openService("https://receipt.taxcom.ru/") }, enabled = !busy)
                     }
                 }
             } else {
@@ -192,6 +215,10 @@ internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewM
         }
     }
     if (scanner) ReceiptQrSheet(onDismiss = { scanner = false }, onCode = { code -> qr = code; scanner = false })
+    if (tokenSettings) ReceiptApiSettingsSheet(tokenAvailable, onDismiss = { tokenSettings = false },
+        onOpenService = { openService("https://proverkacheka.com/") },
+        onSave = { token -> viewModel.saveReceiptApiToken(token); tokenAvailable = true },
+        onRemove = { viewModel.removeReceiptApiToken(); tokenAvailable = false })
     pending?.let { receipt ->
         AppSheet(onDismissRequest = { pending = null }, containerColor = p.sheet,
             title = { SheetHeader("Прикрепить чек?") },

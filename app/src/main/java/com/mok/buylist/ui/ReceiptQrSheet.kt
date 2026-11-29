@@ -19,16 +19,7 @@ import androidx.core.content.ContextCompat
 import com.mok.buylist.ui.theme.LocalPalette
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal fun validReceiptQr(text: String): Boolean {
-    if (text.length !in 30..300) return false
-    val parts = text.split('&').map { it.split('=', limit = 2) }
-    if (parts.any { it.size != 2 } || parts.map { it[0] }.distinct().size != parts.size) return false
-    val values = parts.associate { it[0] to it[1] }
-    return values["t"]?.matches(Regex("""\d{8}T\d{4}(?:\d{2})?""")) == true &&
-        values["s"]?.matches(Regex("""\d+(?:\.\d{1,2})?""")) == true &&
-        listOf("fn", "i", "fp").all { key -> values[key]?.matches(Regex("""\d{1,20}""")) == true } &&
-        values["n"] == "1"
-}
+internal fun validReceiptQr(text: String): Boolean = com.mok.buylist.data.parseFiscalQr(text) != null
 
 @Composable
 internal fun ReceiptQrSheet(onCode: (String) -> Unit, onDismiss: () -> Unit) {
