@@ -22,12 +22,15 @@ import kotlinx.coroutines.withContext
 class SyncController(
     private val repository: ShoppingRepository,
     private val scope: CoroutineScope,
+    private val cloudAccount: Boolean = false,
+    private val onRestored: () -> Unit = {},
 ) {
     enum class Notice { BACKUP_SAVED, BACKUP_FAILED, RESTORED, RESTORE_FAILED, UNDONE, UNDO_FAILED, LOCAL_BACKUP_FAILED }
     data class State(
         val undoMinutes: Int? = null,
         val pendingRestoreOwner: String? = null,
         val notice: Notice? = null,
+        val pendingCloudRestore: Boolean = false,
     )
     private val _state = MutableStateFlow(State(undoMinutes = repository.undoAvailableMinutes()))
     val state: StateFlow<State> = _state
@@ -69,7 +72,10 @@ class SyncController(
         }
         // Копия, сделанная под другим идентификатором: спрашиваем, это тот же человек (новый телефон) или другой.
         val foreign = contents.ownerId.isNotEmpty() && contents.ownerId != repository.currentUserId
-        if (foreign) {
+        if (cloudAccount) {
+            pendingRestore = contents
+            _state.update { it.copy(pendingCloudRestore = true) }
+        } else if (foreign) {
             pendingRestore = contents
             _state.update { it.copy(pendingRestoreOwner = contents.ownerName.ifEmpty { "?" }) }
         } else {
@@ -80,25 +86,28 @@ class SyncController(
     fun confirmRestore(asMe: Boolean) {
         val contents = pendingRestore ?: return
         pendingRestore = null
-        _state.update { it.copy(pendingRestoreOwner = null) }
-        restore(contents, asMe)
+        _state.update { it.copy(pendingRestoreOwner = null, pendingCloudRestore = false) }
+        restore(contents, asMe && !cloudAccount)
     }
 
     fun cancelRestore() {
         pendingRestore = null
-        _state.update { it.copy(pendingRestoreOwner = null) }
+        _state.update { it.copy(pendingRestoreOwner = null, pendingCloudRestore = false) }
     }
 
     private fun restore(contents: BackupContents, asMe: Boolean) {
         scope.launch {
-            withContext(NonCancellable) {
+            try {
                 applyMutex.withLock {
                     repository.saveUndoPoint()
-                    repository.restoreBackup(contents, asMe)
+                    repository.restoreBackup(contents, asMe && !cloudAccount)
                 }
-            }
-            _state.update {
-                it.copy(notice = Notice.RESTORED, undoMinutes = repository.undoAvailableMinutes())
+                onRestored()
+                _state.update { it.copy(notice = Notice.RESTORED, undoMinutes = repository.undoAvailableMinutes()) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(notice = Notice.RESTORE_FAILED) }
             }
         }
     }

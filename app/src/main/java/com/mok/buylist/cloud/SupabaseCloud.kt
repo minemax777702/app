@@ -247,10 +247,33 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         const val PERSONAL_LIST_NAME = "Личный список"
     }
 
+    private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {}): String = withContext(Dispatchers.IO) {
+        val token = requireNotNull(api().auth.currentAccessTokenOrNull())
+        val connection = java.net.URL(BuildConfig.SUPABASE_URL + "/rest/v1/rpc/" + method).openConnection() as java.net.HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 8000
+            connection.readTimeout = 8000
+            connection.doOutput = true
+            connection.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(args.toString().toByteArray(Charsets.UTF_8)) }
+            check(connection.responseCode in 200..299) { "Session request failed: ${connection.responseCode}" }
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally { connection.disconnect() }
+    }
+
     suspend fun signOutOtherSessions() {
-        withTimeout(15_000L) {
-            api().auth.signOut(io.github.jan.supabase.auth.SignOutScope.OTHERS)
-        }
+        val uid = requireNotNull(api().auth.currentUserOrNull()?.id)
+        sessionRpc("buylist_revoke_sessions", buildJsonObject { put("target", uid); put("keep_current", true) }).trim().toInt()
+    }
+
+    suspend fun revokePersonSessions(id: String) {
+        val me = requireNotNull(directory.value.me)
+        check(me.admin && me.active && me.id != id)
+        sessionRpc("buylist_revoke_sessions", buildJsonObject { put("target", id); put("keep_current", false) }).trim().toInt()
     }
 
     suspend fun signOut() {
@@ -360,6 +383,11 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         if (!authenticated(uid)) { _status.value = "Офлайн"; return@refresh }
         _refreshing.value = true
         try {
+            if (!BuildConfig.UI_CAPTURE) {
+                val valid = sessionRpc("buylist_session_valid").trim().toBooleanStrict()
+                if (!authenticated(uid)) return@refresh
+                if (!valid) { signOut(); return@refresh }
+            }
             val profiles = rows("profiles")
             if (!authenticated(uid)) return@refresh
             if (profiles.none { it.string("id") == uid && it.flag("active") }) {

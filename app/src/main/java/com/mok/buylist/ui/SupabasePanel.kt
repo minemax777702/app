@@ -62,6 +62,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     var editingGroup by remember { mutableStateOf<CloudGroup?>(null) }
     var groupSheet by remember { mutableStateOf(false) }
     var person by remember { mutableStateOf<CloudPerson?>(null) }
+    var revokePerson by remember { mutableStateOf<CloudPerson?>(null) }
     var editName by remember { mutableStateOf(false) }
     var createUser by remember { mutableStateOf(false) }
     var createUserGroup by remember { mutableStateOf<String?>(null) }
@@ -519,7 +520,18 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                         "Показать ещё · ${availableGroups.size - groupLimit}", { groupLimit += 10 }, enabled = !busy)
                 }
             }
+            if (!personChanged) FreshCutSecondaryButton("Завершить все сеансы", { revokePerson = row }, enabled = !busy)
         },confirmButton={SheetActionButton(onClick={perform{if (profileChanged) cloud.updatePerson(row.id,personName,admin,active); if (groupsChanged) cloud.savePersonGroups(row.id, initialGroups, chosenGroups);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},enabled=!busy && personChanged && personName.isNotBlank()){Text("Сохранить")}})
+    }
+    revokePerson?.let { target ->
+        AppSheet(onDismissRequest={if(!busy) revokePerson=null},required=busy,containerColor=p.sheet,
+            title={SheetHeader("Завершить все сеансы?")},
+            text={Text("${target.name} должен будет снова войти на всех устройствах.",color=p.textSecondary)},
+            confirmButton={SheetActionButton(destructive=true,enabled=!busy,onClick={perform{
+                cloud.revokePersonSessions(target.id)
+                revokePerson=null
+                notify("Сеансы завершены · ${target.name}")
+            }}){Text("Завершить сеансы")}})
     }
     discardEditor?.let { discard ->
         SheetDiscardConfirmation(onContinue = { discardEditor = null }, onDiscard = { discardEditor = null; discard() })
