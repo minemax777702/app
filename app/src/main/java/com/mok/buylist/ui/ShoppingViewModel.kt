@@ -563,6 +563,8 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     internal suspend fun removeReceiptExtra(list: ArchivedList, ids: Set<String>) = actionMutex.withLock {
         repository.removeReceiptExtra(list, ids).also { if (it == null) app.cloud.signal() }
     }
+    internal suspend fun splitReceiptPurchase(list: ArchivedList, receipt: com.mok.buylist.data.ReceiptDocument, index: Int, eventId: String) =
+        actionMutex.withLock { repository.splitReceiptPurchase(list, receipt, index, eventId).also { if (it == null) app.cloud.signal() } }
     internal suspend fun detachReceipt(uid: String, key: String) = actionMutex.withLock { repository.detachReceipt(uid, key).also { if (it) app.cloud.signal() } }
     internal suspend fun applyReceiptCorrections(list: ArchivedList, changes: List<com.mok.buylist.data.ReceiptChange>, receipt: com.mok.buylist.data.ReceiptDocument, confirmed: Map<Int, String>) =
         actionMutex.withLock { repository.applyReceiptCorrections(list, changes, receipt, confirmed).also { if (it == null) app.cloud.signal() } }

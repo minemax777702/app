@@ -54,7 +54,10 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     var printSource by remember { mutableStateOf<Int?>(null) }
     var removeExtra by remember { mutableStateOf<Pair<ArchivedList, ReceiptCandidate>?>(null) }
     val stores by viewModel.stores.collectAsStateWithLifecycle()
-    val overrides = allLinks.filter { it.receiptKey == selectedKey }.associate { it.lineIndex to it.eventIds }
+    val effectiveLinks = remember(allReceipts, allLinks) { effectiveReceiptLinks(allReceipts, allLinks) }
+    val overrides = effectiveLinks.filter { it.receiptKey == selectedKey }.associate { it.lineIndex to it.eventIds }
+    var splitIndex by remember { mutableStateOf<Int?>(null) }
+    var editReceiptStore by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf<Pair<ArchivedList, List<ReceiptChange>>?>(null) }
     var detach by remember { mutableStateOf(false) }
     var scanner by remember { mutableStateOf(false) }
@@ -113,7 +116,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     val comparisons = lines.mapIndexed { index, line ->
         val key = mapping[index]
         val candidate = candidates.firstOrNull { it.key == key && mapping.values.count { value -> value == key } == 1 }
-        compareReceiptLine(line, candidate)
+        compareMultiReceiptLine(line, candidate, receipts.size > 1)
     }
     val changes = comparisons.flatMapIndexed { index, result ->
         if (result.differs && excluded[index] != true) result.changes.orEmpty() else emptyList()
@@ -212,6 +215,12 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                         FreshCutDetailLine("Сопоставлено с чеком", receiptMoney(matchedTotal))
                         FreshCutDetailLine("Разница", receiptMoney(matchedTotal - receipt.total))
                         FreshCutSecondaryButton("Все чеки похода", { selectedKey = null }, enabled = !busy)
+                        FreshCutSecondaryButton("Магазин: " + (stores.firstOrNull { it.id == selectedReceipt?.storeId }?.name ?: "Не указан"), {
+                            pendingStore = stores.firstOrNull { it.id == selectedReceipt?.storeId }?.name ?: receipt.seller.take(100)
+                            editReceiptStore = true
+                        }, enabled = !busy)
+                        if (allLinks.any { it.receiptKey == selectedKey && it.eventIds.isNotBlank() && it !in effectiveLinks })
+                            Text("Есть конфликт привязок с другим устройством. Проверьте соответствия.", color = p.error, fontSize = 13.sp)
                         FreshCutSecondaryButton("Чек приложения", { printSource = 0 }, enabled = !busy)
                         FreshCutSecondaryButton("Кассовый чек", { printSource = 1 }, enabled = !busy)
                         Text("Расхождений: $differences · Без соответствия: $missing", color = if (differences > 0) p.error else p.accent, fontSize = 14.sp)
@@ -246,6 +255,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                                 Text("Исправить", color = p.text, fontSize = 12.sp)
                             }
                         }
+                        if (receipts.size > 1 && canSplitReceiptLine(line, candidate)) FreshCutSecondaryButton("Выделить часть покупки для чека", { splitIndex = index }, enabled = !busy)
                         if (candidate == null) FreshCutSecondaryButton("Найти или создать товар", { adding = index }, enabled = !busy)
                     }
                 }
@@ -268,6 +278,28 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                 Text("Подтвердить сверку · ${changes.size} исправлений")
             }
         }
+    }
+    if (editReceiptStore && document != null) AppSheet(onDismissRequest = { editReceiptStore = false }, containerColor = p.sheet,
+        title = { SheetHeader("Магазин чека") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SheetTextField(pendingStore, { pendingStore = it.take(100) }, "Магазин")
+            if (stores.isNotEmpty()) FreshCutSegments(stores.map { it.name }, stores.indexOfFirst { it.name == pendingStore }, { pendingStore = stores[it].name })
+        } }, confirmButton = { SheetActionButton(enabled = pendingStore.isNotBlank(), onClick = {
+            val receipt = document
+            editReceiptStore = false
+            scope.launch { busy = true; try { message = viewModel.attachReceipt(archive.uid, receipt, pendingStore) }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { message = "Не удалось сохранить магазин" } finally { busy = false } }
+        }) { Text("Сохранить") } })
+    splitIndex?.let { index ->
+        val receipt = document
+        val candidate = comparisons.getOrNull(index)?.candidate
+        if (receipt != null && candidate != null && canSplitReceiptLine(lines[index], candidate)) AppSheet(onDismissRequest = { splitIndex = null }, containerColor = p.sheet,
+            title = { SheetHeader("Разделить покупку?") },
+            text = { Text("В этот чек попадёт " + amount(lines[index].forCandidate(candidate)) + ". Остаток останется в архиве для другого чека.", color = p.text) },
+            confirmButton = { SheetActionButton(onClick = {
+                splitIndex = null
+                scope.launch { busy = true; try { message = viewModel.splitReceiptPurchase(archive, receipt, index, candidate.events.single().id) ?: "Покупка разделена" }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) { message = "Не удалось разделить покупку" } finally { busy = false } }
+            }) { Text("Разделить") } })
     }
     if (scanner) ReceiptQrSheet(onDismiss = { scanner = false }, onCode = { code -> qr = code; scanner = false })
     if (tokenSettings) ReceiptApiSettingsSheet(tokenAvailable, onDismiss = { tokenSettings = false },

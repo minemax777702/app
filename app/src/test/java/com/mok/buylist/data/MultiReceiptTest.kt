@@ -6,6 +6,21 @@ import org.junit.Test
 import java.math.BigDecimal
 
 class MultiReceiptTest {
+    @Test fun sharedPurchaseCannotBeClaimedTwiceAndQuantityIsNotLost() {
+        val a = ReceiptDocument("1","2","3","2026-11-29T17:07","Лента",200,
+            listOf(ReceiptLine("Кофе",0,BigDecimal("2"),100,200)))
+        val b = a.copy(fd = "4")
+        val rowA = StoredReceipt(a.key,"archive","lenta",a.sanitizedJson(),1)
+        val rowB = StoredReceipt(b.key,"archive","lenta",b.sanitizedJson(),2)
+        val original = checkNotNull(decodePurchaseEvent(purchaseEvent(ShoppingItem(name = "Кофе", quantity = 4), null, 1L, "buyer", 100L)))
+        val candidate = ReceiptCandidate(original.id,listOf(original),emptySet())
+        assertTrue(canSplitReceiptLine(a.lines.single(),candidate))
+        assertNull(compareMultiReceiptLine(a.lines.single(),candidate,true).changes)
+        val older = StoredReceiptLink(a.key,0,original.id,3)
+        val newer = StoredReceiptLink(b.key,0,original.id,4)
+        assertEquals(listOf(newer),effectiveReceiptLinks(listOf(rowA,rowB),listOf(older,newer)))
+    }
+
     @Test fun independentReceiptsAndLinksSurviveMergeAndBackup() {
         val a = ReceiptDocument("1","2","3","2026-11-29T17:07","Лента",100,
             listOf(ReceiptLine("Кофе",0,BigDecimal.ONE,100,100)))

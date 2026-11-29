@@ -850,6 +850,8 @@ class ShoppingRepository(
         if (dao.archiveIdByUid(uid) == null) return@withTransaction "Поход не найден"
         val old = dao.getReceipts().firstOrNull { it.key == receipt.key }
         if (old != null && !old.deleted && old.archiveUid != uid) return@withTransaction "Чек уже прикреплён к другому походу"
+        if (old != null && old.archiveUid != uid && dao.getArchives().any { it.uid == old.archiveUid && it.events.any { event -> decodePurchaseEvent(event)?.id in receiptEventIds(receipt) } })
+            return@withTransaction "Сначала перенесите покупки из прежнего похода"
         val store = receiptStore(storeName)
         val at = com.mok.buylist.sync.MutationClock.next()
         dao.upsertReceipts(listOf(StoredReceipt(receipt.key, uid, store.id, receipt.sanitizedJson(), at)))
@@ -1029,6 +1031,37 @@ class ShoppingRepository(
         null
     }
 
+    internal suspend fun splitReceiptPurchase(expected: ArchivedList, receipt: ReceiptDocument, index: Int, eventId: String): String? = db.withTransaction {
+        val current = dao.getArchives().firstOrNull { it.uid == expected.uid } ?: return@withTransaction "Поход не найден"
+        if (current.purchaseEvents != expected.purchaseEvents) return@withTransaction "Покупки изменились"
+        val rows = dao.getReceipts()
+        val selected = rows.firstOrNull { it.key == receipt.key && it.archiveUid == expected.uid && !it.deleted } ?: return@withTransaction "Чек не найден"
+        if (selected.storeId.isBlank()) return@withTransaction "Укажите магазин чека"
+        val links = dao.getReceiptLinks()
+        val candidate = availableReceiptPurchases(current, selected, rows, links, emptyMap()).singleOrNull { it.events.size == 1 && it.events.single().id == eventId }
+            ?: return@withTransaction "Покупка уже связана с другим чеком"
+        if (links.any { it.receiptKey == selected.key && it.lineIndex != index && eventId in it.ids }) return@withTransaction "Покупка уже привязана к другой позиции"
+        val original = candidate.events.single()
+        val line = receiptLines(receipt).getOrNull(index)?.forCandidate(candidate) ?: return@withTransaction "Позиция не найдена"
+        if (!canSplitReceiptLine(line, candidate)) return@withTransaction "Не удалось разделить покупку"
+        val id = receiptEntryId(receipt, index)
+        if (id == eventId || dao.getArchives().any { it.events.any { encoded -> decodePurchaseEvent(encoded)?.id == id } } ||
+            dao.getTombstones().any { it.kind == TombKind.ARCHIVE.code && it.target == com.mok.buylist.sync.archivePurchaseDeletionKey(id) })
+            return@withTransaction "Позиция уже импортирована"
+        val at = com.mok.buylist.sync.MutationClock.next()
+        val remainder = original.copy(quantity = if (line.weighted) 1 else original.quantity - checkNotNull(line.quantity),
+            weightGrams = if (line.weighted) checkNotNull(original.weightGrams) - checkNotNull(line.grams) else null, revisedAt = at)
+        val portion = original.copy(id = id, quantity = line.quantity ?: 1, weightGrams = line.grams,
+            unitPrice = line.price, priceType = "receipt", storeId = selected.storeId, revisedAt = at)
+        val pos = current.events.indexOfFirst { decodePurchaseEvent(it)?.id == eventId }
+        val events = current.events.toMutableList().apply { set(pos, encodePurchaseEvent(remainder)); add(encodePurchaseEvent(portion)) }
+        val counts = current.counts.toMutableList().apply { set(pos, remainder.quantity); add(portion.quantity) }
+        dao.updateArchived(current.copy(items = (current.names + portion.name).joinToString("\n"), itemCount = current.names.size + 1,
+            buyers = (current.buyerIds + portion.buyer).joinToString("\n"), quantities = counts.joinToString("\n"), purchaseEvents = events.joinToString("\n")))
+        dao.upsertReceiptLinks(listOf(StoredReceiptLink(selected.key, index, id, at)))
+        null
+    }
+
     internal suspend fun detachReceipt(uid: String, key: String): Boolean = db.withTransaction {
         val row = dao.getReceipts().firstOrNull { it.key == key && it.archiveUid == uid && !it.deleted } ?: return@withTransaction false
         val at = com.mok.buylist.sync.MutationClock.next()
@@ -1046,10 +1079,20 @@ class ShoppingRepository(
             return@withTransaction "Покупки изменились. Проверьте чек ещё раз"
         val selected = receipt?.let { document -> dao.getReceipts().firstOrNull { it.key == document.key && it.archiveUid == expected.uid && !it.deleted } }
         if (receipt != null && (selected == null || selected.storeId.isBlank())) return@withTransaction "Укажите магазин чека"
-        if (selected != null) {
+        if (selected != null && receipt != null) {
             val ids = confirmed.values.flatMap { it.split("|").filter(String::isNotBlank) }
-            val available = availableReceiptPurchases(current, selected, dao.getReceipts(), dao.getReceiptLinks(), emptyMap()).flatMap { it.events }.mapTo(HashSet()) { it.id }
-            if (ids.distinct().size != ids.size || !available.containsAll(ids) || changes.any { it.eventId !in ids }) return@withTransaction "Покупки уже связаны с другим чеком"
+            val rows = dao.getReceipts(); val links = dao.getReceiptLinks()
+            val candidates = availableReceiptPurchases(current, selected, rows, links, emptyMap())
+            val lines = receiptLines(receipt)
+            val multiple = rows.count { !it.deleted && it.archiveUid == expected.uid } > 1
+            if (ids.distinct().size != ids.size || confirmed.keys.any { it !in lines.indices } || changes.any { it.eventId !in ids }) return@withTransaction "Проверьте соответствия"
+            val verified = confirmed.flatMap { (index, key) ->
+                val candidate = candidates.firstOrNull { it.key == key } ?: return@withTransaction "Покупки уже связаны с другим чеком"
+                val comparison = compareMultiReceiptLine(lines[index], candidate, multiple)
+                comparison.changes ?: return@withTransaction "Проверьте количество и вес"
+            }
+            if (verified.toSet() != changes.toSet()) return@withTransaction "Сверка изменилась. Проверьте ещё раз"
+            if (links.any { it.receiptKey == selected.key && it.lineIndex !in confirmed && it.ids.any(ids::contains) }) return@withTransaction "Покупка уже привязана к другой позиции"
         }
         val byId = changes.associateBy { it.eventId }
         val applied = HashSet<String>()

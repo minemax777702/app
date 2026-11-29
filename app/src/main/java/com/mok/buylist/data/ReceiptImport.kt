@@ -97,15 +97,16 @@ internal data class ReceiptCandidate(val key: String, val events: List<PurchaseE
 }
 
 internal fun receiptCandidates(archive: ArchivedList, codes: Map<String, Set<String>> = emptyMap(),
-    excludedIds: Set<String> = emptySet(), separateIds: Set<String> = emptySet(), storeId: String? = null): List<ReceiptCandidate> {
+    excludedIds: Set<String> = emptySet(), linkedGroups: Map<String, String> = emptyMap(), storeId: String? = null, separateUnlinked: Boolean = false): List<ReceiptCandidate> {
     fun productKey(event: PurchaseEvent): String = when {
         event.customProductId.isNotBlank() -> "custom:" + event.customProductId
         event.productId != null -> "lenta:" + event.productId
         else -> "name:" + receiptNameKey(event.name)
     }
     return archive.events.mapNotNull(::decodePurchaseEvent)
-        .filter { it.id !in excludedIds && (storeId == null || it.storeId == storeId || it.storeId.isBlank()) }
-        .groupBy { Triple(if (it.priceType == "receipt") "receipt:" + it.id else productKey(it), it.weightGrams != null, it.storeId) }
+        .filter { event -> event.id !in excludedIds && (storeId == null || event.storeId == storeId ||
+            (event.storeId.isBlank() && (event.productId == null || storeId == lentaStoreId()))) }
+        .groupBy { Triple(linkedGroups[it.id] ?: if (it.priceType == "receipt" || separateUnlinked) "receipt:" + it.id else productKey(it), it.weightGrams != null, it.storeId) }
         .map { (_, events) ->
             ReceiptCandidate(events.map { it.id }.sorted().joinToString("|"), events, codes[productKey(events.first())] ?: emptySet())
         }
@@ -201,6 +202,23 @@ internal fun receiptEntryId(document: ReceiptDocument, index: Int): String =
 
 internal data class ReceiptChange(val eventId: String, val price: Long, val quantity: Int?, val grams: Int?, val replaceUnit: Boolean = false)
 internal data class ReceiptComparison(val candidate: ReceiptCandidate?, val changes: List<ReceiptChange>?, val differs: Boolean, val issue: String?)
+
+internal fun canSplitReceiptLine(raw: ReceiptLine, candidate: ReceiptCandidate?): Boolean {
+    if (candidate == null || candidate.events.size != 1) return false
+    val line = raw.forCandidate(candidate)
+    return line.supported && line.weighted == candidate.weighted && line.computedTotal() == line.sum &&
+        if (line.weighted) (line.grams ?: 0) in 1 until candidate.grams else (line.quantity ?: 0) in 1 until candidate.quantity
+}
+
+internal fun compareMultiReceiptLine(raw: ReceiptLine, candidate: ReceiptCandidate?, multiple: Boolean): ReceiptComparison {
+    if (multiple && canSplitReceiptLine(raw, candidate)) return ReceiptComparison(candidate, null, true, "Часть покупки относится к этому чеку. Выделите нужное количество или вес.")
+    if (multiple && candidate != null) {
+        val line = raw.forCandidate(candidate)
+        if (line.weighted == candidate.weighted && (if (line.weighted) (line.grams ?: 0) < candidate.grams else (line.quantity ?: 0) < candidate.quantity))
+            return ReceiptComparison(candidate, null, true, "Разделите покупки вручную, чтобы не уменьшить сумму другого чека")
+    }
+    return compareReceiptLine(raw, candidate)
+}
 
 internal fun compareReceiptLine(raw: ReceiptLine, candidate: ReceiptCandidate?): ReceiptComparison {
     val line = candidate?.let { raw.forCandidate(it) } ?: raw
