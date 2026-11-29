@@ -48,7 +48,7 @@ private class DiagnosticMcp {
                 val status = c.responseCode
                 c.getHeaderField("Mcp-Session-Id")?.let { session = it }
                 if (status !in 200..299) {
-                    val error = c.errorStream?.use { it.bufferedReader().readText().take(16000) }.orEmpty()
+                    val error = c.errorStream?.use { stream -> stream.bufferedReader(Charsets.UTF_8).use { reader -> val buffer = CharArray(16000); val count = reader.read(buffer); if (count > 0) String(buffer, 0, count) else "" } }.orEmpty()
                     return@withContext JSONObject().put("httpStatus", status).put("error", error)
                 }
                 if (notification || status == 202 || status == 204) return@withContext JSONObject()
@@ -159,6 +159,13 @@ internal fun McpDiagnosticPanel() {
             finally { busy = false }
         }
     }
+    LaunchedEffect(Unit) {
+        run {
+            tools = client.discover()
+            selected = tools.firstOrNull { it.optString("name") == "storefront_products_search" }?.optString("name")
+                ?: tools.firstOrNull()?.optString("name").orEmpty()
+        }
+    }
     FilterSelect("Источник", "Лента MCP", listOf("Лента MCP")) {}
     FreshCutSecondaryButton(if (busy) "Выполняется…" else "Обновить методы", {
         run {
@@ -197,7 +204,7 @@ internal fun McpDiagnosticPanel() {
         }
         val readOnlyMethod = selected in setOf("storefront_products_search", "storefront_product_details")
             || (tool?.optJSONObject("annotations")?.optBoolean("readOnlyHint") == true &&
-                tool.optJSONObject("annotations")?.optBoolean("destructiveHint") != true)
+                tool?.optJSONObject("annotations")?.optBoolean("destructiveHint") != true)
         if (!readOnlyMethod) Text("Метод доступен для просмотра схемы. Выполнение разрешено только для методов чтения.", color = p.textSecondary, fontSize = 13.sp)
         FreshCutSecondaryButton("Выполнить запрос", {
             run {
@@ -237,6 +244,13 @@ internal fun McpDiagnosticPanel() {
         FreshCutSecondaryButton("Копировать полный лог", {
             val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("MCP", log))
+        })
+        FreshCutSecondaryButton("Поделиться логом", {
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, log)
+            }
+            context.startActivity(android.content.Intent.createChooser(intent, "Экспорт лога MCP"))
         })
         SelectionContainer {
             if (tab == 0) {
