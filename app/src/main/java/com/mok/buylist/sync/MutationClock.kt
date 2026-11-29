@@ -43,6 +43,8 @@ internal object MutationClock {
             snapshot.customProductBarcodes.asSequence().map { it.updatedAt },
             snapshot.stores.asSequence().map { it.updatedAt },
             snapshot.storeProducts.asSequence().map { it.updatedAt },
+            snapshot.receipts.asSequence().map { it.updatedAt },
+            snapshot.receiptLinks.asSequence().map { it.updatedAt },
         ).flatten()
         timestamps.maxOrNull()?.let(::observe)
     }

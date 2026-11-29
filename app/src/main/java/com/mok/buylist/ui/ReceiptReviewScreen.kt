@@ -39,7 +39,13 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     val p = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var document by remember(archive.uid) { mutableStateOf<ReceiptDocument?>(null) }
+    val allReceipts by viewModel.archiveReceipts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allLinks by viewModel.archiveReceiptLinks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val receipts = allReceipts.filter { it.archiveUid == archive.uid && !it.deleted }
+    var selectedKey by remember(archive.uid) { mutableStateOf<String?>(null) }
+    val selectedReceipt = receipts.firstOrNull { it.key == selectedKey }
+    val document = remember(selectedReceipt) { selectedReceipt?.let { runCatching { parseReceiptJson(it.json) }.getOrNull() } }
+    var pendingStore by remember { mutableStateOf("") }
     var pending by remember(archive.uid) { mutableStateOf<ReceiptDocument?>(null) }
     var busy by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -48,7 +54,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     var printSource by remember { mutableStateOf<Int?>(null) }
     var removeExtra by remember { mutableStateOf<Pair<ArchivedList, ReceiptCandidate>?>(null) }
     val stores by viewModel.stores.collectAsStateWithLifecycle()
-    val overrides = remember(archive.uid) { mutableStateMapOf<Int, String>() }
+    val overrides = allLinks.filter { it.receiptKey == selectedKey }.associate { it.lineIndex to it.eventIds }
     var confirmation by remember { mutableStateOf<Pair<ArchivedList, List<ReceiptChange>>?>(null) }
     var detach by remember { mutableStateOf(false) }
     var scanner by remember { mutableStateOf(false) }
@@ -63,8 +69,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     }
     LaunchedEffect(archive.uid) {
         try {
-            document = viewModel.attachedReceipt(archive.uid)
-            document?.let { overrides.putAll(viewModel.receiptLinks(archive.uid, it)) }
+            viewModel.prepareReceipts()
             tokenAvailable = viewModel.hasReceiptApiToken()
         }
         catch (e: CancellationException) { throw e }
@@ -95,7 +100,9 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
         }
     }
     val lines = remember(document) { document?.let(::receiptLines).orEmpty() }
-    val candidates = remember(archive, codes) { receiptCandidates(archive, codes) }
+    val candidates = remember(archive, codes, selectedReceipt, allReceipts, allLinks) {
+        selectedReceipt?.let { availableReceiptPurchases(archive, it, allReceipts, allLinks, codes) }.orEmpty()
+    }
     val excluded = remember(document?.key) { mutableStateMapOf<Int, Boolean>() }
     val confirmed = overrides.toMap().toMutableMap()
     document?.let { receipt -> lines.indices.forEach { index ->
@@ -122,8 +129,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
         val receipt = document ?: return
         scope.launch {
             if (viewModel.saveReceiptLink(archive.uid, receipt, index, key)) {
-                if (key.isNotEmpty()) overrides.entries.filter { it.value == key }.map { it.key }.forEach { overrides.remove(it) }
-                overrides[index] = key; choosing = null
+                choosing = null
             } else message = "Не удалось сохранить соответствие"
         }
     }
@@ -165,6 +171,18 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (busy) item { FreshCutLoading("Обработка чека…", compact = true) }
             if (document == null) {
+                if (receipts.isNotEmpty()) item {
+                    FreshCutSectionTitle("Чеки похода")
+                    FreshCutDetailLine("Сумма чеков", receiptMoney(receipts.sumOf { runCatching { parseReceiptJson(it.json).total }.getOrDefault(0L) }))
+                }
+                itemsIndexed(receipts, key = { _, row -> row.key }) { _, row ->
+                    val data = remember(row) { runCatching { parseReceiptJson(row.json) }.getOrNull() }
+                    if (data != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stores.firstOrNull { it.id == row.storeId }?.name ?: data.seller, color = p.text, fontWeight = FontWeight.SemiBold)
+                        Text(data.date + " · " + receiptMoney(data.total), color = p.textSecondary, fontSize = 13.sp)
+                        FreshCutSecondaryButton("Сверить чек № " + data.fd, { selectedKey = row.key }, enabled = !busy)
+                    }
+                }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Сканируйте QR-код и получите чек через API или импортируйте JSON.", color = p.textSecondary, fontSize = 14.sp)
@@ -190,8 +208,10 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                         Text(receipt.seller.ifBlank { "Кассовый чек" }, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                         Text(receipt.date, color = p.textSecondary, fontSize = 12.sp)
                         FreshCutDetailLine("По чеку", formatUiMoney(receipt.total))
-                        FreshCutDetailLine("В архиве", formatUiMoney(archivedPurchaseTotal(archive).kopecks))
-                        FreshCutDetailLine("Разница", receiptMoney(archivedPurchaseTotal(archive).kopecks - receipt.total))
+                        val matchedTotal = comparisons.mapNotNull { it.candidate?.sum }.sum()
+                        FreshCutDetailLine("Сопоставлено с чеком", receiptMoney(matchedTotal))
+                        FreshCutDetailLine("Разница", receiptMoney(matchedTotal - receipt.total))
+                        FreshCutSecondaryButton("Все чеки похода", { selectedKey = null }, enabled = !busy)
                         FreshCutSecondaryButton("Чек приложения", { printSource = 0 }, enabled = !busy)
                         FreshCutSecondaryButton("Кассовый чек", { printSource = 1 }, enabled = !busy)
                         Text("Расхождений: $differences · Без соответствия: $missing", color = if (differences > 0) p.error else p.accent, fontSize = 14.sp)
@@ -230,11 +250,11 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                     }
                 }
                 if (unmatched.isNotEmpty()) {
-                    item { FreshCutSectionTitle("Только в архиве") }
+                    item { FreshCutSectionTitle("Не привязано к этому чеку") }
                     itemsIndexed(unmatched, key = { _, candidate -> "extra:" + candidate.key }) { _, candidate ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("${candidate.name} · ${oldAmount(candidate)} · ${candidate.sum?.let(::formatUiMoney) ?: "Без цены"}", color = p.text, fontSize = 13.sp)
-                            FreshCutSecondaryButton("Удалить лишнюю покупку", { removeExtra = archive to candidate }, enabled = !busy)
+                            if (receipts.size == 1) FreshCutSecondaryButton("Удалить лишнюю покупку", { removeExtra = archive to candidate }, enabled = !busy)
                         }
                     }
                 }
@@ -244,8 +264,8 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
             message?.let { issue -> item { Text(issue, color = p.text, fontSize = 14.sp) } }
         }
         if (document != null) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-            SheetActionButton(enabled = !busy && changes.isNotEmpty(), onClick = { confirmation = archive to changes.toList() }) {
-                Text("Применить исправления · ${changes.size}")
+            SheetActionButton(enabled = !busy && (changes.isNotEmpty() || comparisons.any { it.candidate != null && !it.differs }), onClick = { confirmation = archive to changes.toList() }) {
+                Text("Подтвердить сверку · ${changes.size} исправлений")
             }
         }
     }
@@ -255,16 +275,21 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
         onSave = { token -> viewModel.saveReceiptApiToken(token); tokenAvailable = true },
         onRemove = { viewModel.removeReceiptApiToken(); tokenAvailable = false })
     pending?.let { receipt ->
+        LaunchedEffect(receipt.key) { pendingStore = receipt.seller.take(100) }
         AppSheet(onDismissRequest = { pending = null }, containerColor = p.sheet,
             title = { SheetHeader("Прикрепить чек?") },
-            text = { Text("${receipt.seller}\n${receipt.date}\n${formatUiMoney(receipt.total)} · ${receipt.lines.size} позиций\n\nПроверьте, что чек относится к выбранному походу.", color = p.text) },
-            confirmButton = { SheetActionButton(onClick = {
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${receipt.seller}\n${receipt.date}\n${formatUiMoney(receipt.total)} · ${receipt.lines.size} позиций", color = p.text)
+                SheetTextField(pendingStore, { pendingStore = it.take(100) }, "Магазин")
+                if (stores.isNotEmpty()) FreshCutSegments(stores.map { it.name }, stores.indexOfFirst { it.name == pendingStore }, { pendingStore = stores[it].name })
+            } },
+            confirmButton = { SheetActionButton(enabled = pendingStore.isNotBlank(), onClick = {
                 pending = null
                 scope.launch {
                     busy = true
                     try {
-                        val error = viewModel.attachReceipt(archive.uid, receipt)
-                        if (error == null) document = receipt else message = error
+                        val error = viewModel.attachReceipt(archive.uid, receipt, pendingStore)
+                        if (error == null) selectedKey = receipt.key else message = error
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { message = "Не удалось прикрепить чек" }
                     finally { busy = false }
@@ -310,7 +335,14 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                 confirmation = null
                 scope.launch {
                     busy = true
-                    try { message = viewModel.applyReceiptCorrections(expected, selected) ?: "Исправления сохранены" }
+                    try {
+                        val receipt = document ?: return@launch
+                        val confirmed = comparisons.mapIndexedNotNull { index, result ->
+                            val candidate = result.candidate ?: return@mapIndexedNotNull null
+                            if (!result.differs || (result.changes != null && excluded[index] != true)) index to candidate.key else null
+                        }.toMap()
+                        message = viewModel.applyReceiptCorrections(expected, selected, receipt, confirmed) ?: "Сверка сохранена"
+                    }
                     catch (e: CancellationException) { throw e }
                     catch (_: Exception) { message = "Не удалось сохранить изменения" }
                     finally { busy = false }
@@ -334,13 +366,14 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     }
     if (detach) AppSheet(onDismissRequest = { detach = false }, containerColor = p.sheet,
         title = { SheetHeader("Открепить чек?") },
-        text = { Text("Чек будет удалён с устройства. Уже исправленные покупки останутся в архиве.", color = p.text) },
+        text = { Text("Чек будет откреплён от похода на всех устройствах. Уже исправленные покупки останутся в архиве.", color = p.text) },
         confirmButton = { SheetActionButton(destructive = true, onClick = {
             detach = false
             scope.launch {
                 busy = true
                 try {
-                    if (viewModel.detachReceipt(archive.uid)) { document = null; overrides.clear(); message = null }
+                    val key = selectedKey ?: return@launch
+                    if (viewModel.detachReceipt(archive.uid, key)) { selectedKey = null; message = null }
                     else message = "Не удалось открепить чек"
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { message = "Не удалось открепить чек" }

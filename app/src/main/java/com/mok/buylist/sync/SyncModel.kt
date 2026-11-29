@@ -94,6 +94,8 @@ data class Snapshot(
     val stores: List<ShoppingStore> = emptyList(),
     val customProductBarcodes: List<CustomProductBarcode> = emptyList(),
     val storeProducts: List<StoreProduct> = emptyList(),
+    val receipts: List<com.mok.buylist.data.StoredReceipt> = emptyList(),
+    val receiptLinks: List<com.mok.buylist.data.StoredReceiptLink> = emptyList(),
 )
 
 /** Короткий «отпечаток» записи архива: по нему второй телефон понимает, что у меня это уже есть. */
@@ -108,5 +110,5 @@ enum class SnapshotSection { LIST, ARCHIVE, ALL }
 fun Snapshot.selectSection(section: SnapshotSection): Snapshot = when (section) {
     SnapshotSection.ALL -> this
     SnapshotSection.LIST -> Snapshot(users = users, items = items, products = products, productBarcodes = productBarcodes, customProducts = customProducts, stores = stores, customProductBarcodes = customProductBarcodes, storeProducts = storeProducts, tombs = tombs.filter { it.kind == TombKind.ITEM || it.kind == TombKind.PRODUCT })
-    SnapshotSection.ARCHIVE -> Snapshot(users = users, archives = archives, customProducts = customProducts, stores = stores, customProductBarcodes = customProductBarcodes, storeProducts = storeProducts, tombs = tombs.filter { it.kind == TombKind.ARCHIVE })
+    SnapshotSection.ARCHIVE -> Snapshot(users = users, archives = archives, receipts = receipts, receiptLinks = receiptLinks, customProducts = customProducts, stores = stores, customProductBarcodes = customProductBarcodes, storeProducts = storeProducts, tombs = tombs.filter { it.kind == TombKind.ARCHIVE })
 }

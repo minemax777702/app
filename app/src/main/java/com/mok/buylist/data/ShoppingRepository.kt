@@ -825,15 +825,35 @@ class ShoppingRepository(
         ReceiptAttachments(context, (db.openHelper.databaseName ?: "local") + ":" + profile.id)
     }
 
-    internal suspend fun attachedReceipt(uid: String): ReceiptDocument? = withContext(Dispatchers.IO) {
-        if (dao.archiveIdByUid(uid) == null) null else receiptAttachments.read(uid)
-    }
-
-    internal suspend fun attachReceipt(uid: String, receipt: ReceiptDocument): String? = withContext(Dispatchers.IO) {
-        db.withTransaction {
-            if (dao.archiveIdByUid(uid) == null) return@withTransaction "Поход не найден"
-            receiptAttachments.attach(uid, receipt)
+    private suspend fun migrateLegacyReceipts() {
+        val known = dao.getReceipts().mapTo(HashSet()) { it.key }
+        for (archive in dao.getArchives()) {
+            val receipt = runCatching { receiptAttachments.read(archive.uid) }.getOrNull() ?: continue
+            if (!known.add(receipt.key)) continue
+            val names = archive.events.mapNotNull(::decodePurchaseEvent).map { it.storeId }.filter { it.isNotBlank() }.distinct()
+            val store = if (receipt.seller.contains("лента", true)) lentaStoreId()
+                else names.singleOrNull() ?: ""
+            val at = com.mok.buylist.sync.MutationClock.next()
+            dao.upsertReceipts(listOf(StoredReceipt(receipt.key, archive.uid, store, receipt.sanitizedJson(), at)))
+            val links = receiptAttachments.links(archive.uid, receipt).map { (index, ids) ->
+                StoredReceiptLink(receipt.key, index, ids, at)
+            }
+            dao.upsertReceiptLinks(links)
         }
+    }
+    internal suspend fun prepareReceipts() = db.withTransaction { migrateLegacyReceipts() }
+    internal fun observeReceipts() = dao.observeReceipts()
+    internal fun observeReceiptLinks() = dao.observeReceiptLinks()
+
+    internal suspend fun attachReceipt(uid: String, receipt: ReceiptDocument, storeName: String): String? = db.withTransaction {
+        migrateLegacyReceipts()
+        if (dao.archiveIdByUid(uid) == null) return@withTransaction "Поход не найден"
+        val old = dao.getReceipts().firstOrNull { it.key == receipt.key }
+        if (old != null && !old.deleted && old.archiveUid != uid) return@withTransaction "Чек уже прикреплён к другому походу"
+        val store = receiptStore(storeName)
+        val at = com.mok.buylist.sync.MutationClock.next()
+        dao.upsertReceipts(listOf(StoredReceipt(receipt.key, uid, store.id, receipt.sanitizedJson(), at)))
+        null
     }
 
     private suspend fun receiptStore(raw: String): ShoppingStore {
@@ -882,9 +902,9 @@ class ShoppingRepository(
         val uid = receiptArchiveUid(receipt)
         val lines = resolvedReceiptImportLines(receipt, units)
         val completed = receiptDateMillis(receipt.date) ?: error("Не удалось определить дату и время чека")
-        val existing = withContext(Dispatchers.IO) { receiptAttachments.archiveFor(receipt) }
-        require(existing == null || existing == uid) { "Этот чек уже прикреплён к другому походу" }
         db.withTransaction {
+            migrateLegacyReceipts()
+            require(dao.getReceipts().none { it.key == receipt.key && !it.deleted }) { "Этот чек уже прикреплён к походу" }
             require(dao.getTombstones().none { it.kind == TombKind.ARCHIVE.code && it.target == uid }) { "Архив этого чека был удалён" }
             val archives = dao.getArchives()
             require(archives.none { it.uid == uid }) { "Архив этого чека уже существует" }
@@ -907,10 +927,10 @@ class ShoppingRepository(
                 quantities = events.joinToString("\n") { it.quantity.toString() }, purchaseEvents = events.joinToString("\n", transform = ::encodePurchaseEvent))
             check(archivedPurchaseTotal(archive).kopecks == receipt.total) { "Итог архива не совпадает с чеком" }
             dao.insertArchived(archive)
+            dao.upsertReceipts(listOf(StoredReceipt(receipt.key, uid, store.id, receipt.sanitizedJson(), now)))
+            dao.upsertReceiptLinks(events.mapIndexed { index, event -> StoredReceiptLink(receipt.key, index, event.id, now) })
         }
-        // Room is the durable source of purchases; attachment is a separate local file.
-        val warning = withContext(Dispatchers.IO) { receiptAttachments.attach(uid, receipt) }
-        return ReceiptArchiveResult(uid, warning)
+        return ReceiptArchiveResult(uid)
     }
 
     internal suspend fun editArchivePurchase(expected: ArchivedList, eventId: String?, name: String, barcode: String,
@@ -945,12 +965,25 @@ class ShoppingRepository(
         null
     }
 
-    internal suspend fun receiptLinks(uid: String, receipt: ReceiptDocument) = withContext(Dispatchers.IO) { receiptAttachments.links(uid, receipt) }
-    internal suspend fun saveReceiptLink(uid: String, receipt: ReceiptDocument, index: Int, key: String) = withContext(Dispatchers.IO) { receiptAttachments.link(uid, receipt, index, key) }
+    internal suspend fun saveReceiptLink(uid: String, receipt: ReceiptDocument, index: Int, key: String): Boolean = db.withTransaction {
+        val rows = dao.getReceipts().filterNot { it.deleted }
+        val selected = rows.firstOrNull { it.key == receipt.key && it.archiveUid == uid } ?: return@withTransaction false
+        val archive = dao.getArchives().firstOrNull { it.uid == uid } ?: return@withTransaction false
+        if (index !in receiptLines(receipt).indices) return@withTransaction false
+        val links = dao.getReceiptLinks()
+        val ids = key.split('|').filter { it.isNotBlank() }.toSet()
+        val available = availableReceiptPurchases(archive, selected, rows, links, emptyMap()).flatMapTo(HashSet()) { it.events.map { event -> event.id } }
+        if (!available.containsAll(ids) || links.any { it.receiptKey == receipt.key && it.lineIndex != index && it.ids.any(ids::contains) })
+            return@withTransaction false
+        dao.upsertReceiptLinks(listOf(StoredReceiptLink(receipt.key, index, ids.sorted().joinToString("|"), com.mok.buylist.sync.MutationClock.next())))
+        true
+    }
 
     internal suspend fun addReceiptPurchase(uid: String, receipt: ReceiptDocument, index: Int, productId: Long?, customId: String?, newName: String?, newBarcode: String, weighted: Boolean): String? = db.withTransaction {
         val current = dao.getArchives().firstOrNull { it.uid == uid } ?: return@withTransaction "Поход не найден"
-        if (receiptAttachments.read(uid)?.key != receipt.key) return@withTransaction "Чек не прикреплён"
+        val attached = dao.getReceipts().firstOrNull { it.key == receipt.key && it.archiveUid == uid && !it.deleted }
+            ?: return@withTransaction "Чек не прикреплён"
+        if (attached.storeId.isBlank()) return@withTransaction "Укажите магазин чека"
         val raw = receiptLines(receipt).getOrNull(index) ?: return@withTransaction "Позиция не найдена"
         val line = if (raw.unit == -1) raw.copy(unit = if (weighted) 11 else 0) else raw
         if (!line.supported || line.weighted != weighted || line.computedTotal() != line.sum) return@withTransaction "Проверьте единицу продажи, цену и сумму чека"
@@ -985,27 +1018,39 @@ class ShoppingRepository(
         } else null
         if (custom != null && custom.isWeighted != weighted) return@withTransaction "Единица продажи своего товара отличается от чека"
         val name = lenta?.name ?: custom?.name ?: return@withTransaction "Товар не выбран"
-        val store = if (lenta != null || receipt.seller.contains("лента", ignoreCase = true)) lentaStoreId() else
-            current.events.mapNotNull(::decodePurchaseEvent).map { it.storeId }.filter { it.isNotBlank() }.distinct().singleOrNull().orEmpty()
+        val store = attached.storeId
         val event = PurchaseEvent(eventId, lenta?.id, name, line.price, "receipt", line.quantity ?: 1,
             current.completedAt, profile.id, "", "", 0, weightGrams = line.grams, customProductId = custom?.id.orEmpty(), storeId = store, revisedAt = now)
         dao.updateArchived(current.copy(items = (current.names + name).joinToString("\n"), itemCount = current.names.size + 1,
             buyers = (current.buyerIds + profile.id).joinToString("\n"), quantities = (current.counts + event.quantity).joinToString("\n"),
             purchaseEvents = (current.events + encodePurchaseEvent(event)).joinToString("\n")))
+        attachBoughtProductToStore(store, lenta?.id?.let { "lenta:$it" } ?: customKey(custom?.id.orEmpty()), now)
+        dao.upsertReceiptLinks(listOf(StoredReceiptLink(receipt.key, index, event.id, now)))
         null
     }
 
-    internal suspend fun detachReceipt(uid: String): Boolean = withContext(Dispatchers.IO) {
-        receiptAttachments.remove(uid)
+    internal suspend fun detachReceipt(uid: String, key: String): Boolean = db.withTransaction {
+        val row = dao.getReceipts().firstOrNull { it.key == key && it.archiveUid == uid && !it.deleted } ?: return@withTransaction false
+        val at = com.mok.buylist.sync.MutationClock.next()
+        dao.upsertReceipts(listOf(row.copy(updatedAt = at, deleted = true)))
+        dao.upsertReceiptLinks(dao.getReceiptLinks().filter { it.receiptKey == key }.map { it.copy(eventIds = "", updatedAt = at) })
+        true
     }
 
-    internal suspend fun applyReceiptCorrections(expected: ArchivedList, changes: List<ReceiptChange>): String? = db.withTransaction {
-        if (changes.isEmpty() || changes.map { it.eventId }.distinct().size != changes.size)
+    internal suspend fun applyReceiptCorrections(expected: ArchivedList, changes: List<ReceiptChange>, receipt: ReceiptDocument? = null, confirmed: Map<Int, String> = emptyMap()): String? = db.withTransaction {
+        if ((changes.isEmpty() && confirmed.isEmpty()) || changes.map { it.eventId }.distinct().size != changes.size)
             return@withTransaction "Нет корректных изменений"
         val current = dao.getArchives().firstOrNull { it.uid == expected.uid }
             ?: return@withTransaction "Поход не найден"
         if (current.purchaseEvents != expected.purchaseEvents || current.quantities != expected.quantities)
             return@withTransaction "Покупки изменились. Проверьте чек ещё раз"
+        val selected = receipt?.let { document -> dao.getReceipts().firstOrNull { it.key == document.key && it.archiveUid == expected.uid && !it.deleted } }
+        if (receipt != null && (selected == null || selected.storeId.isBlank())) return@withTransaction "Укажите магазин чека"
+        if (selected != null) {
+            val ids = confirmed.values.flatMap { it.split("|").filter(String::isNotBlank) }
+            val available = availableReceiptPurchases(current, selected, dao.getReceipts(), dao.getReceiptLinks(), emptyMap()).flatMap { it.events }.mapTo(HashSet()) { it.id }
+            if (ids.distinct().size != ids.size || !available.containsAll(ids) || changes.any { it.eventId !in ids }) return@withTransaction "Покупки уже связаны с другим чеком"
+        }
         val byId = changes.associateBy { it.eventId }
         val applied = HashSet<String>()
         val counts = current.counts.toMutableList()
@@ -1013,7 +1058,7 @@ class ShoppingRepository(
             val original = decodePurchaseEvent(encoded) ?: return@mapIndexed encoded
             val change = byId[original.id] ?: return@mapIndexed encoded
             com.mok.buylist.sync.MutationClock.observe(original.revisedAt)
-            val amended = amendPurchaseEvent(encoded, change.price, original.storeId,
+            val amended = amendPurchaseEvent(encoded, change.price, selected?.storeId ?: original.storeId,
                 com.mok.buylist.sync.MutationClock.next(), change.quantity, change.grams, change.replaceUnit)
                 ?: return@withTransaction "Не удалось исправить покупку"
             counts[index] = checkNotNull(decodePurchaseEvent(amended)).quantity
@@ -1023,6 +1068,10 @@ class ShoppingRepository(
         if (applied.size != changes.size) return@withTransaction "Не все покупки найдены"
         dao.updateArchived(current.copy(purchaseEvents = events.joinToString("\n"),
             quantities = counts.joinToString("\n")))
+        if (selected != null) {
+            val at = com.mok.buylist.sync.MutationClock.next()
+            dao.upsertReceiptLinks(confirmed.map { (index, key) -> StoredReceiptLink(selected.key, index, key, at) })
+        }
         null
     }
 
@@ -1158,7 +1207,9 @@ class ShoppingRepository(
     suspend fun exportSnapshot(): Snapshot = db.withTransaction { buildSnapshot().also { com.mok.buylist.sync.MutationClock.observe(it) } }
 
     private suspend fun buildSnapshot(): Snapshot {
+        migrateLegacyReceipts()
         return Snapshot(
+            receipts = dao.getReceipts(), receiptLinks = dao.getReceiptLinks(),
             products = dao.getLentaProducts(),
             productBarcodes = dao.getProductBarcodes(),
             customProducts = dao.getCustomProducts(),
@@ -1316,6 +1367,10 @@ class ShoppingRepository(
 
     /** Вызывать внутри транзакции: приводит таблицы к слитому состоянию, сохраняя локальные id. */
     private suspend fun write(merged: Snapshot) {
+        dao.clearReceiptLinks()
+        dao.clearReceipts()
+        dao.upsertReceipts(merged.receipts)
+        dao.upsertReceiptLinks(merged.receiptLinks)
         dao.clearProductBarcodes()
         dao.clearLentaProducts()
         dao.upsertLentaProducts(merged.products)

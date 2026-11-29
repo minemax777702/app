@@ -138,7 +138,15 @@ object SyncMerge {
             }.sortedWith(compareBy<com.mok.buylist.data.StoreProduct> { it.storeId }
                 .thenBy { it.productKey })
 
+        val receiptRows = (a.receipts + b.receipts).groupBy { it.key }.values.map { versions ->
+            versions.maxWith(compareBy<com.mok.buylist.data.StoredReceipt> { it.updatedAt }.thenBy { it.deleted }.thenBy { it.toString() })
+        }.sortedBy { it.key }
+        val linkRows = (a.receiptLinks + b.receiptLinks).groupBy { it.receiptKey to it.lineIndex }.values.map { versions ->
+            versions.maxWith(compareBy<com.mok.buylist.data.StoredReceiptLink> { it.updatedAt }.thenBy { it.toString() })
+        }.sortedWith(compareBy<com.mok.buylist.data.StoredReceiptLink> { it.receiptKey }.thenBy { it.lineIndex })
         return Snapshot(
+            receipts = receiptRows,
+            receiptLinks = linkRows,
             users = users,
             items = items,
             history = history,

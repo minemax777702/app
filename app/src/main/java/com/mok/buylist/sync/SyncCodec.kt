@@ -101,7 +101,7 @@ internal class ByteReader(private val data: ByteArray) {
 
 /** Двоичный формат сообщений. Сообщение сжимается deflate: названия в архиве и истории часто повторяются. */
 object SyncCodec {
-    private const val VERSION = 14
+    private const val VERSION = 15
     private const val MAX_UNPACKED_BYTES = 16 * 1024 * 1024
 
     fun encode(snapshot: Snapshot): ByteArray = deflate(write(snapshot))
@@ -110,7 +110,8 @@ object SyncCodec {
 
     private fun write(s: Snapshot): ByteArray {
         val w = ByteWriter()
-        w.byte(VERSION)
+        val version = if (s.receipts.isEmpty() && s.receiptLinks.isEmpty()) 14 else VERSION
+        w.byte(version)
         w.int(s.users.size)
         for (u in s.users) { w.string(u.id); w.string(u.name); w.long(u.at) }
         w.int(s.items.size)
@@ -160,6 +161,12 @@ object SyncCodec {
             w.string(entry.storeId); w.string(entry.productKey)
             w.long(entry.priceKopecks ?: -1); w.long(entry.updatedAt)
             w.byte(if (entry.deleted) 1 else 0)
+        }
+        if (version >= 15) {
+            w.int(s.receipts.size)
+            for (row in s.receipts) { w.string(row.key); w.string(row.archiveUid); w.string(row.storeId); w.string(row.json); w.long(row.updatedAt); w.byte(if (row.deleted) 1 else 0) }
+            w.int(s.receiptLinks.size)
+            for (row in s.receiptLinks) { w.string(row.receiptKey); w.int(row.lineIndex); w.string(row.eventIds); w.long(row.updatedAt) }
         }
         return w.toByteArray()
     }
@@ -230,8 +237,14 @@ object SyncCodec {
             StoreProduct(r.string(), r.string(), r.long().takeIf { it >= 0 },
                 r.long(), r.byte() != 0)
         } else emptyList()
+        val receipts = if (version >= 15) List(r.count()) {
+            com.mok.buylist.data.StoredReceipt(r.string(), r.string(), r.string(), r.string(), r.long(), r.byte() != 0)
+        } else emptyList()
+        val links = if (version >= 15) List(r.count()) {
+            com.mok.buylist.data.StoredReceiptLink(r.string(), r.int(), r.string(), r.long())
+        } else emptyList()
         return Snapshot(users, items, history, hidden, archives, tombs, products, barcodes,
-            customProducts, stores, customBarcodes, storeProducts)
+            customProducts, stores, customBarcodes, storeProducts, receipts, links)
     }
 
     /** uid — 32 шестнадцатеричных символа: храним 16 байтами; нестандартный — строкой. */

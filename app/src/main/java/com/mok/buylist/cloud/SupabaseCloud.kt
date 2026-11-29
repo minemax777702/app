@@ -524,7 +524,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             repository.saveProfile(me.name)
             caches[namespace] = value
             cacheScope.launch {
-                db.invalidationTracker.createFlow("items","archived_lists","tombstones","users","lenta_products","product_barcodes","custom_products","stores","custom_product_barcodes","store_products")
+                db.invalidationTracker.createFlow("items","archived_lists","tombstones","users","lenta_products","product_barcodes","custom_products","stores","custom_product_barcodes","store_products","archive_receipts","receipt_links")
                     .debounce(400).collect { signal() }
             }
             return value

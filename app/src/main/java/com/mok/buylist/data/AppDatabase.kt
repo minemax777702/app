@@ -19,8 +19,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ShoppingStore::class,
         CustomProductBarcode::class,
         StoreProduct::class,
+        StoredReceipt::class,
+        StoredReceiptLink::class,
     ],
-    version = 25,
+    version = 26,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun shoppingDao(): ShoppingDao
@@ -271,11 +273,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS archive_receipts (`key` TEXT NOT NULL PRIMARY KEY, archiveUid TEXT NOT NULL, storeId TEXT NOT NULL, json TEXT NOT NULL, updatedAt INTEGER NOT NULL, deleted INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_archive_receipts_archiveUid ON archive_receipts (archiveUid)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS receipt_links (receiptKey TEXT NOT NULL, lineIndex INTEGER NOT NULL, eventIds TEXT NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(receiptKey, lineIndex))")
+            }
+        }
+
         fun create(context: Context, name: String = "shopping.db"): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, name)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-                    MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
+                    MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
                 )
                 .build()
     }

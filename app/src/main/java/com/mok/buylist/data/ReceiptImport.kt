@@ -96,13 +96,15 @@ internal data class ReceiptCandidate(val key: String, val events: List<PurchaseE
     }
 }
 
-internal fun receiptCandidates(archive: ArchivedList, codes: Map<String, Set<String>> = emptyMap()): List<ReceiptCandidate> {
+internal fun receiptCandidates(archive: ArchivedList, codes: Map<String, Set<String>> = emptyMap(),
+    excludedIds: Set<String> = emptySet(), separateIds: Set<String> = emptySet(), storeId: String? = null): List<ReceiptCandidate> {
     fun productKey(event: PurchaseEvent): String = when {
         event.customProductId.isNotBlank() -> "custom:" + event.customProductId
         event.productId != null -> "lenta:" + event.productId
         else -> "name:" + receiptNameKey(event.name)
     }
     return archive.events.mapNotNull(::decodePurchaseEvent)
+        .filter { it.id !in excludedIds && (storeId == null || it.storeId == storeId || it.storeId.isBlank()) }
         .groupBy { Triple(if (it.priceType == "receipt") "receipt:" + it.id else productKey(it), it.weightGrams != null, it.storeId) }
         .map { (_, events) ->
             ReceiptCandidate(events.map { it.id }.sorted().joinToString("|"), events, codes[productKey(events.first())] ?: emptySet())
