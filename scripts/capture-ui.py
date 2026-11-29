@@ -189,7 +189,16 @@ def close_sheet():
     labels = {v for n in root.iter("node") if n.get("package") == PKG
               for v in (n.get("text"), n.get("content-desc")) if v}
     if "Close sheet" in labels or "Закрыть" in labels:
-        return tap("Close sheet", "Закрыть")
+        if not tap("Close sheet", "Закрыть"):
+            return False
+        # Editors with drafts now require explicit discard. Do not leave that
+        # confirmation covering the next scenario or save fixture changes.
+        _, root = hierarchy()
+        labels = {v for n in root.iter("node") if n.get("package") == PKG
+                  for v in (n.get("text"), n.get("content-desc")) if v}
+        if "Не сохранять" in labels:
+            return tap("Не сохранять")
+        return True
     return False
 
 def wait_visible(label, attempts=8):
