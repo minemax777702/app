@@ -9,6 +9,7 @@ class PurchaseWeightMenuTest {
         assertFalse(canEditPurchaseWeight(null, "", "Молоко 1,4 л"))
         assertFalse(canEditPurchaseWeight(null, "500 мл", "Напиток"))
         assertFalse(canEditPurchaseWeight(null, "400 г", "Колбаса"))
+        assertFalse(canEditPurchaseWeight(null, "", "Бумага туалетная VEIRO DELICATE 3 слоя, 8шт"))
     }
 
     @Test fun explicitLooseGoodsOverridePackagingHint() {

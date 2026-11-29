@@ -68,7 +68,7 @@ internal fun productMeasure(pack: String, name: String): PackMeasure? =
 
 /** Фасовка не превращает штучный товар в развесной. */
 internal fun canEditPurchaseWeight(explicitWeight: Boolean?, pack: String, name: String): Boolean =
-    explicitWeight ?: (productMeasure(pack, name) == null)
+    explicitWeight ?: (!com.mok.buylist.data.hasFixedCount(name, pack) && productMeasure(pack, name) == null)
 
 internal fun PackMeasure.displayAmount(): String {
     val small = amount < BigDecimal.ONE

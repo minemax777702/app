@@ -143,6 +143,8 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
                 if (old.address == enriched.address && old.storeId == enriched.storeId && old.channel == enriched.channel)
                     mergeLentaDetails(old, enriched, updatePrice = false)
                 else enriched.copy(isWeighted = true, price = "")
+            } else if (old != null && old.address == enriched.address && old.storeId == enriched.storeId && old.channel == enriched.channel) {
+                mergeLentaDetails(old, enriched, updatePrice = true)
             } else enriched
             val saved = resolved.copy(ean = catalogBarcode(resolved.ean) ?: catalogBarcode(old?.ean).orEmpty(), stock = null)
             val deletedAt = dao.getTombstones().firstOrNull { it.kind == TombKind.PRODUCT.code && it.target == product.id.toString() }?.deletedAt ?: 0
@@ -394,5 +396,16 @@ internal fun lentaCatalogPrice(price: String, pricePerKg: String, weighted: Bool
         .divide(java.math.BigDecimal.valueOf(baseGrams), 2, java.math.RoundingMode.HALF_UP).toPlainString()
 }
 
-internal fun likelyLentaWeight(name: String, pack: String): Boolean =
-    pack.isBlank() || name.contains("весов", ignoreCase = true) || name.contains("развес", ignoreCase = true)
+private val looseGoodsPattern = Regex("""(?iu)(?:весов\p{L}*|развес\p{L}*|(?<![\p{L}\p{N}])вес(?!\p{L}))""")
+private val fixedCountPattern = Regex("""(?iu)(?<![\p{L}\p{N}])\d+\s*(?:шт\.?|штук[аи]?|рулон(?:а|ов)?)(?!\p{L})""")
+private val fixedSmallPackPattern = Regex("""(?iu)(?<![\p{L}\p{N}.,])\d+(?:[.,]\d+)?\s*(?:мл|гр\.?|г)(?![\p{L}\p{N}])""")
+
+internal fun hasFixedCount(name: String, pack: String): Boolean =
+    fixedCountPattern.containsMatchIn(pack) || fixedCountPattern.containsMatchIn(name)
+
+/** Пустое поле упаковки не означает развес: фасовка часто указана в названии. */
+internal fun likelyLentaWeight(name: String, pack: String): Boolean {
+    if (looseGoodsPattern.containsMatchIn(name) || looseGoodsPattern.containsMatchIn(pack)) return true
+    if (hasFixedCount(name, pack) || fixedSmallPackPattern.containsMatchIn(name)) return false
+    return pack.isBlank() || pack.equals("null", ignoreCase = true)
+}
