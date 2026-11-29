@@ -46,6 +46,7 @@ internal class LentaSearchController(
     private var nextPage = 1
     private var storeId = 0L
     private val seenIds = HashSet<Long>()
+    private val serverMatchedSavedIds = HashSet<Long>()
     private var fullSearch = false
     private var onlineOnly = false
     private var initialized = false
@@ -56,7 +57,10 @@ internal class LentaSearchController(
         val reset = !initialized || this.query != trimmed ||
             this.address != address || this.onlineOnly != onlineOnly || this.fullSearch != fullSearch
         initialized = true
-        if (reset) job?.cancel()
+        if (reset) {
+            job?.cancel()
+            serverMatchedSavedIds.clear()
+        }
         this.query = trimmed
         this.onlineOnly = onlineOnly
         this.fullSearch = fullSearch
@@ -65,14 +69,18 @@ internal class LentaSearchController(
         val key = nameKeyOf(trimmed)
         val local = if (onlineOnly || key.length < 2) emptyList() else saved.filter {
             (!isBarcodeSearch(trimmed) && matchesProductSearch(it.name, it.pack, trimmed)) ||
-                barcodeAliases(it.id).any { alias -> com.mok.buylist.sync.barcodeSearchMatches(alias, key) }
+                barcodeAliases(it.id).any { alias -> com.mok.buylist.sync.barcodeSearchMatches(alias, key) } ||
+                it.id in serverMatchedSavedIds
         }.sortedWith(compareBy<LentaProduct> { productSearchRank(it.name, it.pack, trimmed) }.thenBy { nameKeyOf(it.name) }.thenBy { it.id })
         if (!reset) {
             // Saved products and barcode aliases may change while paging.
             // Do not discard the current server cursor or cancel an in-flight request.
-            state.value = state.value.copy(
-                local = local,
-                online = state.value.online.filterNot { it.id in newSavedIds },
+            val current = state.value
+            val newlySaved = current.online.filter { it.id in newSavedIds }
+            if (!onlineOnly) serverMatchedSavedIds.addAll(newlySaved.map { it.id })
+            state.value = current.copy(
+                local = if (onlineOnly) local else (local + newlySaved).distinctBy { it.id },
+                online = current.online.filterNot { it.id in newSavedIds },
             )
             return
         }
@@ -134,7 +142,9 @@ internal class LentaSearchController(
                 // In combined search, refresh a saved match with the live store result.
                 val current = state.value
                 val replacements = if (onlineOnly) emptyMap() else relevant.associateBy { it.id }
-                val local = current.local.map { replacements[it.id] ?: it }
+                val savedMatches = if (onlineOnly) emptyList() else relevant.filter { it.id in savedIds }
+                serverMatchedSavedIds.addAll(savedMatches.map { it.id })
+                val local = (current.local.map { replacements[it.id] ?: it } + savedMatches).distinctBy { it.id }
                 val added = relevant.filter { it.id !in savedIds }
                 state.value = current.copy(
                     local = local,

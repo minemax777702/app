@@ -561,7 +561,8 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
             scannedCustom = ownMatches.single()
         } else if (matches.size == 1 && com.mok.buylist.sync.requiresScannedWeight(matches.single().isWeighted, code)) {
             pendingWeight = code to matches.single()
-        } else if (matches.size == 1 && (matches.single().isWeighted == false || !com.mok.buylist.sync.isVariableMeasureBarcode(code))) {
+        } else if (matches.size == 1 && (matches.single().isWeighted == false ||
+                code.startsWith("2999990") || !com.mok.buylist.sync.isVariableMeasureBarcode(code))) {
             viewModel.buyScanned(matches.single(), null) { done ->
                 activity?.notifyUser(if (done) "Покупка отмечена" else "Не удалось отметить покупку")
             }

@@ -10,6 +10,26 @@ import org.junit.Test
 class LentaSearchControllerTest {
     private fun product(id: Long, name: String) = LentaProduct(id, name, "", "", "1", "card", "", "address", storeId = 7)
 
+    @Test fun serverMatchIsNotLostWhenProductWasAlreadySavedUnderAnotherName() = runBlocking {
+        val saved = product(7, "Армянская лепешка")
+        val result = saved.copy(name = "Лаваш армянский 155г", ean = "4670004693827")
+        val controller = LentaSearchController({ _, _, page, _ ->
+            if (page == 1) listOf(result) else emptyList()
+        }, this)
+        controller.update("лаваш", "address", listOf(saved), false)
+        controller.searchOnline()
+        delay(400)
+        assertEquals(listOf(7L), controller.state.value.local.map { it.id })
+        assertEquals(emptyList<Long>(), controller.state.value.online.map { it.id })
+        controller.update("лаваш", "address", listOf(saved), false)
+        assertEquals(listOf(7L), controller.state.value.local.map { it.id })
+        controller.update("лаваш", "address", listOf(saved), true)
+        controller.searchOnline()
+        delay(400)
+        assertEquals(emptyList<Long>(), controller.state.value.local.map { it.id })
+        assertEquals(emptyList<Long>(), controller.state.value.online.map { it.id })
+    }
+
     @Test fun ordinarySearchAccumulatesTwentyResultsAcrossSmallPages() = runBlocking {
         val pages = mutableListOf<Int>()
         val controller = LentaSearchController({ _, _, page, _ ->

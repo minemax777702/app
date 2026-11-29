@@ -71,6 +71,24 @@ class ProductBarcodeDecoderTest {
         }
     }
 
+    @Test fun readsRedOnionAndDoesNotConfuseDifferentBakeryProducts() {
+        val onion = "2852603003968"
+        val lavash = "4670004693827"
+        val ciabatta = "2999990388428"
+        val puff = "2999990426076"
+        assertEquals(396, lentaWeightGrams(onion))
+        assertTrue(requiresScannedWeight(null, onion))
+        assertNull(lentaWeightGrams(ciabatta))
+        assertFalse(requiresScannedWeight(null, ciabatta))
+        assertFalse(possibleVariableBarcodeMatch(puff, ciabatta))
+        assertFalse(barcodeSearchMatches(puff, ciabatta))
+        for (code in listOf(onion, lavash, ciabatta)) {
+            val matrix = MultiFormatWriter().encode(code, BarcodeFormat.EAN_13, 320, 160)
+            val frame = ByteArray(320 * 160) { i -> if (matrix[i % 320, i / 320]) 0 else 255.toByte() }
+            assertEquals(code, ProductBarcodeDecoder().decode(frame, 320, 320, 160))
+        }
+    }
+
     @Test fun readsWeightsFromProvidedLentaLabels() {
         assertEquals(338, lentaWeightGrams("2441111003388"))
         assertEquals(806, lentaWeightGrams("2441111008062"))

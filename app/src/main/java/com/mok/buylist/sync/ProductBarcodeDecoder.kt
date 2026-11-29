@@ -44,14 +44,12 @@ internal fun isVariableMeasureBarcode(code: String): Boolean =
 internal fun possibleVariableBarcodeMatch(saved: String, scanned: String): Boolean =
     lentaWeightGrams(saved) != null && lentaWeightGrams(scanned) != null && saved.take(7) == scanned.take(7)
 
-/** На предоставленных этикетках Ленты префикс 24 содержит массу в граммах в позициях 8–12. */
+/** Проверенные этикетки Ленты: префиксы 24 и 28 содержат массу в граммах в позициях 8–12. */
 internal fun lentaWeightGrams(code: String): Int? =
-    code.takeIf { isVariableMeasureBarcode(it) && it.startsWith("24") &&
-        it.take(12).mapIndexed { index, digit -> digit.digitToInt() * if (index % 2 == 0) 1 else 3 }.sum()
-            .let { sum -> (10 - sum % 10) % 10 == it.last().digitToInt() } }
+    code.takeIf { isVariableMeasureBarcode(it) && it.take(2) in setOf("24", "28") && validProductBarcode(it) }
         ?.substring(7, 12)?.toIntOrNull()?.takeIf { it > 0 }
 
-/** Explicit catalog metadata takes precedence over the known 24-prefix weight layout. */
+/** Явный тип каталога приоритетнее известного формата весовой этикетки. */
 internal fun requiresScannedWeight(isWeighted: Boolean?, code: String): Boolean =
     isWeighted ?: (lentaWeightGrams(code) != null)
 
