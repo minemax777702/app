@@ -1,6 +1,6 @@
 {
   "channel": "beta",
   "requestedAt": "2026-11-29",
-  "sourceCommit": "3993596e8216f5494f6ff8ac09f72baccafaef6f",
-  "reason": "Publish compact sync overlay, simplified MCP diagnostics and fixed package units"
+  "sourceCommit": "4f116f62ef1cd1b38818814d838685e3d1e0dd98",
+  "reason": "Admin dashboard, draft editing, session revocation and account file backups"
 }
