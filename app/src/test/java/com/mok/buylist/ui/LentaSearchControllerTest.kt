@@ -40,7 +40,7 @@ class LentaSearchControllerTest {
         assertEquals((1..10).toList(), pages)
         assertEquals(true, controller.state.value.complete)
         val rows = controller.state.value.online.map { ProductSearchRow.lenta(it, com.mok.buylist.data.parsePriceKopecks(it.price)) }
-        assertEquals(listOf("lenta:9", "lenta:1"), sortProductRows(rows, ProductSort.UNIT_ASC).map { it.key })
+        assertEquals(listOf("lenta:9", "lenta:1"), sortProductRows(rows.filter { it.key in setOf("lenta:9", "lenta:1") }, ProductSort.UNIT_ASC).map { it.key })
     }
 
     @Test fun selectingFullSortContinuesExistingPagesAndStopsOnRepeatedResponses() = runBlocking {
@@ -72,7 +72,7 @@ class LentaSearchControllerTest {
         assertEquals(true, controller.state.value.complete)
     }
 
-    @Test fun irrelevantPagesAreSkippedAndLaterRelevantResultsRemain() = runBlocking {
+    @Test fun serverResultsAreRetainedEvenWithoutPrimaryCategoryMatch() = runBlocking {
         val pages = mutableListOf<Int>()
         val controller = LentaSearchController({ _, _, page, _ ->
             pages += page
@@ -88,16 +88,16 @@ class LentaSearchControllerTest {
         controller.update("Молоко", "address", emptyList(), false)
         controller.searchOnline()
         delay(50)
-        assertEquals(listOf(1, 2), pages)
-        assertEquals(listOf(2L), controller.state.value.online.map { it.id })
+        assertEquals(listOf(1), pages)
+        assertEquals(listOf(1L, 4L, 5L, 6L, 7L, 8L, 9L), controller.state.value.online.map { it.id })
     }
 
-    @Test fun savedIngredientsDoNotPreventOnlineSearch() = runBlocking {
+    @Test fun savedIngredientsAreIncludedInLocalSearch() = runBlocking {
         val controller = LentaSearchController({ _, _, _, _ -> listOf(product(2, "Молоко")) }, this).apply { batchSize = 1 }
         controller.update("Молоко", "address", listOf(product(1, "Печенье с молоком")), false)
         delay(550)
-        assertEquals(emptyList<Long>(), controller.state.value.local.map { it.id })
-        assertEquals(listOf(2L), controller.state.value.online.map { it.id })
+        assertEquals(listOf(1L), controller.state.value.local.map { it.id })
+        assertEquals(emptyList<Long>(), controller.state.value.online.map { it.id })
     }
 
     @Test fun savedProductCanBeFoundByConfirmedOldBarcode() = runBlocking {

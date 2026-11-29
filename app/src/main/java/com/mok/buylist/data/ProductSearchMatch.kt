@@ -174,7 +174,7 @@ private fun titleProductType(name: String): String? {
  * as an ingredient, flavor or marketing name. Unknown product nouns retain
  * ordinary word matching, so new/unlisted categories and brands remain searchable.
  */
-internal fun matchesProductName(name: String, query: String): Boolean {
+private fun strictProductMatch(name: String, query: String): Boolean {
     val wanted = searchWords(query)
     if (wanted.isEmpty()) return query.isBlank()
     val words = searchWords(name)
@@ -211,6 +211,28 @@ internal fun matchesProductName(name: String, query: String): Boolean {
     val anchors = substantive.ifEmpty { wanted.indices.toList() }
     if (anchors.none { i -> primaryWords(words).any { matches(i, it) } }) return false
     return wanted.indices.all { i -> words.any { matches(i, it) } }
+}
+
+/** All search terms must match, but category and brand are never exclusion rules. */
+internal fun matchesProductName(name: String, query: String): Boolean {
+    val wanted = searchWords(query)
+    if (wanted.isEmpty()) return query.isBlank()
+    val words = searchWords(name)
+    return wanted.all { term ->
+        words.any { word -> word == term || (term.length >= 2 && word.contains(term)) ||
+            (productTypeByWord[term] != null && productTypeByWord[term] == productTypeByWord[word]) }
+    }
+}
+
+internal fun productSearchRank(name: String, pack: String, query: String): Int {
+    val wanted = searchWords(query)
+    val words = searchWords(name)
+    if (wanted.isEmpty()) return 0
+    if (words == wanted) return 0
+    if (strictProductMatch(name, query)) return 1
+    if (wanted.all { it in words }) return 2
+    if (matchesProductSearch(name, pack, query)) return 3
+    return 4
 }
 
 internal fun isBarcodeSearch(query: String): Boolean {

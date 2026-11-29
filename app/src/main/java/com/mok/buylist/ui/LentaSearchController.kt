@@ -4,6 +4,7 @@ import com.mok.buylist.data.LentaProduct
 import com.mok.buylist.data.nameKeyOf
 import com.mok.buylist.data.matchesProductSearch
 import com.mok.buylist.data.isBarcodeSearch
+import com.mok.buylist.data.productSearchRank
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -65,7 +66,7 @@ internal class LentaSearchController(
         val local = if (onlineOnly || key.length < 2) emptyList() else saved.filter {
             matchesProductSearch(it.name, it.pack, this.query) ||
                 barcodeAliases(it.id).any { alias -> com.mok.buylist.sync.barcodeSearchMatches(alias, key) }
-        }.sortedWith(compareBy<LentaProduct> { nameKeyOf(it.name) }.thenBy { it.id })
+        }.sortedWith(compareBy<LentaProduct> { productSearchRank(it.name, it.pack, trimmed) }.thenBy { nameKeyOf(it.name) }.thenBy { it.id })
         if (!reset) {
             // Saved products and barcode aliases may change while paging.
             // Do not discard the current server cursor or cancel an in-flight request.
@@ -126,9 +127,9 @@ internal class LentaSearchController(
                 val fresh = response.filter { it.id > 0 && it.id !in seenIds }.distinctBy { it.id }
                 nextPage = page + 1
                 seenIds.addAll(fresh.map { it.id })
-                val relevant = fresh.filter { product ->
-                    isBarcodeSearch(query) || matchesProductSearch(product.name, product.pack, query)
-                }
+                // MCP already searches its catalog, including categories and brand aliases
+                // that may not be present in a product's display name.
+                val relevant = fresh
                 // Keep existing IDs excluded from the online add-to-catalog screen.
                 // In combined search, refresh a saved match with the live store result.
                 val current = state.value

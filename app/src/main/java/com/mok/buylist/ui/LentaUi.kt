@@ -87,10 +87,14 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     val state = if (observedState.requestQuery == trimmed && observedState.requestAddress == address) observedState
         else LentaSearchState(pending = trimmed.length >= 2 && address.isNotBlank())
     var sort by rememberSaveable { mutableStateOf(ProductSort.DEFAULT) }
-    val resultRows = remember(state.local, state.online, address, sort, customResults) {
-        sortProductRows(customResults + (state.local + state.online).distinctBy { it.id }.map {
+    val resultRows = remember(state.local, state.online, address, sort, customResults, trimmed) {
+        val rows = customResults + (state.local + state.online).distinctBy { it.id }.map {
             ProductSearchRow.lenta(it, searchCatalogPrice(it, address))
-        }, sort)
+        }
+        val ranked = if (sort == ProductSort.DEFAULT) rows.sortedBy { row ->
+            com.mok.buylist.data.productSearchRank(row.lenta?.name ?: row.custom?.name.orEmpty(), row.lenta?.pack.orEmpty(), trimmed)
+        } else rows
+        sortProductRows(ranked, sort)
     }
     LaunchedEffect(trimmed, address, saved, barcodeRows, onlineOnly, ready) {
         if (ready) controller.update(trimmed, address, saved, onlineOnly, fullSearch = sort != ProductSort.DEFAULT)
