@@ -104,6 +104,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Locate Android SDK cache
+        id: sdk-cache-path
+        shell: bash
+        run: echo "root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?}}" >> "$GITHUB_OUTPUT"
+      - name: Cache Android SDK packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.sdk-cache-path.outputs.root }}/platforms/android-37.0
+            ${{ steps.sdk-cache-path.outputs.root }}/build-tools/37.0.0
+          key: android-sdk-${{ runner.os }}-37.0-v1
       - name: Install required Android SDK packages
         shell: bash
         run: |
@@ -285,6 +296,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Locate Android SDK cache
+        id: sdk-cache-path
+        shell: bash
+        run: echo "root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?}}" >> "$GITHUB_OUTPUT"
+      - name: Cache Android SDK packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.sdk-cache-path.outputs.root }}/platforms/android-37.0
+            ${{ steps.sdk-cache-path.outputs.root }}/build-tools/37.0.0
+          key: android-sdk-${{ runner.os }}-37.0-v1
       - name: Install required Android SDK packages
         shell: bash
         run: |
@@ -336,10 +358,42 @@ jobs:
           export CAPTURE_SUPABASE_KEY="$ANON_KEY"
           python3 "$GITHUB_WORKSPACE/scripts/seed-ui-supabase.py"
           echo "CAPTURE_SUPABASE_KEY=$ANON_KEY" >> "$GITHUB_ENV"
-      - name: Build isolated capture APK
+      - name: Compute isolated capture APK fingerprint
+        id: capture-fingerprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Include tracked Android sources, build configuration and the fixture public key.
+          # Do not include the key itself in cache metadata or logs.
+          fingerprint="$(
+            {
+              git ls-tree -r HEAD -- app gradle gradlew gradlew.bat gradle.properties settings.gradle.kts build.gradle.kts
+              printf '%s' "$CAPTURE_SUPABASE_KEY" | sha256sum
+              printf '%s\n' 'capture-sdk37-jdk25-v1'
+            } | sha256sum | cut -d' ' -f1
+          )"
+          echo "hash=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore previously built isolated capture APK
+        id: capture-apk-cache
+        if: github.ref == 'refs/heads/beta'
+        uses: actions/cache@v4
+        with:
+          path: app/build/outputs/apk/uiCapture/app-uiCapture.apk
+          key: ui-capture-apk-${{ runner.os }}-${{ steps.capture-fingerprint.outputs.hash }}
+      - name: Build isolated capture APK only on cache miss
+        if: steps.capture-apk-cache.outputs.cache-hit != 'true'
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleUiCapture --build-cache
+      - name: Verify capture APK before installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/uiCapture/app-uiCapture.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.mok.buylist.capture'"
+          echo "Capture APK cache hit: ${{ steps.capture-apk-cache.outputs.cache-hit }}" >> "$GITHUB_STEP_SUMMARY"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
