@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProductSearchMatchTest {
+    @Test fun shebaBrandMatchesBothScripts() {
+        assertTrue(matchesProductName("Корм для кошек SHEBA", "Sheba"))
+        assertTrue(matchesProductName("Корм для кошек Шеба", "Sheba"))
+        assertTrue(matchesProductName("Корм для кошек SHEBA", "Шеба"))
+        assertFalse(matchesProductName("Корм для кошек Whiskas", "Sheba"))
+    }
+
     @Test fun ingredientOnlyMatchesAreExcluded() {
         assertFalse(matchesProductName("Печенье со сгущённым молоком", "молоко"))
         assertFalse(matchesProductName("Шоколад с молоком", "молоко"))

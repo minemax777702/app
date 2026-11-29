@@ -36,6 +36,7 @@ internal class LentaSearchController(
     private val scope: CoroutineScope,
     private val barcodeAliases: (Long) -> Set<String> = { emptySet() },
 ) {
+    internal var batchSize = 20
     val state = MutableStateFlow(LentaSearchState())
     private var job: Job? = null
     private var query = ""
@@ -108,6 +109,7 @@ internal class LentaSearchController(
         var skipped = 0
         var repeatedPages = 0
         var pagesThisBatch = 0
+        var addedThisBatch = 0
         try {
             while (true) {
                 coroutineContext.ensureActive()
@@ -139,24 +141,25 @@ internal class LentaSearchController(
                     pagesLoaded = page,
                 )
                 if (fresh.isEmpty()) repeatedPages++ else repeatedPages = 0
+                addedThisBatch += added.size
                 if (added.isEmpty()) skipped++ else skipped = 0
                 // No total-page limit: even five consecutive irrelevant pages may
                 // precede a relevant product. Only identical/overlapping pages with
                 // no new IDs trigger a recoverable guard in full search.
-                if (fullSearch && repeatedPages >= 5) {
+                if ((fullSearch || batchSize > 1) && repeatedPages >= 5) {
                     state.value = state.value.copy(loading = false, stalled = true, hasMore = true)
                     return
                 }
-                if (!fullSearch && (added.isNotEmpty() || skipped >= 5)) {
+                if (!fullSearch && (addedThisBatch >= batchSize || isBarcodeSearch(query) && added.isNotEmpty() || (batchSize == 1 && skipped >= 5))) {
                     state.value = state.value.copy(loading = false, hasMore = true)
                     return
                 }
                 // A batch is resumable, not a limit on the total number of pages.
-                if (fullSearch && pagesThisBatch >= 30) {
+                if (pagesThisBatch >= 30) {
                     state.value = state.value.copy(loading = false, paused = true, hasMore = true)
                     return
                 }
-                if (fullSearch) delay(100)
+                if (fullSearch || batchSize > 1) delay(100)
             }
         } catch (e: CancellationException) {
             throw e

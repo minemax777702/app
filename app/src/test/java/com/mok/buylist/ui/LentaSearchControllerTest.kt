@@ -10,6 +10,20 @@ import org.junit.Test
 class LentaSearchControllerTest {
     private fun product(id: Long, name: String) = LentaProduct(id, name, "", "", "1", "card", "", "address", storeId = 7)
 
+    @Test fun ordinarySearchAccumulatesTwentyResultsAcrossSmallPages() = runBlocking {
+        val pages = mutableListOf<Int>()
+        val controller = LentaSearchController({ _, _, page, _ ->
+            pages += page
+            listOf(product(page * 2L, "Корм SHEBA"), product(page * 2L + 1, "Корм Шеба"))
+        }, this)
+        controller.update("Sheba", "address", emptyList(), false)
+        controller.searchOnline()
+        delay(1600)
+        assertEquals((1..10).toList(), pages)
+        assertEquals(20, controller.state.value.online.size)
+        assertFalse(controller.state.value.loading)
+    }
+
     @Test fun fullSearchLoadsAllPagesIncludingCheaperLaterResults() = runBlocking {
         val pages = mutableListOf<Int>()
         val controller = LentaSearchController({ _, _, page, _ ->
@@ -20,7 +34,7 @@ class LentaSearchControllerTest {
                 9 -> listOf(product(9, "Молоко 1 л").copy(price = "110"))
                 else -> emptyList()
             }
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", emptyList(), false, fullSearch = true)
         delay(1800)
         assertEquals((1..10).toList(), pages)
@@ -34,7 +48,7 @@ class LentaSearchControllerTest {
         val controller = LentaSearchController({ _, _, page, _ ->
             pages += page
             listOf(product(1, "Молоко"))
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", emptyList(), false)
         controller.searchOnline()
         delay(50)
@@ -50,7 +64,7 @@ class LentaSearchControllerTest {
         val saved = product(1, "Молоко 1 л").copy(price = "200")
         val controller = LentaSearchController({ _, _, page, _ ->
             if (page == 1) listOf(saved.copy(price = "100")) else emptyList()
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", listOf(saved), false, fullSearch = true)
         delay(800)
         assertEquals("100", controller.state.value.local.single().price)
@@ -70,7 +84,7 @@ class LentaSearchControllerTest {
                 2 -> listOf(product(2, "Молоко 1 л"), product(3, "Шоколад с молоком"))
                 else -> emptyList()
             }
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("Молоко", "address", emptyList(), false)
         controller.searchOnline()
         delay(50)
@@ -79,7 +93,7 @@ class LentaSearchControllerTest {
     }
 
     @Test fun savedIngredientsDoNotPreventOnlineSearch() = runBlocking {
-        val controller = LentaSearchController({ _, _, _, _ -> listOf(product(2, "Молоко")) }, this)
+        val controller = LentaSearchController({ _, _, _, _ -> listOf(product(2, "Молоко")) }, this).apply { batchSize = 1 }
         controller.update("Молоко", "address", listOf(product(1, "Печенье с молоком")), false)
         delay(550)
         assertEquals(emptyList<Long>(), controller.state.value.local.map { it.id })
@@ -91,7 +105,7 @@ class LentaSearchControllerTest {
         val controller = LentaSearchController({ _, _, page, _ ->
             requests += page
             emptyList()
-        }, this) { id -> if (id == 7L) setOf("4607078115610") else emptySet() }
+        }, this) { id -> if (id == 7L) setOf("4607078115610") else emptySet() }.apply { batchSize = 1 }
         val saved = product(7, "Молоко").copy(ean = "4607078115627")
         controller.update("4607078115610", "address", listOf(saved), false)
         delay(550)
@@ -108,7 +122,7 @@ class LentaSearchControllerTest {
                 2 -> listOf(product(2, "Молоко"))
                 else -> emptyList()
             }
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", listOf(product(1, "Молоко")), false)
         controller.searchOnline()
         delay(50)
@@ -125,7 +139,7 @@ class LentaSearchControllerTest {
                 3 -> listOf(product(2, "Молоко"))
                 else -> emptyList()
             }
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", emptyList(), false)
         controller.searchOnline()
         delay(50)
@@ -145,7 +159,7 @@ class LentaSearchControllerTest {
         val controller = LentaSearchController({ _, _, page, _ ->
             requests += page
             listOf(product(1, "Молоко"))
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", emptyList(), false)
         controller.searchOnline()
         delay(50)
@@ -167,7 +181,7 @@ class LentaSearchControllerTest {
                 6 -> listOf(product(6, "Молоко новое"))
                 else -> emptyList()
             }
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", saved, false)
         controller.searchOnline()
         delay(50)
@@ -188,7 +202,7 @@ class LentaSearchControllerTest {
             if (page <= 12) listOf(product(page.toLong(), "Молоко"))
             else if (page == 13) listOf(product(13, "Молоко новое"))
             else emptyList()
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", saved, false)
         controller.searchOnline()
         delay(50)
@@ -213,7 +227,7 @@ class LentaSearchControllerTest {
                 4 -> listOf(product(2, "Молоко"))
                 else -> emptyList()
             }
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", listOf(product(1, "Молоко")), false)
         controller.searchOnline()
         delay(50)
@@ -230,7 +244,7 @@ class LentaSearchControllerTest {
                 2 -> listOf(product(2, "Молоко"), product(3, "Молоко"))
                 else -> emptyList()
             }
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", listOf(product(1, "Молоко")), false)
         delay(550)
         assertEquals(emptyList<Int>(), requests)
@@ -255,7 +269,7 @@ class LentaSearchControllerTest {
                 2 -> listOf(product(2, "Молоко"))
                 else -> emptyList()
             }
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", emptyList(), false)
         controller.searchOnline()
         delay(50)
@@ -274,7 +288,7 @@ class LentaSearchControllerTest {
         val controller = LentaSearchController({ _, _, page, _ ->
             requests += page
             listOf(product(page.toLong(), "Молоко"))
-        }, this) { aliases }
+        }, this) { aliases }.apply { batchSize = 1 }
         controller.update("4601234567893", "address", emptyList(), false)
         controller.searchOnline()
         delay(50)
@@ -292,7 +306,7 @@ class LentaSearchControllerTest {
             requests += query
             if (query == "старый") delay(300)
             listOf(product(if (query == "новый") 2 else 1, query))
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("старый", "address", emptyList(), false)
         delay(550)
         controller.update("новый", "address", emptyList(), false)
@@ -306,7 +320,7 @@ class LentaSearchControllerTest {
         val controller = LentaSearchController({ _, _, page, _ ->
             pages += page
             listOf(product(1, "Молоко"))
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", emptyList(), false)
         assertEquals(true, controller.state.value.pending)
         controller.stop()
@@ -331,7 +345,7 @@ class LentaSearchControllerTest {
                 page == 2 -> listOf(product(2, "Молоко"))
                 else -> emptyList()
             }
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", emptyList(), false)
         controller.searchOnline()
         delay(50)
@@ -353,7 +367,7 @@ class LentaSearchControllerTest {
         val controller = LentaSearchController({ _, _, _, _ ->
             delay(300)
             listOf(product(1, "Молоко"))
-        }, this)
+        }, this).apply { batchSize = 1 }
         controller.update("молоко", "address", emptyList(), false)
         controller.searchOnline()
         delay(50)

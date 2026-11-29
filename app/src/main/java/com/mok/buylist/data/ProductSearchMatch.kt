@@ -4,8 +4,10 @@ private val searchToken = Regex("""[\p{L}\p{N}]+""")
 private val quotedName = Regex("""«[^»]*»|"[^"]*"|„[^“]*“|“[^”]*”""")
 private val ingredientMarkers = setOf("с", "со", "из", "без", "на", "для", "под", "в", "во")
 
+private val brandAliases = mapOf("шеба" to "sheba", "шиба" to "sheba")
+
 private fun searchWords(value: String): List<String> =
-    searchToken.findAll(value.lowercase().replace('ё', 'е')).map { it.value }.toList()
+    searchToken.findAll(value.lowercase().replace('ё', 'е')).map { brandAliases[it.value] ?: it.value }.toList()
 
 // Product nouns, not brands or exclusions specific to a search phrase.
 // Explicit inflections avoid treating adjectives ("молочный") as product types.
@@ -178,6 +180,11 @@ internal fun matchesProductName(name: String, query: String): Boolean {
     val words = searchWords(name)
     if (words.isEmpty()) return false
 
+    // A brand-only search must not depend on the primary product noun or prepositions.
+    if (wanted.all { term -> term.any { it in 'a'..'z' } }) {
+        return wanted.indices.all { i -> words.any { word -> word == wanted[i] ||
+            (i == wanted.lastIndex && wanted[i].length >= 2 && word.startsWith(wanted[i])) } }
+    }
     val requestedType = primaryProductType(wanted, allowPrefix = true)
     val actualType = titleProductType(name)
     if (requestedType != null && actualType != requestedType) return false
