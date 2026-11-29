@@ -6,6 +6,29 @@ import org.junit.Test
 
 /** Anonymized purchase fixture: Lenta, 2026-11-29. Prices in kopecks. */
 class ReceiptRegressionTest {
+    @Test fun correctionPreservesPurchaseIdentityAndUsesPaidPriceAndQuantity() {
+        val item = ShoppingItem(name = "Корм SHEBA", productId = 680702L)
+        val product = LentaProduct(680702L, item.name, "", "75г", "34.99", "card", "", "address")
+        val original = purchaseEvent(item, product, 10L, "buyer", storeId = lentaStoreId())
+        val before = checkNotNull(decodePurchaseEvent(original))
+        val amended = checkNotNull(amendPurchaseEvent(original, 3315L, lentaStoreId(), 20L, quantity = 2))
+        val after = checkNotNull(decodePurchaseEvent(amended))
+        assertEquals(before.id, after.id)
+        assertEquals(before.boughtAt, after.boughtAt)
+        assertEquals(2, after.quantity)
+        assertEquals(3315L, after.unitPrice)
+        assertEquals(6630L, calculateShoppingTotals(listOf(PricedLine(after.quantity, true, after.unitPrice))).total.kopecks)
+        assertEquals("34.99", product.price)
+        assertNull(amendPurchaseEvent(original, 3315L, lentaStoreId(), 20L, quantity = 0))
+        assertNull(amendPurchaseEvent(original, 3315L, lentaStoreId(), 20L, weightGrams = 832))
+
+        val shrimp = ShoppingItem(name = "Креветки", productId = 664884L, weightGrams = 832)
+        val old = purchaseEvent(shrimp, null, 10L, "buyer", priceOverride = 74999L)
+        val corrected = checkNotNull(decodePurchaseEvent(checkNotNull(
+            amendPurchaseEvent(old, 48900L, lentaStoreId(), 20L, weightGrams = 832))))
+        assertEquals(40685L, priceForWeight(checkNotNull(corrected.unitPrice), checkNotNull(corrected.weightGrams)))
+    }
+
     @Test fun realReceiptWeightLinesRoundToPaidKopecks() {
         assertEquals(2729L, priceForWeight(4999, 546))
         assertEquals(52733L, priceForWeight(50999, 1034))

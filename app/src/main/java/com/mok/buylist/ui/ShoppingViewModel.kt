@@ -360,8 +360,8 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     }
 
     fun amendPurchase(eventId: String, unitPrice: Long?, storeName: String,
-        onResult: (String?) -> Unit) {
-        viewModelScope.launch { onResult(repository.amendPurchase(eventId, unitPrice, storeName)) }
+        quantity: Int? = null, weightGrams: Int? = null, onResult: (String?) -> Unit) {
+        viewModelScope.launch { onResult(repository.amendPurchase(eventId, unitPrice, storeName, quantity, weightGrams)) }
     }
 
     fun addManualProduct(name: String, barcode: String, estimatedPriceKopecks: Long?, isWeighted: Boolean,

@@ -653,8 +653,11 @@ class ShoppingRepository(
      * Correct an existing purchase in-place without changing event ID or boughtAt.
      * The revision timestamp makes the corrected version win when QR snapshots merge.
      */
-    suspend fun amendPurchase(eventId: String, unitPrice: Long?, storeName: String): String? {
+    suspend fun amendPurchase(eventId: String, unitPrice: Long?, storeName: String,
+        quantity: Int? = null, weightGrams: Int? = null): String? {
         if (unitPrice != null && unitPrice < 0) return "Неверная цена"
+        if (quantity != null && quantity !in 1..999) return "Неверное количество"
+        if (weightGrams != null && weightGrams !in 1..999000) return "Неверный вес"
         val normalizedStore = normalizeName(storeName).take(100)
         return db.withTransaction {
             val bought = dao.getBought().firstOrNull {
@@ -673,9 +676,11 @@ class ShoppingRepository(
                 store.id
             }
             if (bought != null) {
-                val amended = amendPurchaseEvent(bought.purchaseEvent, unitPrice, storeId, now)
-                    ?: return@withTransaction "Событие покупки повреждено"
-                dao.updateItem(bought.copy(purchaseEvent = amended, updatedAt = now))
+                val amended = amendPurchaseEvent(bought.purchaseEvent, unitPrice, storeId, now, quantity, weightGrams)
+                    ?: return@withTransaction "Не удалось изменить покупку"
+                val corrected = checkNotNull(decodePurchaseEvent(amended))
+                dao.updateItem(bought.copy(purchaseEvent = amended, updatedAt = now,
+                    quantity = corrected.quantity, weightGrams = corrected.weightGrams))
                 decodePurchaseEvent(amended)?.let { event ->
                     attachBoughtProductToStore(storeId, when {
                         event.customProductId.isNotBlank() -> customKey(event.customProductId)
@@ -686,11 +691,15 @@ class ShoppingRepository(
                 return@withTransaction null
             }
             if (archive == null) return@withTransaction "Покупка не найдена"
-            val updatedEvents = archive.events.map { encoded ->
-                if (decodePurchaseEvent(encoded)?.id != eventId) encoded
-                else amendPurchaseEvent(encoded, unitPrice, storeId, now) ?: encoded
-            }
-            dao.updateArchived(archive.copy(purchaseEvents = updatedEvents.joinToString("\n")))
+            val index = archive.events.indexOfFirst { decodePurchaseEvent(it)?.id == eventId }
+            if (index < 0) return@withTransaction "Покупка не найдена"
+            val amended = amendPurchaseEvent(archive.events[index], unitPrice, storeId, now, quantity, weightGrams)
+                ?: return@withTransaction "Не удалось изменить покупку"
+            val corrected = checkNotNull(decodePurchaseEvent(amended))
+            val updatedEvents = archive.events.toMutableList().apply { set(index, amended) }
+            val updatedCounts = archive.counts.toMutableList().apply { set(index, corrected.quantity) }
+            dao.updateArchived(archive.copy(purchaseEvents = updatedEvents.joinToString("\n"),
+                quantities = updatedCounts.joinToString("\n")))
             updatedEvents.firstNotNullOfOrNull { encoded ->
                 decodePurchaseEvent(encoded)?.takeIf { it.id == eventId }
             }?.let { event ->

@@ -119,10 +119,14 @@ internal fun decodePurchaseEvent(encoded: String): PurchaseEvent? = runCatching 
 }.getOrNull()
 
 /** Preserve immutable event ID and purchase time when correcting the paid price or shop. */
-internal fun amendPurchaseEvent(encoded: String, unitPrice: Long?, storeId: String, revisedAt: Long): String? {
+internal fun amendPurchaseEvent(encoded: String, unitPrice: Long?, storeId: String, revisedAt: Long,
+    quantity: Int? = null, weightGrams: Int? = null): String? {
     if (unitPrice != null && unitPrice < 0) return null
     val event = decodePurchaseEvent(encoded) ?: return null
+    if (quantity != null && (quantity !in 1..999 || (event.weightGrams != null && quantity != 1))) return null
+    if (weightGrams != null && (event.weightGrams == null || weightGrams !in 1..999000)) return null
     return encodePurchaseEvent(event.copy(unitPrice = unitPrice, storeId = storeId,
+        quantity = quantity ?: event.quantity, weightGrams = weightGrams ?: event.weightGrams,
         revisedAt = maxOf(revisedAt, event.revisedAt + 1)))
 }
 

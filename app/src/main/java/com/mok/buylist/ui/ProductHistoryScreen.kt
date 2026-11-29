@@ -451,6 +451,13 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             })
     }
     editingPurchase?.let { row ->
+        val weighted = row.weightGrams != null
+        var amountText by remember(row.id) { mutableStateOf(if (weighted)
+            BigDecimal.valueOf(row.weightGrams!!.toLong(), 3).stripTrailingZeros().toPlainString()
+            else row.quantity.toString()) }
+        val quantity = if (weighted) null else amountText.toIntOrNull()?.takeIf { it in 1..999 }
+        val grams = if (weighted && amountText.isNotBlank()) com.mok.buylist.data.parseWeightGrams(amountText) else null
+        val validAmount = if (weighted) grams != null else quantity != null
         val parsed = if (purchasePrice.isBlank()) null
             else com.mok.buylist.data.parsePriceKopecks(purchasePrice)
         val fixedLenta = row.productKey.startsWith("lenta:") &&
@@ -460,18 +467,23 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             onDismissRequest = { if (!savingPurchase) editingPurchase = null },
             required = savingPurchase,
             hasUnsavedChanges = parsed != row.unitPrice || (purchasePrice.isNotBlank() && parsed == null) ||
-                (!fixedLenta && purchaseStore?.id.orEmpty() != row.storeId),
+                (!fixedLenta && purchaseStore?.id.orEmpty() != row.storeId) ||
+                (if (weighted) grams != row.weightGrams else quantity != row.quantity),
             containerColor = p.sheet,
-            title = { SheetHeader("Цена и магазин") }, minBodyHeight = 430.dp,
+            title = { SheetHeader("Редактировать покупку") }, minBodyHeight = 430.dp,
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(row.name, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Text(formatter.format(Instant.ofEpochMilli(row.at).atZone(zone)), color = p.textSecondary, fontSize = 12.sp)
+                    SheetTextField(amountText, { amountText = it; purchaseError = null },
+                        if (weighted) "Вес, кг" else "Количество, шт.",
+                        keyboardOptions = KeyboardOptions(keyboardType = if (weighted) KeyboardType.Decimal else KeyboardType.Number),
+                        isError = !validAmount)
                     SheetTextField(purchasePrice, { purchasePrice = it; purchaseError = null; purchasePriceRevision++ },
                         if (row.weightGrams != null) "Цена за кг, ₽" else "Цена за единицу, ₽",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         isError = purchasePrice.isNotBlank() && parsed == null)
-                    Text("Неуказанная цена не участвует в расчёте расходов.", color = p.textSecondary, fontSize = 12.sp)
+                    Text("Укажите фактическую цену из чека. Цена каталога не изменится. Неуказанная цена не участвует в расходах.", color = p.textSecondary, fontSize = 12.sp)
                     if (fixedLenta) {
                         SheetFixedValue("Магазин", "Лента")
                     } else {
@@ -496,11 +508,12 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             },
             confirmButton = {
                 SheetActionButton(
-                    enabled = !savingPurchase && (purchasePrice.isBlank() || parsed != null),
+                    enabled = !savingPurchase && validAmount && (purchasePrice.isBlank() || parsed != null),
                     onClick = {
                         savingPurchase = true
                         viewModel.amendPurchase(row.id, parsed,
-                            if (fixedLenta) "Лента" else purchaseStore?.name.orEmpty()
+                            if (fixedLenta) "Лента" else purchaseStore?.name.orEmpty(),
+                            quantity = quantity, weightGrams = grams
                         ) { error ->
                             savingPurchase = false
                             if (error == null) editingPurchase = null
