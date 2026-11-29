@@ -36,6 +36,7 @@ LEGACY_SHA = "4da8b606fb75aebf0b2bded0514d74a08e1c0702"
 MIGRATION_CAPTURE_BLOB = "e70040792c55e0bd67cba378436362d00f0a7f85"
 UI_FILES = {
     "SupabasePanel.kt": {"groups"},
+    "McpDiagnosticPanel.kt": {"groups"},
     "PasskeySheet.kt": {"profile", "onboarding", "groups"},
     "ProfileDialog.kt": {"profile", "onboarding", "groups"},
     "SyncScreen.kt": {"profile", "onboarding", "groups"},
@@ -115,7 +116,7 @@ def unit_affected(path, migration=False):
         return {"update", "ui"}
     if path.startswith(BASE + "cloud/") or path.startswith("supabase/"):
         return {"cloud", "sync", "ui"}
-    if path == BASE + "ui/SupabasePanel.kt":
+    if path in {BASE + "ui/SupabasePanel.kt", BASE + "ui/McpDiagnosticPanel.kt"}:
         return {"cloud", "ui"}
     if path.startswith(BASE + "ui/") and path.removeprefix(BASE + "ui/") in UI_FILES:
         return {"ui", "root"} | ({"data"} if ui_affected(path) & {"shopping", "catalog", "stores", "archive", "stats"} else set())
