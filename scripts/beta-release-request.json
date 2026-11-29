@@ -1,6 +1,6 @@
 {
   "channel": "beta",
   "requestedAt": "2026-11-29",
-  "sourceCommit": "652f8a45e13dc63031b1d792d6180dcef8aede49",
-  "reason": "Publish weighted Lenta products with per-kilogram pricing and arbitrary purchase weight"
+  "sourceCommit": "3993596e8216f5494f6ff8ac09f72baccafaef6f",
+  "reason": "Publish compact sync overlay, simplified MCP diagnostics and fixed package units"
 }
