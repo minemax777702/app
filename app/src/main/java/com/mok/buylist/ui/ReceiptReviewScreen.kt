@@ -1,0 +1,263 @@
+package com.mok.buylist.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mok.buylist.data.*
+import com.mok.buylist.ui.theme.LocalPalette
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun ReceiptReviewScreen(archive: ArchivedList, viewModel: ShoppingViewModel, onBack: () -> Unit) {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var document by remember(archive.uid) { mutableStateOf<ReceiptDocument?>(null) }
+    var pending by remember(archive.uid) { mutableStateOf<ReceiptDocument?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var choosing by remember { mutableStateOf<Int?>(null) }
+    var confirmation by remember { mutableStateOf<Pair<ArchivedList, List<ReceiptChange>>?>(null) }
+    var detach by remember { mutableStateOf(false) }
+    var scanner by remember { mutableStateOf(false) }
+    var qr by remember { mutableStateOf("") }
+    val lentaCodes by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
+    val ownCodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
+    val codes = remember(lentaCodes, ownCodes) {
+        lentaCodes.filterNot { it.deleted }.groupBy { "lenta:" + it.productId }.mapValues { (_, rows) -> rows.map { it.code }.toSet() } +
+            ownCodes.filterNot { it.deleted }.groupBy { "custom:" + it.productId }.mapValues { (_, rows) -> rows.map { it.code }.toSet() }
+    }
+    LaunchedEffect(archive.uid) {
+        try { document = viewModel.attachedReceipt(archive.uid) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { message = "Не удалось прочитать сохранённый чек" }
+        finally { busy = false }
+    }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !busy) scope.launch {
+            busy = true; message = null
+            try {
+                pending = withContext(Dispatchers.IO) {
+                    val stream = context.contentResolver.openInputStream(uri) ?: error("Файл недоступен")
+                    stream.use { input ->
+                        val bytes = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val size = input.read(buffer)
+                            if (size < 0) break
+                            require(bytes.size() + size <= 2_000_000) { "Слишком большой файл" }
+                            bytes.write(buffer, 0, size)
+                        }
+                        parseReceiptJson(bytes.toString("UTF-8").removePrefix("\uFEFF"))
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = e.message?.take(200) ?: "Не удалось импортировать чек" }
+            finally { busy = false }
+        }
+    }
+    val lines = remember(document) { document?.let(::receiptLines).orEmpty() }
+    val candidates = remember(archive, codes) { receiptCandidates(archive, codes) }
+    val suggested = remember(lines, candidates) { suggestedReceiptMatches(lines, candidates) }
+    val overrides = remember(document?.key) { mutableStateMapOf<Int, String>() }
+    val excluded = remember(document?.key) { mutableStateMapOf<Int, Boolean>() }
+    val mapping = suggested + overrides
+    val comparisons = lines.mapIndexed { index, line ->
+        val key = mapping[index]
+        val candidate = candidates.firstOrNull { it.key == key && mapping.values.count { value -> value == key } == 1 }
+        compareReceiptLine(line, candidate)
+    }
+    val changes = comparisons.flatMapIndexed { index, result ->
+        if (result.differs && excluded[index] != true) result.changes.orEmpty() else emptyList()
+    }
+    val missing = comparisons.count { it.candidate == null }
+    val differences = comparisons.count { it.differs }
+    val unmatched = candidates.filter { candidate -> comparisons.none { it.candidate?.key == candidate.key } }
+    fun amount(line: ReceiptLine): String = line.amount.stripTrailingZeros().toPlainString().replace('.', ',') +
+        when (line.unit) { 0 -> " шт."; 11 -> " кг"; else -> " ед. (код ${line.unit})" }
+    fun oldAmount(candidate: ReceiptCandidate): String = if (candidate.weighted) formatUiWeight(candidate.grams.toLong())
+        else "${candidate.quantity} шт."
+    fun openService(url: String) {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        catch (_: Exception) { message = "Не удалось открыть браузер" }
+    }
+    fun copyQr() {
+        if (qr.isNotBlank()) {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("QR чека", qr))
+        }
+    }
+
+    BackHandler(enabled = !busy, onBack = onBack)
+    Column(Modifier.fillMaxSize().background(p.background).navigationBarsPadding()) {
+        SubScreenHeader("Сверка чека", { if (!busy) onBack() })
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (busy) item { FreshCutLoading("Обработка чека…", compact = true) }
+            if (document == null) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Откройте чек, скачайте JSON и добавьте его к этому походу.", color = p.textSecondary, fontSize = 14.sp)
+                        FreshCutSecondaryButton(if (qr.isBlank()) "Сканировать QR чека" else "Сканировать другой чек", { scanner = true }, enabled = !busy)
+                        if (qr.isNotBlank()) Text("QR распознан. При открытии сервиса строка будет скопирована. Вставьте её во вкладку «Строка».", color = p.textSecondary, fontSize = 13.sp)
+                        FreshCutSecondaryButton("Проверка чека", { copyQr(); openService("https://proverkacheka.com/") }, enabled = !busy)
+                        FreshCutSecondaryButton("Такском", { openService("https://receipt.taxcom.ru/") }, enabled = !busy)
+                        SheetActionButton(enabled = !busy, onClick = { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
+                            Text("Импортировать JSON")
+                        }
+                    }
+                }
+            } else {
+                item {
+                    val receipt = document!!
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.featureCardRadius)).background(p.card).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(receipt.seller.ifBlank { "Кассовый чек" }, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                        Text(receipt.date, color = p.textSecondary, fontSize = 12.sp)
+                        FreshCutDetailLine("По чеку", formatUiMoney(receipt.total))
+                        FreshCutDetailLine("В архиве", formatUiMoney(archivedPurchaseTotal(archive).kopecks))
+                        Text("Расхождений: $differences · Без соответствия: $missing", color = if (differences > 0) p.error else p.accent, fontSize = 14.sp)
+                        TextButton(onClick = { detach = true }, enabled = !busy) { Text("Открепить чек", color = p.textSecondary) }
+                    }
+                }
+                itemsIndexed(lines, key = { index, _ -> index }) { index, line ->
+                    val result = comparisons[index]
+                    val candidate = result.candidate
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.nestedRadius))
+                        .background(if (result.differs) p.error.copy(alpha = 0.08f) else p.card).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(line.name, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Чек: ${amount(line)} × ${formatUiMoney(line.price)} = ${formatUiMoney(line.sum)}", color = p.text, fontSize = 13.sp)
+                        if (candidate != null) {
+                            Text("Архив: ${candidate.name}", color = p.textSecondary, fontSize = 12.sp)
+                            val oldPrices = candidate.events.map { it.unitPrice }.distinct()
+                                .joinToString(" / ") { it?.let(::formatUiMoney) ?: "Без цены" }
+                            Text("${oldAmount(candidate)} × $oldPrices = ${candidate.sum?.let(::formatUiMoney) ?: "Без цены"}",
+                                color = if (result.differs) p.error else p.textSecondary, fontSize = 13.sp)
+                        }
+                        Text(result.issue ?: if (result.differs) "Есть расхождение" else "Совпадает",
+                            color = if (result.differs) p.error else p.accent, fontSize = 12.sp)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { choosing = index }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                                Text(if (candidate == null) "Выбрать товар" else "Изменить соответствие", color = p.text)
+                            }
+                            if (result.differs && result.changes != null) {
+                                Checkbox(checked = excluded[index] != true, enabled = !busy,
+                                    onCheckedChange = { excluded[index] = !it })
+                                Text("Исправить", color = p.text, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                if (unmatched.isNotEmpty()) {
+                    item { FreshCutSectionTitle("Только в архиве") }
+                    itemsIndexed(unmatched, key = { _, candidate -> "extra:" + candidate.key }) { _, candidate ->
+                        Text("${candidate.name} · ${oldAmount(candidate)}", color = p.textSecondary, fontSize = 13.sp)
+                    }
+                }
+                item { Text("Позиции без соответствия не добавляются и не удаляются автоматически. Цена каталога не изменится.",
+                    color = p.textSecondary, fontSize = 12.sp) }
+            }
+            message?.let { issue -> item { Text(issue, color = p.text, fontSize = 14.sp) } }
+        }
+        if (document != null) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            SheetActionButton(enabled = !busy && changes.isNotEmpty(), onClick = { confirmation = archive to changes.toList() }) {
+                Text("Применить исправления · ${changes.size}")
+            }
+        }
+    }
+    if (scanner) ReceiptQrSheet(onDismiss = { scanner = false }, onCode = { code -> qr = code; scanner = false })
+    pending?.let { receipt ->
+        AppSheet(onDismissRequest = { pending = null }, containerColor = p.sheet,
+            title = { SheetHeader("Прикрепить чек?") },
+            text = { Text("${receipt.seller}\n${receipt.date}\n${formatUiMoney(receipt.total)} · ${receipt.lines.size} позиций\n\nПроверьте, что чек относится к выбранному походу.", color = p.text) },
+            confirmButton = { SheetActionButton(onClick = {
+                pending = null
+                scope.launch {
+                    busy = true
+                    try {
+                        val error = viewModel.attachReceipt(archive.uid, receipt)
+                        if (error == null) document = receipt else message = error
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { message = "Не удалось прикрепить чек" }
+                    finally { busy = false }
+                }
+            }) { Text("Прикрепить") } })
+    }
+    choosing?.let { index ->
+        val line = lines.getOrNull(index)
+        if (line != null) AppSheet(onDismissRequest = { choosing = null }, containerColor = p.sheet,
+            title = { SheetHeader("Выберите товар") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(line.name, color = p.text, fontWeight = FontWeight.SemiBold)
+                    FreshCutSecondaryButton("Нет соответствия", { overrides[index] = ""; choosing = null })
+                    val available = candidates.filter { candidate -> candidate.weighted == line.weighted &&
+                        mapping.none { (other, key) -> other != index && key == candidate.key } }
+                        .sortedBy { receiptMatchRank(line, it) }
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                        itemsIndexed(available, key = { _, candidate -> candidate.key }) { _, candidate ->
+                            TextButton(onClick = { overrides[index] = candidate.key; choosing = null }) {
+                                Text("${candidate.name} · ${oldAmount(candidate)}", color = p.text)
+                            }
+                        }
+                    }
+                }
+            }, confirmButton = null)
+    }
+    confirmation?.let { (expected, selected) ->
+        AppSheet(onDismissRequest = { confirmation = null }, containerColor = p.sheet,
+            title = { SheetHeader("Исправить покупки?") },
+            text = { Text("Будут изменены ${selected.size} записей в архиве. Остальные покупки и каталог сохранятся.", color = p.text) },
+            confirmButton = { SheetActionButton(onClick = {
+                confirmation = null
+                scope.launch {
+                    busy = true
+                    try { message = viewModel.applyReceiptCorrections(expected, selected) ?: "Исправления сохранены" }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { message = "Не удалось сохранить изменения" }
+                    finally { busy = false }
+                }
+            }) { Text("Исправить") } })
+    }
+    if (detach) AppSheet(onDismissRequest = { detach = false }, containerColor = p.sheet,
+        title = { SheetHeader("Открепить чек?") },
+        text = { Text("Чек будет удалён с устройства. Уже исправленные покупки останутся в архиве.", color = p.text) },
+        confirmButton = { SheetActionButton(destructive = true, onClick = {
+            detach = false
+            scope.launch {
+                busy = true
+                try {
+                    if (viewModel.detachReceipt(archive.uid)) { document = null; message = null }
+                    else message = "Не удалось открепить чек"
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { message = "Не удалось открепить чек" }
+                finally { busy = false }
+            }
+        }) { Text("Открепить") } })
+}

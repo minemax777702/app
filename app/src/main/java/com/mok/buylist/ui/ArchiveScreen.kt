@@ -98,6 +98,7 @@ fun ArchiveScreen(
     val archiveListState = rememberLazyListState()
     var expandedId by rememberSaveable(initiallyExpandedId) { mutableStateOf(initiallyExpandedId) }
     var pendingDelete by remember { mutableStateOf<ArchivedList?>(null) }
+    var receiptUid by rememberSaveable { mutableStateOf<String?>(null) }
     var details by remember { mutableStateOf<Pair<ArchivedList, Int>?>(null) }
     var selectedProduct by rememberSaveable { mutableStateOf<String?>(null) }
     var skippedForRepeat by rememberSaveable(expandedId) { mutableStateOf(arrayListOf<Int>()) }
@@ -107,6 +108,11 @@ fun ArchiveScreen(
     val now = remember { System.currentTimeMillis() }
     val userNames = remember(users) { users.associate { it.id to it.name } }
     val multiUser = users.size > 1
+    val receiptArchive = archive.firstOrNull { it.uid == receiptUid }
+    if (receiptArchive != null) {
+        ReceiptReviewScreen(receiptArchive, viewModel, onBack = { receiptUid = null })
+        return
+    }
     if (selectedProduct != null) {
         ProductDetailsScreen(selectedProduct!!, remember(allArchive, bought) { expensePurchases(allArchive, bought) },
             users, viewModel, onBack = { selectedProduct = null }, navigation = navigation)
@@ -160,6 +166,7 @@ fun ArchiveScreen(
                             }
                         },
                         onDelete = { pendingDelete = list },
+                        onReceipt = { receiptUid = list.uid },
                         onInfo = { index -> details = list to index },
                         buyers = remember(list) { listBuyers(list) },
                         userNames = userNames,
@@ -246,6 +253,7 @@ private fun ArchiveCard(
     onToggle: () -> Unit,
     onRepeat: () -> Unit,
     onDelete: () -> Unit,
+    onReceipt: () -> Unit,
     onInfo: (Int) -> Unit,
     /** Кто купил: один человек подписывается на самом списке, несколько — на товарах. */
     buyers: ListBuyers,
@@ -309,6 +317,7 @@ private fun ArchiveCard(
                 Text(amount, color = p.text, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold)
             }
             if (expanded) {
+                FreshCutSecondaryButton("Сверить кассовый чек", onReceipt)
                 Column(Modifier.padding(top = 8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Выбрано $chosen из ${names.size}", Modifier.weight(1f),
