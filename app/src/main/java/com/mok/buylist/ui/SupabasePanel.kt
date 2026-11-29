@@ -429,6 +429,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         var admin by remember(row){mutableStateOf(row.admin)}
         var active by remember(row){mutableStateOf(row.active)}
         var groupQuery by remember(row.id){mutableStateOf("")}
+        var groupLimit by remember(row.id, groupQuery) { mutableIntStateOf(5) }
         val initialGroups = remember(row.id) {
             directory.members.filter { it.user == row.id }.map { it.group }.toSet()
         }
@@ -447,12 +448,22 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 if(row.active) {
                     FreshCutSectionTitle("Группы")
                     SheetTextField(groupQuery,{groupQuery=it.take(100)},"Найти группу")
-                    directory.groups.filter{g -> directory.manages(g) && (g.owner==row.id || g.id in initialGroups || g.id in chosenGroups || (groupQuery.isNotBlank() && g.name.contains(groupQuery.trim(),ignoreCase=true)))}.forEach{g ->
+                    val availableGroups = directory.groups.filter { group ->
+                        directory.manages(group) && group.name.contains(groupQuery.trim(), ignoreCase = true)
+                    }.sortedWith(compareByDescending<CloudGroup> { it.owner == row.id || it.id in initialGroups }
+                        .thenBy { it.name.lowercase() }.thenBy { it.id })
+                    if (availableGroups.isEmpty()) {
+                        Text(if (groupQuery.isBlank()) "Нет доступных групп" else "Группы не найдены",
+                            color = p.textSecondary, fontSize = 13.sp)
+                    }
+                    availableGroups.take(groupLimit).forEach { g ->
                         val owner=g.owner==row.id
                         val included=owner || g.id in chosenGroups
                         FreshCutListRow(R.drawable.ic_group,g.name,selected=included,showChevron=false,
                             onClick=if(owner || busy)null else {{ chosenGroups = if(included) chosenGroups - g.id else chosenGroups + g.id }})
                     }
+                    if (availableGroups.size > groupLimit) FreshCutSecondaryButton(
+                        "Показать ещё · ${availableGroups.size - groupLimit}", { groupLimit += 10 }, enabled = !busy)
                 }
             }
         },confirmButton={SheetActionButton(onClick={perform{if (profileChanged) cloud.updatePerson(row.id,personName,admin,active); if (groupsChanged) cloud.savePersonGroups(row.id, initialGroups, chosenGroups);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},enabled=!busy && personChanged && personName.isNotBlank()){Text("Сохранить")}})
