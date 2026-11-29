@@ -547,6 +547,9 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         if (product != null) lenta.save(product)
         repository.addReceiptPurchase(uid, receipt, index, product?.id, customId, name, barcode, weighted).also { if (it == null) app.cloud.signal() }
     }
+    internal suspend fun removeReceiptExtra(list: ArchivedList, ids: Set<String>) = actionMutex.withLock {
+        repository.removeReceiptExtra(list, ids).also { if (it == null) app.cloud.signal() }
+    }
     internal suspend fun detachReceipt(uid: String) = repository.detachReceipt(uid)
     internal suspend fun applyReceiptCorrections(list: ArchivedList, changes: List<com.mok.buylist.data.ReceiptChange>) =
         actionMutex.withLock { repository.applyReceiptCorrections(list, changes).also { if (it == null) app.cloud.signal() } }

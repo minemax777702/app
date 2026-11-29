@@ -159,6 +159,16 @@ internal fun suggestedReceiptMatches(lines: List<ReceiptLine>, candidates: List<
             candidates.count { receiptFamily(it.name) == "petfood" } > 1)
     pass { _, line, free -> if (line.barcode.isNotBlank() || ambiguousPet(line)) emptyList() else
         free.filter { receiptNameKey(it.name) == receiptNameKey(line.name) } }
+    // Ошибочная единица продажи не означает, что товар отсутствует. Только точная идентичность.
+    val freeAll = candidates.filter { it.key !in result.values }
+    val wrongUnits = lines.mapIndexedNotNull { i, line ->
+        if (i in result || !line.supported || ambiguousPet(line)) null else freeAll.filter { candidate ->
+            candidate.events.size == 1 && candidate.weighted != line.weighted &&
+                (if (line.barcode.isNotBlank()) candidate.codes.any { barcodeMatches(it, line.barcode) }
+                 else receiptNameKey(candidate.name) == receiptNameKey(line.name))
+        }.singleOrNull()?.let { i to it.key }
+    }
+    wrongUnits.filter { pair -> wrongUnits.count { it.second == pair.second } == 1 }.forEach { result[it.first] = it.second }
     pass { _, line, free ->
         if (line.barcode.isNotBlank() || ambiguousPet(line)) emptyList() else {
             val family = receiptFamily(line.name)
@@ -187,14 +197,18 @@ internal fun receiptMatchRank(line: ReceiptLine, candidate: ReceiptCandidate): I
 internal fun receiptEntryId(document: ReceiptDocument, index: Int): String =
     java.util.UUID.nameUUIDFromBytes(("receipt:" + document.key + ":" + index).toByteArray(Charsets.UTF_8)).toString()
 
-internal data class ReceiptChange(val eventId: String, val price: Long, val quantity: Int?, val grams: Int?)
+internal data class ReceiptChange(val eventId: String, val price: Long, val quantity: Int?, val grams: Int?, val replaceUnit: Boolean = false)
 internal data class ReceiptComparison(val candidate: ReceiptCandidate?, val changes: List<ReceiptChange>?, val differs: Boolean, val issue: String?)
 
 internal fun compareReceiptLine(raw: ReceiptLine, candidate: ReceiptCandidate?): ReceiptComparison {
     val line = candidate?.let { raw.forCandidate(it) } ?: raw
     if (!line.supported) return ReceiptComparison(candidate, null, true, "Единица измерения не поддерживается")
     if (candidate == null) return ReceiptComparison(null, null, true, "Нет соответствия в архиве")
-    if (line.weighted != candidate.weighted) return ReceiptComparison(candidate, null, true, "Разные единицы продажи")
+    if (line.weighted != candidate.weighted) {
+        if (candidate.events.size != 1 || line.computedTotal() != line.sum) return ReceiptComparison(candidate, null, true, "Разные единицы продажи — уточните покупку")
+        return ReceiptComparison(candidate, listOf(ReceiptChange(candidate.events.single().id, line.price,
+            if (line.weighted) 1 else line.quantity, line.grams, replaceUnit = true)), true, "Исправить единицу продажи")
+    }
     val differentAmount = if (line.weighted) line.grams != candidate.grams else line.quantity != candidate.quantity
     // Кассовое округление отдельных строк может отличаться от округления объединённой строки.
     if (!differentAmount && candidate.sum == line.sum) return ReceiptComparison(candidate, emptyList(), false, null)

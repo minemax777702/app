@@ -8,6 +8,9 @@ import com.mok.buylist.data.decodePurchaseEvent
  * удаляет только надгробие. Поэтому порядок слияния и повторы не важны: `merge(a, b) == merge(b, a)`,
  * `merge(a, a) == a`, и два телефона после обмена приходят к одному состоянию.
  */
+/** Reserved archive tomb key for individual purchases; older clients preserve it as an archive tomb. */
+internal fun archivePurchaseDeletionKey(eventId: String): String = "purchase:$eventId"
+
 object SyncMerge {
     fun merge(a: Snapshot, b: Snapshot): Snapshot {
         val tombAt = HashMap<Pair<TombKind, String>, Long>()
@@ -90,7 +93,14 @@ object SyncMerge {
             .map { group -> mergeArchiveVersions(group) }
         val joinedArchives = joinOverlappingTrips(archiveCandidates)
         // Сохраняем независимые покупки; дубли событий объединяются по ID.
-        val archives = joinedArchives.sortedBy { it.uid }
+        val archives = joinedArchives.map { archive ->
+            val kept = archive.names.indices.filter { index ->
+                val id = decodePurchaseEvent(archive.purchaseEvents.getOrElse(index) { "" })?.id
+                id == null || (TombKind.ARCHIVE to archivePurchaseDeletionKey(id)) !in archiveTombs
+            }
+            archive.copy(names = kept.map { archive.names[it] }, buyers = kept.map { archive.buyers.getOrElse(it) { "" } },
+                quantities = kept.map { archive.quantities.getOrElse(it) { 1 } }, purchaseEvents = kept.map { archive.purchaseEvents.getOrElse(it) { "" } })
+        }.sortedBy { it.uid }
         for ((id, t) in archiveTombs) keptTombs += SyncTomb(TombKind.ARCHIVE, id.second, t)
         // Архивы, слитые в один поход, получают устойчивые надгробия для
         // неканонических UID: иначе старый телефон вернёт дубли обратно.

@@ -850,6 +850,9 @@ class ShoppingRepository(
         val now = com.mok.buylist.sync.MutationClock.next()
         val lenta = productId?.let { dao.findLentaProduct(it) }
         if (productId != null && lenta == null) return@withTransaction "Товар Ленты не сохранён"
+        if (current.events.mapNotNull(::decodePurchaseEvent).any { event ->
+            ((productId != null && event.productId == productId) || (customId != null && event.customProductId == customId)) &&
+                (event.weightGrams != null) != weighted }) return@withTransaction "Этот товар уже есть в архиве с другой единицей продажи. Выберите его для исправления."
         if (lenta?.isWeighted != null && lenta.isWeighted != weighted) return@withTransaction "Единица продажи товара отличается от чека"
         val code = newBarcode.trim()
         if (code.isNotEmpty() && !validProductBarcode(code)) return@withTransaction "Некорректный штрихкод"
@@ -902,7 +905,7 @@ class ShoppingRepository(
             val change = byId[original.id] ?: return@mapIndexed encoded
             com.mok.buylist.sync.MutationClock.observe(original.revisedAt)
             val amended = amendPurchaseEvent(encoded, change.price, original.storeId,
-                com.mok.buylist.sync.MutationClock.next(), change.quantity, change.grams)
+                com.mok.buylist.sync.MutationClock.next(), change.quantity, change.grams, change.replaceUnit)
                 ?: return@withTransaction "Не удалось исправить покупку"
             counts[index] = checkNotNull(decodePurchaseEvent(amended)).quantity
             applied += original.id
@@ -911,6 +914,20 @@ class ShoppingRepository(
         if (applied.size != changes.size) return@withTransaction "Не все покупки найдены"
         dao.updateArchived(current.copy(purchaseEvents = events.joinToString("\n"),
             quantities = counts.joinToString("\n")))
+        null
+    }
+
+    internal suspend fun removeReceiptExtra(expected: ArchivedList, ids: Set<String>): String? = db.withTransaction {
+        val current = dao.getArchives().firstOrNull { it.uid == expected.uid } ?: return@withTransaction "Поход не найден"
+        if (current.purchaseEvents != expected.purchaseEvents || current.items != expected.items) return@withTransaction "Архив изменился. Проверьте ещё раз"
+        val removed = current.names.indices.filter { decodePurchaseEvent(current.events[it])?.id in ids }
+        if (ids.isEmpty() || removed.size != ids.size || removed.size == current.names.size) return@withTransaction "Не удалось удалить позиции"
+        val now = com.mok.buylist.sync.MutationClock.next()
+        dao.upsertTombstones(ids.map { tomb(TombKind.ARCHIVE, com.mok.buylist.sync.archivePurchaseDeletionKey(it), now) })
+        val kept = current.names.indices.filter { it !in removed }
+        dao.updateArchived(current.copy(items = kept.map { current.names[it] }.joinToString("\n"), itemCount = kept.size,
+            buyers = kept.map { current.buyerIds[it] }.joinToString("\n"), quantities = kept.map { current.counts[it] }.joinToString("\n"),
+            purchaseEvents = kept.map { current.events[it] }.joinToString("\n")))
         null
     }
 

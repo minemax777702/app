@@ -45,6 +45,9 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     var message by remember { mutableStateOf<String?>(null) }
     var choosing by remember { mutableStateOf<Int?>(null) }
     var adding by remember { mutableStateOf<Int?>(null) }
+    var printSource by remember { mutableStateOf<Int?>(null) }
+    var removeExtra by remember { mutableStateOf<Pair<ArchivedList, ReceiptCandidate>?>(null) }
+    val stores by viewModel.stores.collectAsStateWithLifecycle()
     val overrides = remember(archive.uid) { mutableStateMapOf<Int, String>() }
     var confirmation by remember { mutableStateOf<Pair<ArchivedList, List<ReceiptChange>>?>(null) }
     var detach by remember { mutableStateOf(false) }
@@ -148,6 +151,13 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
         }
     }
 
+    printSource?.let { source ->
+        val print = if (source == 1) document?.let(::fiscalReceiptPrint) else archiveReceiptPrint(archive, stores)
+        if (print != null) {
+            ReceiptPrintScreen(print, if (source == 1) "Кассовый чек" else "Чек приложения", onBack = { printSource = null })
+            return
+        }
+    }
     BackHandler(enabled = !busy, onBack = onBack)
     Column(Modifier.fillMaxSize().background(p.background).navigationBarsPadding()) {
         SubScreenHeader("Сверка чека", { if (!busy) onBack() })
@@ -181,6 +191,9 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                         Text(receipt.date, color = p.textSecondary, fontSize = 12.sp)
                         FreshCutDetailLine("По чеку", formatUiMoney(receipt.total))
                         FreshCutDetailLine("В архиве", formatUiMoney(archivedPurchaseTotal(archive).kopecks))
+                        FreshCutDetailLine("Разница", receiptMoney(archivedPurchaseTotal(archive).kopecks - receipt.total))
+                        FreshCutSecondaryButton("Чек приложения", { printSource = 0 }, enabled = !busy)
+                        FreshCutSecondaryButton("Кассовый чек", { printSource = 1 }, enabled = !busy)
                         Text("Расхождений: $differences · Без соответствия: $missing", color = if (differences > 0) p.error else p.accent, fontSize = 14.sp)
                         TextButton(onClick = { detach = true }, enabled = !busy) { Text("Открепить чек", color = p.textSecondary) }
                     }
@@ -219,7 +232,10 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                 if (unmatched.isNotEmpty()) {
                     item { FreshCutSectionTitle("Только в архиве") }
                     itemsIndexed(unmatched, key = { _, candidate -> "extra:" + candidate.key }) { _, candidate ->
-                        Text("${candidate.name} · ${oldAmount(candidate)}", color = p.textSecondary, fontSize = 13.sp)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${candidate.name} · ${oldAmount(candidate)} · ${candidate.sum?.let(::formatUiMoney) ?: "Без цены"}", color = p.text, fontSize = 13.sp)
+                            FreshCutSecondaryButton("Удалить лишнюю покупку", { removeExtra = archive to candidate }, enabled = !busy)
+                        }
                     }
                 }
                 item { Text("Недостающие позиции можно добавить вручную. Цена каталога не изменится.",
@@ -264,7 +280,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                     Text(line.name, color = p.text, fontWeight = FontWeight.SemiBold)
                     FreshCutSecondaryButton("Нет соответствия", { saveLink(index, "") })
                     if (comparisons[index].candidate == null) FreshCutSecondaryButton("Найти или создать товар", { choosing = null; adding = index })
-                    val available = candidates.filter { candidate -> (line.unit == -1 || candidate.weighted == line.weighted) &&
+                    val available = candidates.filter { candidate -> (line.unit == -1 || candidate.weighted == line.weighted || candidate.events.size == 1) &&
                         mapping.none { (other, key) -> other != index && key == candidate.key } }
                         .sortedBy { receiptMatchRank(line, it) }
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
@@ -300,6 +316,21 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                     finally { busy = false }
                 }
             }) { Text("Исправить") } })
+    }
+    removeExtra?.let { (expected, candidate) ->
+        AppSheet(onDismissRequest = { removeExtra = null }, containerColor = p.sheet,
+            title = { SheetHeader("Удалить лишнюю покупку?") },
+            text = { Text("${candidate.name}\n${oldAmount(candidate)} · ${candidate.sum?.let(::formatUiMoney) ?: "Без цены"}\nБудет удалена только запись покупки из архива, товар останется в каталоге.", color = p.text) },
+            confirmButton = { SheetActionButton(destructive = true, onClick = {
+                removeExtra = null
+                scope.launch {
+                    busy = true
+                    try { message = viewModel.removeReceiptExtra(expected, candidate.events.map { it.id }.toSet()) ?: "Лишняя покупка удалена" }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { message = "Не удалось удалить покупку" }
+                    finally { busy = false }
+                }
+            }) { Text("Удалить") } })
     }
     if (detach) AppSheet(onDismissRequest = { detach = false }, containerColor = p.sheet,
         title = { SheetHeader("Открепить чек?") },
