@@ -821,6 +821,51 @@ class ShoppingRepository(
         if (finished) refreshWidget()
     }
 
+    private val receiptAttachments by lazy {
+        ReceiptAttachments(context, (db.openHelper.databaseName ?: "local") + ":" + profile.id)
+    }
+
+    internal suspend fun attachedReceipt(uid: String): ReceiptDocument? = withContext(Dispatchers.IO) {
+        if (dao.archiveIdByUid(uid) == null) null else receiptAttachments.read(uid)
+    }
+
+    internal suspend fun attachReceipt(uid: String, receipt: ReceiptDocument): String? = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            if (dao.archiveIdByUid(uid) == null) return@withTransaction "Поход не найден"
+            receiptAttachments.attach(uid, receipt)
+        }
+    }
+
+    internal suspend fun detachReceipt(uid: String): Boolean = withContext(Dispatchers.IO) {
+        receiptAttachments.remove(uid)
+    }
+
+    internal suspend fun applyReceiptCorrections(expected: ArchivedList, changes: List<ReceiptChange>): String? = db.withTransaction {
+        if (changes.isEmpty() || changes.map { it.eventId }.distinct().size != changes.size)
+            return@withTransaction "Нет корректных изменений"
+        val current = dao.getArchives().firstOrNull { it.uid == expected.uid }
+            ?: return@withTransaction "Поход не найден"
+        if (current.purchaseEvents != expected.purchaseEvents || current.quantities != expected.quantities)
+            return@withTransaction "Покупки изменились. Проверьте чек ещё раз"
+        val byId = changes.associateBy { it.eventId }
+        val applied = HashSet<String>()
+        val counts = current.counts.toMutableList()
+        val events = current.events.mapIndexed { index, encoded ->
+            val original = decodePurchaseEvent(encoded) ?: return@mapIndexed encoded
+            val change = byId[original.id] ?: return@mapIndexed encoded
+            val amended = amendPurchaseEvent(encoded, change.price, original.storeId,
+                com.mok.buylist.sync.MutationClock.next(), change.quantity, change.grams)
+                ?: return@withTransaction "Не удалось исправить покупку"
+            counts[index] = checkNotNull(decodePurchaseEvent(amended)).quantity
+            applied += original.id
+            amended
+        }
+        if (applied.size != changes.size) return@withTransaction "Не все покупки найдены"
+        dao.updateArchived(current.copy(purchaseEvents = events.joinToString("\n"),
+            quantities = counts.joinToString("\n")))
+        null
+    }
+
     fun observeArchive(): Flow<List<ArchivedList>> = dao.observeArchive()
 
     fun observeBought(): Flow<List<ShoppingItem>> = dao.observeBought()

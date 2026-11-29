@@ -520,6 +520,13 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         } }
     }
 
+    internal suspend fun attachedReceipt(uid: String) = repository.attachedReceipt(uid)
+    internal suspend fun attachReceipt(uid: String, receipt: com.mok.buylist.data.ReceiptDocument) =
+        repository.attachReceipt(uid, receipt)
+    internal suspend fun detachReceipt(uid: String) = repository.detachReceipt(uid)
+    internal suspend fun applyReceiptCorrections(list: ArchivedList, changes: List<com.mok.buylist.data.ReceiptChange>) =
+        actionMutex.withLock { repository.applyReceiptCorrections(list, changes) }
+
     fun deleteArchived(list: ArchivedList) {
         viewModelScope.launch { repository.deleteArchived(list.id) }
     }
