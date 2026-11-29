@@ -854,6 +854,9 @@ class ShoppingRepository(
             return@withTransaction "Сначала перенесите покупки из прежнего похода"
         val store = receiptStore(storeName)
         val at = com.mok.buylist.sync.MutationClock.next()
+        if (old != null && old.storeId != store.id) {
+            dao.upsertReceiptLinks(dao.getReceiptLinks().filter { it.receiptKey == receipt.key }.map { it.copy(eventIds = "", updatedAt = at) })
+        }
         dao.upsertReceipts(listOf(StoredReceipt(receipt.key, uid, store.id, receipt.sanitizedJson(), at)))
         null
     }

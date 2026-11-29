@@ -167,27 +167,42 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
             return
         }
     }
-    BackHandler(enabled = !busy, onBack = onBack)
+    BackHandler(enabled = !busy) { if (document != null) selectedKey = null else onBack() }
     Column(Modifier.fillMaxSize().background(p.background).navigationBarsPadding()) {
-        SubScreenHeader("Сверка чека", { if (!busy) onBack() })
+        SubScreenHeader(if (document == null) "Чеки похода" else "Сверка чека", { if (!busy) { if (document != null) selectedKey = null else onBack() } })
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (busy) item { FreshCutLoading("Обработка чека…", compact = true) }
             if (document == null) {
                 if (receipts.isNotEmpty()) item {
-                    FreshCutSectionTitle("Чеки похода")
+                    FreshCutDetailLine("Магазинов", receipts.map { it.storeId }.distinct().size.toString())
+                    FreshCutDetailLine("Чеков", receipts.size.toString())
                     FreshCutDetailLine("Сумма чеков", receiptMoney(receipts.sumOf { runCatching { parseReceiptJson(it.json).total }.getOrDefault(0L) }))
+                    FreshCutDetailLine("Сумма архива", receiptMoney(archivedPurchaseTotal(archive).kopecks))
                 }
-                itemsIndexed(receipts, key = { _, row -> row.key }) { _, row ->
-                    val data = remember(row) { runCatching { parseReceiptJson(row.json) }.getOrNull() }
-                    if (data != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stores.firstOrNull { it.id == row.storeId }?.name ?: data.seller, color = p.text, fontWeight = FontWeight.SemiBold)
-                        Text(data.date + " · " + receiptMoney(data.total), color = p.textSecondary, fontSize = 13.sp)
-                        FreshCutSecondaryButton("Сверить чек № " + data.fd, { selectedKey = row.key }, enabled = !busy)
+                receipts.groupBy { it.storeId }.forEach { (storeId, group) ->
+                    item(key = "store:$storeId") {
+                        val shopName = stores.firstOrNull { it.id == storeId }?.name ?: "Магазин не указан"
+                        FreshCutSectionTitle(shopName)
+                        FreshCutDetailLine("${group.size} чек(ов)", receiptMoney(group.sumOf { runCatching { parseReceiptJson(it.json).total }.getOrDefault(0L) }))
+                    }
+                    itemsIndexed(group, key = { _, row -> row.key }) { _, row ->
+                        val data = remember(row) { runCatching { parseReceiptJson(row.json) }.getOrNull() }
+                        if (data != null) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.featureCardRadius)).background(p.card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val reserved = effectiveLinks.filter { it.receiptKey == row.key && it.ids.isNotEmpty() }
+                            val options = availableReceiptPurchases(archive, row, allReceipts, allLinks, codes)
+                            val linesForReceipt = receiptLines(data)
+                            val complete = reserved.count { link -> linesForReceipt.getOrNull(link.lineIndex)?.let { line -> options.firstOrNull { it.key == link.eventIds }?.let { !compareReceiptLine(line, it).differs } } == true }
+                            Text("Чек № " + data.fd, color = p.text, fontWeight = FontWeight.SemiBold)
+                            Text(data.date + " · " + receiptMoney(data.total), color = p.textSecondary, fontSize = 13.sp)
+                            Text(if (complete == linesForReceipt.size) "Сверен" else "Сверено: $complete из ${linesForReceipt.size}", color = p.textSecondary, fontSize = 12.sp)
+                            FreshCutSecondaryButton("Открыть чек", { selectedKey = row.key }, enabled = !busy)
+                        }
                     }
                 }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FreshCutSectionTitle("Добавить чек")
                         Text("Сканируйте QR-код и получите чек через API или импортируйте JSON.", color = p.textSecondary, fontSize = 14.sp)
                         SheetActionButton(enabled = !busy, onClick = { scanner = true }) {
                             Text(if (qr.isBlank()) "Сканировать QR чека" else "Сканировать другой чек")
