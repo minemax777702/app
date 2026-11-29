@@ -96,10 +96,11 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
     val me = directory.me
     val isAdmin = signedIn && me?.admin == true && me.active
     val controller = remember(workspace?.namespace, signedIn) { SyncController(workspace?.repository ?: app.localRepository, scope, cloudAccount = signedIn, onRestored = { if (signedIn) app.cloud.signal() }) }
-    val backupAvailable = !signedIn || workspace != null
-    val backupName = directory.lists.firstOrNull { it.id == workspace?.listId }?.name ?: "Локальный список"
+    val restoreAvailable = !signedIn || workspace != null
+    val localOnlyExport = signedIn && workspace == null
+    val backupName = directory.lists.firstOrNull { it.id == workspace?.listId }?.name ?: "Локальные данные устройства"
     var backupTarget by rememberSaveable { mutableStateOf<String?>(null) }
-    val backupNamespace = workspace?.namespace ?: if (signedIn) null else "local"
+    val backupNamespace = workspace?.namespace ?: "local"
     val state by controller.state.collectAsStateWithLifecycle()
     val activity = LocalActivity.current as? MainActivity
     var showAddress by rememberSaveable { mutableStateOf(false) }
@@ -132,7 +133,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
         controller.dismissNotice()
     }
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null && backupAvailable && backupTarget == backupNamespace) scope.launch {
+        if (uri != null && backupTarget == backupNamespace) scope.launch {
             val ok = runCatching {
                 val bytes = controller.backupBytes()
                 withContext(Dispatchers.IO) {
@@ -144,7 +145,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
         }
     }
     val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && backupAvailable && backupTarget == backupNamespace) scope.launch {
+        if (uri != null && restoreAvailable && backupTarget == backupNamespace) scope.launch {
             val bytes = runCatching {
                 withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { input ->
                     val output = java.io.ByteArrayOutputStream()
@@ -200,7 +201,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
                         "Версия ${installedVersion.name}", { activity?.openUpdates() })
                     FreshCutSectionTitle("Данные", Modifier.padding(top = 8.dp))
                     if (isAdmin) ProfileMenuRow(R.drawable.ic_shield, "Администрирование", "", { page = "admin" })
-                    ProfileMenuRow(R.drawable.ic_archive, "Резервная копия", if (backupAvailable) "Сохранить или восстановить" else "Выберите список", { if (backupAvailable) showBackup = true })
+                    ProfileMenuRow(R.drawable.ic_archive, "Резервная копия", if (restoreAvailable) "Сохранить или восстановить" else "Экспорт локальных данных", { showBackup = true })
                 }
             }
         }
@@ -225,29 +226,30 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
             }
         }
     }
-    if (showBackup && backupAvailable) AppSheet(
+    if (showBackup) AppSheet(
         onDismissRequest = { showBackup = false }, containerColor = p.sheet,
         title = { SheetHeader("Резервная копия") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(backupName, color=p.textSecondary, fontSize=13.sp)
+                if (localOnlyExport) Text("Облачный список не выбран. В файл попадут только доступные локальные данные устройства, без удалённых облачных списков.", color = p.textSecondary, fontSize = 13.sp)
                 ProfileMenuRow(R.drawable.ic_download_update, "Сохранить в файл", "Экспорт данных", {
                     showBackup = false
                     backupTarget = backupNamespace
                     saveBackup.launch("spisok-pokupok-${LocalDate.now()}.buylist")
                 })
-                ProfileMenuRow(R.drawable.ic_upload_file, "Восстановить из файла", "Импорт данных", {
+                if (restoreAvailable) ProfileMenuRow(R.drawable.ic_upload_file, "Восстановить из файла", "Импорт данных", {
                     showBackup = false
                     backupTarget = backupNamespace
                     openBackup.launch(arrayOf("*/*"))
-                })
+                }) else Text("Для восстановления в облако создайте или выберите список.", color = p.textSecondary, fontSize = 13.sp)
             }
         },
         confirmButton = null,
     )
 
     if (showAddress) LentaSettings { showAddress = false }
-    if (state.pendingCloudRestore && backupAvailable) AppSheet(
+    if (state.pendingCloudRestore && restoreAvailable) AppSheet(
         onDismissRequest = controller::cancelRestore, containerColor = p.sheet,
         title = { SheetHeader("Восстановить данные?") },
         text = { Text("Данные файла будут объединены со списком «$backupName» и синхронизированы. Аккаунт не изменится.", color=p.textSecondary) },
