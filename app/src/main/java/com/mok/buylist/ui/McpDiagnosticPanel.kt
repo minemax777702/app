@@ -12,6 +12,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mok.buylist.data.readMcpResponse
+import com.mok.buylist.ShoppingApp
 import com.mok.buylist.ui.theme.LocalPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -113,29 +114,34 @@ private fun diagnosticFields(value: Any?, path: String = "", depth: Int = 0): Li
     }
 }
 
-private fun diagnosticExplanation(path: String): String = when (path.substringAfterLast('.')) {
-    "price" -> "Цена, возвращённая источником; единица цены отдельно не подтверждена."
-    "isWeight" -> "Признак весового товара."
-    "quantityUnit" -> "Единица количества источника."
-    "weightGrams" -> "Базовое количество для заказа, не ограничивает вес покупки в магазине."
-    "pricePerKg" -> "Цена за килограмм, используется для весовых товаров."
-    "pricePerKgRegular" -> "Обычная цена за килограмм без карты."
-    "priceRegular" -> "Обычная цена."
-    "priceType" -> "Тип цены."
-    "package" -> "Фасовка; не обязательно единица цены."
-    "stock" -> "Остаток по данным источника."
-    "id" -> "Идентификатор."
-    "ean", "barcode" -> "Штрихкод."
-    "storeId" -> "Идентификатор магазина."
-    "channel" -> "Канал продаж."
-    "name" -> "Название."
-    else -> "Описание поля источником не предоставлено."
+private fun diagnosticOptions(name: String, schema: JSONObject): List<String> {
+    val declared = schema.optJSONArray("enum")?.let { values ->
+        (0 until values.length()).map { values.get(it).toString() }
+    }.orEmpty()
+    if (declared.isNotEmpty()) return declared
+    schema.opt("const")?.takeUnless { it == JSONObject.NULL }?.let { return listOf(it.toString()) }
+    return when {
+        name == "channel" -> listOf("locc", "lo")
+        schema.optString("type") == "boolean" -> listOf("false", "true")
+        else -> emptyList()
+    }
+}
+
+private fun diagnosticOptionLabel(name: String, value: String): String = when {
+    name == "channel" && value == "locc" -> "Самовывоз"
+    name == "channel" && value == "lo" -> "Доставка"
+    value == "true" -> "Да"
+    value == "false" -> "Нет"
+    else -> value
 }
 
 @Composable
 internal fun McpDiagnosticPanel() {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
+    val app = LocalContext.current.applicationContext as ShoppingApp
+    val addressSelection by app.lentaAddressSettings.current.collectAsState()
+    val currentAddress = addressSelection.address
     val client = remember { DiagnosticMcp() }
     var tools by remember { mutableStateOf(emptyList<JSONObject>()) }
     var selected by remember { mutableStateOf("") }
@@ -171,7 +177,7 @@ internal fun McpDiagnosticPanel() {
                 ?: tools.firstOrNull()?.optString("name").orEmpty()
         }
     }
-    FilterSelect("Источник", "Лента MCP", listOf("Лента MCP")) {}
+    Text("Лента MCP", color = p.textSecondary, fontSize = 13.sp)
     FreshCutSecondaryButton(if (busy) "Выполняется…" else "Обновить методы", {
         run {
             tools = client.discover()
@@ -183,28 +189,61 @@ internal fun McpDiagnosticPanel() {
     if (tools.isNotEmpty()) {
         val names = tools.map { it.getString("name") }
         FilterSelect("Метод", selected, names) { if (!busy) { selected = names[it]; reply = null; sent = "" } }
-        tool?.optString("description")?.takeIf { it.isNotBlank() }?.let { Text(it, color = p.textSecondary, fontSize = 13.sp) }
-        keys.forEach { name ->
+        fun optionsFor(name: String, field: JSONObject): List<String> = diagnosticOptions(name, field)
+        fun defaultFor(name: String, field: JSONObject): String =
+            when (name) {
+                "address" -> currentAddress
+                "channel" -> optionsFor(name, field).let { if ("locc" in it) "locc" else it.firstOrNull().orEmpty() }
+                else -> field.opt("default")?.takeUnless { it == JSONObject.NULL }?.toString()
+                    ?: optionsFor(name, field).firstOrNull().orEmpty()
+            }
+        fun active(name: String): Boolean = name in requiredKeys ||
+            (enabledFields[name] ?: when (name) {
+                "address" -> currentAddress.isNotBlank() && enabledFields["storeId"] != true
+                "channel" -> true
+                else -> false
+            })
+        keys.sortedWith(compareBy<String> { when (it) { "address" -> 0; "channel" -> 1; "query", "id" -> 2; else -> 3 } }).forEach { name ->
             val field = properties.optJSONObject(name) ?: JSONObject()
             val type = field.optString("type", "string")
             val mandatory = name in requiredKeys
-            val active = mandatory || enabledFields[name] == true
-            if (!mandatory) FilterSelect(name, if (active) "Передать" else "Не передавать", listOf("Не передавать", "Передать")) {
-                if (!busy) enabledFields[name] = it == 1
+            val options = optionsFor(name, field)
+            val raw = values[name] ?: defaultFor(name, field)
+            val included = active(name)
+            val label = when (name) {
+                "address" -> "Адрес"
+                "channel" -> "Способ получения"
+                "query" -> "Поисковый запрос"
+                "id" -> "ID товара"
+                "storeId" -> "ID магазина"
+                "page" -> "Страница"
+                else -> name
             }
-            if (active) {
-                val options = field.optJSONArray("enum")?.let { a -> (0 until a.length()).map { a.get(it).toString() } }
-                    ?: if (type == "boolean") listOf("false", "true") else emptyList()
-                val default = field.opt("default")?.toString() ?: options.firstOrNull().orEmpty()
-                val value = values[name] ?: default
-                if (options.isNotEmpty()) FilterSelect("$name ($type)", value, options) { if (!busy) values[name] = options[it] }
-                else SheetTextField(value, { values[name] = it }, "$name ($type)" + if (mandatory) " *" else "",
+            if (options.isNotEmpty()) {
+                val labels = options.map { diagnosticOptionLabel(name, it) }
+                val choices = if (mandatory) labels else listOf("Не передавать") + labels
+                FilterSelect(label, if (included) diagnosticOptionLabel(name, raw) else "Не передавать", choices) { index ->
+                    if (!busy) {
+                        if (!mandatory && index == 0) enabledFields[name] = false
+                        else {
+                            enabledFields[name] = true
+                            values[name] = options[index - if (mandatory) 0 else 1]
+                        }
+                    }
+                }
+            } else {
+                if (!mandatory && name != "address") FilterSelect(label, if (included) "Передать" else "Не передавать", listOf("Не передавать", "Передать")) {
+                    if (!busy) enabledFields[name] = it == 1
+                }
+                if (name == "address" && !mandatory && !included && enabledFields["storeId"] != true) {
+                    FilterSelect(label, "Не передавать", listOf("Не передавать", "Передать")) { if (!busy) enabledFields[name] = it == 1 }
+                }
+                if (included) SheetTextField(raw, { values[name] = it }, label + if (mandatory) " *" else "",
                     keyboardOptions = KeyboardOptions(keyboardType = when (type) {
                         "integer" -> KeyboardType.Number
                         "number" -> KeyboardType.Decimal
                         else -> KeyboardType.Text
                     }), readOnly = busy)
-                field.optString("description").takeIf { it.isNotBlank() }?.let { Text(it, color = p.textSecondary, fontSize = 12.sp) }
             }
         }
         val readOnlyMethod = selected in setOf("storefront_products_search", "storefront_product_details")
@@ -215,11 +254,9 @@ internal fun McpDiagnosticPanel() {
             run {
                 reply = null
                 val args = JSONObject()
-                keys.filter { it in requiredKeys || enabledFields[it] == true }.forEach { name ->
+                keys.filter { active(it) }.forEach { name ->
                     val field = properties.getJSONObject(name)
-                    val fallback = field.opt("default")?.toString() ?: field.optJSONArray("enum")?.opt(0)?.toString()
-                        ?: if (field.optString("type") == "boolean") "false" else ""
-                    val raw = values[name] ?: fallback
+                    val raw = values[name] ?: defaultFor(name, field)
                     args.put(name, diagnosticValue(raw, field))
                 }
                 val params = JSONObject().put("name", selected).put("arguments", args)
@@ -265,7 +302,6 @@ internal fun McpDiagnosticPanel() {
                     fields.take(limit).forEach { (path, value) ->
                         Text(path, color = p.textSecondary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                         Text(value, color = p.text, fontSize = 14.sp)
-                        Text(diagnosticExplanation(path), color = p.textSecondary, fontSize = 12.sp)
                     }
                     if (fields.size > limit) FreshCutSecondaryButton("Показать ещё · ${fields.size - limit}", { limit += 50 })
                 }
