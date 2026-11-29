@@ -20,8 +20,8 @@ class SyncSender(
     private val sessionId: Int = Random.nextInt(),
     chunkBytes: Int = FRAME_CHUNK_BYTES,
 ) {
-    private val listMessage = SyncCodec.encode(snapshot.copy(archives = emptyList()))
-    private val archiveMessage = SyncCodec.encode(Snapshot(archives = snapshot.archives))
+    private val listMessage = SyncCodec.encode(snapshot.copy(archives = emptyList(), receipts = emptyList(), receiptLinks = emptyList()))
+    private val archiveMessage = SyncCodec.encode(Snapshot(archives = snapshot.archives, receipts = snapshot.receipts, receiptLinks = snapshot.receiptLinks))
     private val listChunks = splitMessage(listMessage, chunkBytes)
     private val archiveChunks = splitMessage(archiveMessage, chunkBytes)
     private val listCrc = crcOf(listMessage)

@@ -58,7 +58,8 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     val overrides = effectiveLinks.filter { it.receiptKey == selectedKey }.associate { it.lineIndex to it.eventIds }
     var splitIndex by remember { mutableStateOf<Int?>(null) }
     var editReceiptStore by remember { mutableStateOf(false) }
-    var confirmation by remember { mutableStateOf<Pair<ArchivedList, List<ReceiptChange>>?>(null) }
+    data class ReviewConfirmation(val archive: ArchivedList, val receipt: ReceiptDocument, val changes: List<ReceiptChange>, val confirmed: Map<Int, String>)
+    var confirmation by remember { mutableStateOf<ReviewConfirmation?>(null) }
     var detach by remember { mutableStateOf(false) }
     var scanner by remember { mutableStateOf(false) }
     var qr by remember { mutableStateOf("") }
@@ -184,7 +185,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                     item(key = "store:$storeId") {
                         val shopName = stores.firstOrNull { it.id == storeId }?.name ?: "Магазин не указан"
                         FreshCutSectionTitle(shopName)
-                        FreshCutDetailLine("${group.size} чек(ов)", receiptMoney(group.sumOf { runCatching { parseReceiptJson(it.json).total }.getOrDefault(0L) }))
+                        FreshCutDetailLine("Чеков: ${group.size}", receiptMoney(group.sumOf { runCatching { parseReceiptJson(it.json).total }.getOrDefault(0L) }))
                     }
                     itemsIndexed(group, key = { _, row -> row.key }) { _, row ->
                         val data = remember(row) { runCatching { parseReceiptJson(row.json) }.getOrNull() }
@@ -270,7 +271,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                                 Text("Исправить", color = p.text, fontSize = 12.sp)
                             }
                         }
-                        if (receipts.size > 1 && canSplitReceiptLine(line, candidate)) FreshCutSecondaryButton("Выделить часть покупки для чека", { splitIndex = index }, enabled = !busy)
+                        if (canSplitReceiptLine(line, candidate)) FreshCutSecondaryButton("Выделить часть покупки для чека", { splitIndex = index }, enabled = !busy)
                         if (candidate == null) FreshCutSecondaryButton("Найти или создать товар", { adding = index }, enabled = !busy)
                     }
                 }
@@ -279,7 +280,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                     itemsIndexed(unmatched, key = { _, candidate -> "extra:" + candidate.key }) { _, candidate ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("${candidate.name} · ${oldAmount(candidate)} · ${candidate.sum?.let(::formatUiMoney) ?: "Без цены"}", color = p.text, fontSize = 13.sp)
-                            if (receipts.size == 1) FreshCutSecondaryButton("Удалить лишнюю покупку", { removeExtra = archive to candidate }, enabled = !busy)
+                            Text("Покупка может относиться к другому чеку.", color = p.textSecondary, fontSize = 12.sp)
                         }
                     }
                 }
@@ -289,7 +290,14 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
             message?.let { issue -> item { Text(issue, color = p.text, fontSize = 14.sp) } }
         }
         if (document != null) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-            SheetActionButton(enabled = !busy && (changes.isNotEmpty() || comparisons.any { it.candidate != null && !it.differs }), onClick = { confirmation = archive to changes.toList() }) {
+            SheetActionButton(enabled = !busy && (changes.isNotEmpty() || comparisons.any { it.candidate != null && !it.differs }), onClick = {
+                val receipt = document
+                val links = comparisons.mapIndexedNotNull { index, result ->
+                    val candidate = result.candidate ?: return@mapIndexedNotNull null
+                    if (!result.differs || (result.changes != null && excluded[index] != true)) index to candidate.key else null
+                }.toMap()
+                confirmation = ReviewConfirmation(archive, receipt, changes.toList(), links)
+            }) {
                 Text("Подтвердить сверку · ${changes.size} исправлений")
             }
         }
@@ -374,7 +382,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
             error
         })
     }
-    confirmation?.let { (expected, selected) ->
+    confirmation?.let { (expected, receipt, selected, confirmed) ->
         AppSheet(onDismissRequest = { confirmation = null }, containerColor = p.sheet,
             title = { SheetHeader("Исправить покупки?") },
             text = { Text("Будут изменены ${selected.size} записей в архиве. Остальные покупки и каталог сохранятся.", color = p.text) },
@@ -383,11 +391,6 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                 scope.launch {
                     busy = true
                     try {
-                        val receipt = document ?: return@launch
-                        val confirmed = comparisons.mapIndexedNotNull { index, result ->
-                            val candidate = result.candidate ?: return@mapIndexedNotNull null
-                            if (!result.differs || (result.changes != null && excluded[index] != true)) index to candidate.key else null
-                        }.toMap()
                         message = viewModel.applyReceiptCorrections(expected, selected, receipt, confirmed) ?: "Сверка сохранена"
                     }
                     catch (e: CancellationException) { throw e }

@@ -211,7 +211,7 @@ internal fun canSplitReceiptLine(raw: ReceiptLine, candidate: ReceiptCandidate?)
 }
 
 internal fun compareMultiReceiptLine(raw: ReceiptLine, candidate: ReceiptCandidate?, multiple: Boolean): ReceiptComparison {
-    if (multiple && canSplitReceiptLine(raw, candidate)) return ReceiptComparison(candidate, null, true, "Часть покупки относится к этому чеку. Выделите нужное количество или вес.")
+    if (canSplitReceiptLine(raw, candidate)) return ReceiptComparison(candidate, null, true, "Часть покупки относится к этому чеку. Выделите нужное количество или вес.")
     if (multiple && candidate != null) {
         val line = raw.forCandidate(candidate)
         if (line.weighted == candidate.weighted && (if (line.weighted) (line.grams ?: 0) < candidate.grams else (line.quantity ?: 0) < candidate.quantity))
