@@ -26,6 +26,8 @@ class ReceiptApiTest {
     @Test fun verifiesReceiptIdentityAndAmount() {
         val qr = checkNotNull(parseFiscalQr(raw))
         assertEquals(40685L, parseReceiptApiResponse(response, qr).total)
+        val otherAmount = checkNotNull(parseFiscalQr(raw.replace("s=406.85", "s=406.86")))
+        assertTrue(runCatching { parseReceiptApiResponse(response, otherAmount) }.isFailure)
         assertTrue(runCatching { parseReceiptApiResponse(response.replace("\"fiscalSign\":456", "\"fiscalSign\":789"), qr) }.isFailure)
         assertTrue(runCatching { parseReceiptApiResponse("""{"code":401}""", qr) }.isFailure)
         assertTrue(runCatching { parseReceiptApiResponse("""{"code":2}""", qr) }.isFailure)
