@@ -165,10 +165,11 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                     {passkeySheet=true},enabled=!busy)
             }} else null)
         FreshCutSyncStatus(pendingCount, status, refreshing, { if (!busy && !refreshing) perform { cloud.refresh() } })
-        val tabs = if(adminOnly) listOf("Пользователи","Группы") else listOf("Списки","Группы")
+        val tabs = if(adminOnly) listOf("Пользователи","Группы","Тестовая среда") else listOf("Списки","Группы")
         val selectedTab = tab.coerceAtMost(tabs.lastIndex)
         FreshCutTabs(tabs,selectedTab,{ tab=it })
         when {
+            adminOnly && selectedTab == 2 -> McpDiagnosticPanel()
             !adminOnly && selectedTab == 0 -> {
                 directory.lists.filter{it.group==null}.forEach { row ->
                     FreshCutListRow(R.drawable.ic_list_check,row.name,
