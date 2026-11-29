@@ -556,12 +556,12 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
         val customAlreadyPlanned = ownMatches.singleOrNull()?.let { custom ->
             rows?.any { it.item.customProductId == custom.id && it.state == RowState.ACTIVE }
         } == true
-        if (!com.mok.buylist.sync.isVariableMeasureBarcode(code) &&
-            ownMatches.size == 1 && (matches.isEmpty() || customAlreadyPlanned || ownMatches.single().isWeighted)) {
+        scanLookup = null
+        if (ownMatches.size == 1 && (matches.isEmpty() || customAlreadyPlanned || ownMatches.single().isWeighted)) {
             scannedCustom = ownMatches.single()
-        } else if (!com.mok.buylist.sync.isVariableMeasureBarcode(code) && matches.size == 1 && matches.single().isWeighted == true) {
+        } else if (matches.size == 1 && com.mok.buylist.sync.requiresScannedWeight(matches.single().isWeighted, code)) {
             pendingWeight = code to matches.single()
-        } else if (!com.mok.buylist.sync.isVariableMeasureBarcode(code) && matches.size == 1) {
+        } else if (matches.size == 1 && (matches.single().isWeighted == false || !com.mok.buylist.sync.isVariableMeasureBarcode(code))) {
             viewModel.buyScanned(matches.single(), null) { done ->
                 activity?.notifyUser(if (done) "Покупка отмечена" else "Не удалось отметить покупку")
             }
@@ -620,11 +620,17 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     scanLookup?.let { code ->
         var lookupQuery by remember(code) { mutableStateOf(code) }
         var lookupAddressOpen by remember(code) { mutableStateOf(false) }
-        AppModalSheet(onDismissRequest = { scanLookup = null }, containerColor = p.sheet,
+        var lookupScanning by remember(code) { mutableStateOf(false) }
+        if (!lookupScanning) AppModalSheet(onDismissRequest = { scanLookup = null }, containerColor = p.sheet,
             dragHandle = { SheetDragHandle { scanLookup = null } }) {
             Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(horizontal = 20.dp)) {
                 SheetHeader("Выберите товар")
-                ProductSearch(lookupQuery, { lookupQuery = it })
+                ProductSearch(lookupQuery, { lookupQuery = it }, trailing = {
+                    androidx.compose.material3.IconButton(onClick = { lookupScanning = true }) {
+                        Icon(painterResource(R.drawable.ic_scan_barcode), "Сканировать другой штрихкод",
+                            Modifier.size(24.dp), tint = p.text)
+                    }
+                })
                 LentaSuggestions(lookupQuery, Modifier.weight(1f), onSettings = {
                     lookupAddressOpen = true
                 }, onAdd = { product ->
@@ -632,8 +638,8 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                     val chosen = if (product.ean.isBlank() || product.ean == "null") product.copy(ean = code) else product
                     scope.launch {
                         viewModel.lenta.save(chosen, code)
-                        val resolved = viewModel.lenta.products.value.firstOrNull { it.id == chosen.id } ?: chosen
-                        if (com.mok.buylist.sync.isVariableMeasureBarcode(code) || resolved.isWeighted == true) pendingWeight = code to resolved
+                        val resolved = viewModel.lenta.savedProduct(chosen.id) ?: chosen
+                        if (com.mok.buylist.sync.requiresScannedWeight(resolved.isWeighted, code)) pendingWeight = code to resolved
                         else viewModel.buyScanned(resolved, null) { done ->
                             activity?.notifyUser(if (done) "Покупка отмечена" else "Не удалось отметить покупку")
                         }
@@ -641,6 +647,11 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 })
             }
         }
+        if (lookupScanning) BarcodeScannerSheet(onDismiss = { lookupScanning = false }, onCode = { next ->
+            lookupQuery = next
+            lookupScanning = false
+            scanLookup = next
+        })
         if (lookupAddressOpen) LentaSettings { lookupAddressOpen = false }
     }
     pendingWeight?.let { (code, product) ->

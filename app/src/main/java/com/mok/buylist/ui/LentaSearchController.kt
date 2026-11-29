@@ -64,7 +64,7 @@ internal class LentaSearchController(
         savedIds = newSavedIds
         val key = nameKeyOf(trimmed)
         val local = if (onlineOnly || key.length < 2) emptyList() else saved.filter {
-            matchesProductSearch(it.name, it.pack, this.query) ||
+            (!isBarcodeSearch(trimmed) && matchesProductSearch(it.name, it.pack, trimmed)) ||
                 barcodeAliases(it.id).any { alias -> com.mok.buylist.sync.barcodeSearchMatches(alias, key) }
         }.sortedWith(compareBy<LentaProduct> { productSearchRank(it.name, it.pack, trimmed) }.thenBy { nameKeyOf(it.name) }.thenBy { it.id })
         if (!reset) {

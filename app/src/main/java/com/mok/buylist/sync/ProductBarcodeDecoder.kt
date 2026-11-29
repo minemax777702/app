@@ -33,16 +33,16 @@ internal fun possiblePackagingBarcodeMatch(saved: String, scanned: String): Bool
 }
 
 internal fun barcodeSearchMatches(saved: String, query: String): Boolean =
-    query.isNotBlank() && (saved.contains(query) || barcodeMatches(saved, query) ||
+    query.isNotBlank() && ((!validProductBarcode(query) && saved.contains(query)) || barcodeMatches(saved, query) ||
         possiblePackagingBarcodeMatch(saved, query) || possibleVariableBarcodeMatch(saved, query))
 
-/** Весовой код магазина содержит переменную часть; его нельзя сравнивать как постоянный GTIN. */
+/** Внутренний код ограниченного обращения; сам префикс не определяет единицу продажи. */
 internal fun isVariableMeasureBarcode(code: String): Boolean =
     code.length == 13 && code.all(Char::isDigit) && code.substring(0, 2).toInt() in 20..29
 
 /** Кандидат на выбор человеком; состав кодов может различаться у магазинов. */
 internal fun possibleVariableBarcodeMatch(saved: String, scanned: String): Boolean =
-    isVariableMeasureBarcode(saved) && isVariableMeasureBarcode(scanned) && saved.take(7) == scanned.take(7)
+    lentaWeightGrams(saved) != null && lentaWeightGrams(scanned) != null && saved.take(7) == scanned.take(7)
 
 /** На предоставленных этикетках Ленты префикс 24 содержит массу в граммах в позициях 8–12. */
 internal fun lentaWeightGrams(code: String): Int? =
@@ -50,6 +50,10 @@ internal fun lentaWeightGrams(code: String): Int? =
         it.take(12).mapIndexed { index, digit -> digit.digitToInt() * if (index % 2 == 0) 1 else 3 }.sum()
             .let { sum -> (10 - sum % 10) % 10 == it.last().digitToInt() } }
         ?.substring(7, 12)?.toIntOrNull()?.takeIf { it > 0 }
+
+/** Explicit catalog metadata takes precedence over the known 24-prefix weight layout. */
+internal fun requiresScannedWeight(isWeighted: Boolean?, code: String): Boolean =
+    isWeighted ?: (lentaWeightGrams(code) != null)
 
 /** Читает товарные штрихкоды, включая повёрнутые кадры камеры. */
 class ProductBarcodeDecoder {
@@ -63,8 +67,10 @@ class ProductBarcodeDecoder {
         fun read(data: ByteArray, stride: Int, w: Int, h: Int): String? = try {
             val source = PlanarYUVLuminanceSource(data, stride, h, 0, 0, w, h, false)
             val result = reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))
-            result.text.takeIf { result.barcodeFormat != BarcodeFormat.ITF ||
-                (it.length == 14 && validProductBarcode(it)) }
+            val code = if (result.barcodeFormat == BarcodeFormat.UPC_E)
+                com.google.zxing.oned.UPCEReader.convertUPCEtoUPCA(result.text) else result.text
+            code.takeIf { validProductBarcode(it) &&
+                (result.barcodeFormat != BarcodeFormat.ITF || it.length == 14) }
         } catch (_: ReaderException) { null } finally { reader.reset() }
 
         read(luma, rowStride, width, height)?.let { return it }

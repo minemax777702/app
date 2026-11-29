@@ -85,7 +85,6 @@ fun QrScanner(useFront: Boolean, onText: (String) -> Unit, modifier: Modifier = 
 private class QrAnalyzer(private val barcode: Boolean, private val onText: (String) -> Unit) : ImageAnalysis.Analyzer {
     private val decoder = QrDecoder()
     private val barcodeDecoder = com.mok.buylist.sync.ProductBarcodeDecoder()
-    private var previousBarcode: String? = null
 
     override fun analyze(image: ImageProxy) {
         try {
@@ -95,10 +94,8 @@ private class QrAnalyzer(private val barcode: Boolean, private val onText: (Stri
             buffer.get(data, 0, buffer.remaining())
             val value = if (barcode) barcodeDecoder.decode(data, plane.rowStride, image.width, image.height)
                 else decoder.decode(data, plane.rowStride, image.width, image.height)
-            if (barcode) {
-                if (value != null && value == previousBarcode) onText(value)
-                previousBarcode = value
-            } else value?.let(onText)
+            // ProductBarcodeDecoder validates the checksum; the sheet accepts only one result.
+            value?.let(onText)
         } finally {
             image.close()
         }

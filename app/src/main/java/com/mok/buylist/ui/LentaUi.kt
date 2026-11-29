@@ -79,7 +79,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     val ready by catalog.ready.collectAsStateWithLifecycle()
     val p = LocalPalette.current
     val trimmed = query.trim()
-    val listState = rememberLazyListState()
+    val listState = key(trimmed, address) { rememberLazyListState() }
     val scrollCallback by rememberUpdatedState(onUserScroll)
     val scope = rememberCoroutineScope()
     val controller = remember(catalog, scope) { LentaSearchController(catalog::search, scope, catalog::barcodeAliases) }

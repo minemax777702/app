@@ -155,6 +155,9 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
         }
     }
 
+    /** Read committed catalog metadata rather than waiting for the asynchronous Room flow. */
+    suspend fun savedProduct(id: Long): LentaProduct? = dao.findLentaProduct(id)?.toProduct()
+
     private suspend fun ensureWeightedItems(product: LentaProduct) {
         if (product.isWeighted != true) return
         dao.getItems().filter { !it.deleted && it.productId == product.id && it.weightGrams == null }.forEach {

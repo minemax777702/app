@@ -46,9 +46,29 @@ class ProductBarcodeDecoderTest {
         assertFalse(isVariableMeasureBarcode("4006381333931"))
         assertFalse(isVariableMeasureBarcode("2101234"))
         assertFalse(isVariableMeasureBarcode("21A1234001000"))
-        assertTrue(possibleVariableBarcodeMatch("2101234001000", "2101234002300"))
+        assertFalse(possibleVariableBarcodeMatch("2101234001000", "2101234002300"))
         assertFalse(possibleVariableBarcodeMatch("2101234001000", "2101235001000"))
         assertFalse(possibleVariableBarcodeMatch("4006381333931", "4006381333932"))
+    }
+
+    @Test fun distinguishesBakeryPieceFromChickenWeight() {
+        val piece = "2999990426076"
+        val chicken = "2421739010340"
+        assertTrue(com.mok.buylist.data.validProductBarcode(piece))
+        assertTrue(com.mok.buylist.data.validProductBarcode(chicken))
+        assertNull(lentaWeightGrams(piece))
+        assertEquals(1034, lentaWeightGrams(chicken))
+        assertFalse(requiresScannedWeight(null, piece))
+        assertFalse(requiresScannedWeight(false, piece))
+        assertTrue(requiresScannedWeight(null, chicken))
+        assertTrue(requiresScannedWeight(true, chicken))
+        assertFalse(requiresScannedWeight(false, chicken))
+        assertFalse(possibleVariableBarcodeMatch(piece, "2999990426083"))
+        for (code in listOf(piece, chicken)) {
+            val matrix = MultiFormatWriter().encode(code, BarcodeFormat.EAN_13, 320, 160)
+            val frame = ByteArray(320 * 160) { i -> if (matrix[i % 320, i / 320]) 0 else 255.toByte() }
+            assertEquals(code, ProductBarcodeDecoder().decode(frame, 320, 320, 160))
+        }
     }
 
     @Test fun readsWeightsFromProvidedLentaLabels() {
