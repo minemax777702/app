@@ -40,12 +40,11 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     val signedIn by cloud.signedIn.collectAsStateWithLifecycle()
     val workspace by cloud.workspace.collectAsStateWithLifecycle()
     val status by cloud.status.collectAsStateWithLifecycle()
-    val pendingCount by cloud.pendingCount.collectAsStateWithLifecycle()
     val refreshing by cloud.refreshing.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     fun notify(text: String) { activity?.notifyAccount(text) }
-    fun notifyPending(text: String) { notify("$text · Ожидает синхронизации") }
+    fun notifyPending(text: String) { notify(text) }
     var registration by remember { mutableStateOf(false) }
     var passkeyStage by remember { mutableStateOf(PasskeyStage.IDLE) }
     var passkeySheet by remember { mutableStateOf(false) }
@@ -164,7 +163,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 FreshCutToolbarAction(R.drawable.ic_shield,"Безопасность",
                     {passkeySheet=true},enabled=!busy)
             }} else null)
-        FreshCutSyncStatus(pendingCount, status, refreshing, { if (!busy && !refreshing) perform { cloud.refresh() } })
+        if (!adminOnly && status != null) FreshCutSecondaryButton("Повторить подключение", { perform { cloud.refresh() } }, enabled = !busy && !refreshing)
         val tabs = if(adminOnly) listOf("Пользователи","Группы","Тестовая среда") else listOf("Списки","Группы")
         val selectedTab = tab.coerceAtMost(tabs.lastIndex)
         FreshCutTabs(tabs,selectedTab,{ tab=it })
@@ -430,7 +429,13 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         var admin by remember(row){mutableStateOf(row.admin)}
         var active by remember(row){mutableStateOf(row.active)}
         var groupQuery by remember(row.id){mutableStateOf("")}
-        val personChanged = personName.trim()!=row.name || admin!=row.admin || active!=row.active
+        val initialGroups = remember(row.id) {
+            directory.members.filter { it.user == row.id }.map { it.group }.toSet()
+        }
+        var chosenGroups by remember(row.id) { mutableStateOf(initialGroups) }
+        val profileChanged = personName.trim()!=row.name || admin!=row.admin || active!=row.active
+        val groupsChanged = chosenGroups != initialGroups
+        val personChanged = profileChanged || groupsChanged
         AppSheet(onDismissRequest={if(personChanged) discardEditor={person=null} else person=null},required=busy,containerColor=p.sheet,title={SheetHeader(row.name)},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
                 SheetTextField(personName,{personName=it.take(50)},"Имя")
@@ -442,15 +447,15 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 if(row.active) {
                     FreshCutSectionTitle("Группы")
                     SheetTextField(groupQuery,{groupQuery=it.take(100)},"Найти группу")
-                    directory.groups.filter{g -> directory.manages(g) && (g.owner==row.id || directory.members.any{it.group==g.id && it.user==row.id} || (groupQuery.isNotBlank() && g.name.contains(groupQuery.trim(),ignoreCase=true)))}.forEach{g ->
+                    directory.groups.filter{g -> directory.manages(g) && (g.owner==row.id || g.id in initialGroups || g.id in chosenGroups || (groupQuery.isNotBlank() && g.name.contains(groupQuery.trim(),ignoreCase=true)))}.forEach{g ->
                         val owner=g.owner==row.id
-                        val included=owner || directory.members.any{it.group==g.id && it.user==row.id}
+                        val included=owner || g.id in chosenGroups
                         FreshCutListRow(R.drawable.ic_group,g.name,selected=included,showChevron=false,
-                            onClick=if(owner)null else {{perform{cloud.member(g.id,row.id,!included);notifyPending((if(included) "Участник исключён" else "Участник добавлен")+" · "+row.name+" · "+g.name)}}})
+                            onClick=if(owner || busy)null else {{ chosenGroups = if(included) chosenGroups - g.id else chosenGroups + g.id }})
                     }
                 }
             }
-        },confirmButton={SheetActionButton(onClick={perform{cloud.updatePerson(row.id,personName,admin,active);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},enabled=!busy && personChanged && personName.isNotBlank()){Text("Сохранить")}})
+        },confirmButton={SheetActionButton(onClick={perform{if (profileChanged) cloud.updatePerson(row.id,personName,admin,active); if (groupsChanged) cloud.savePersonGroups(row.id, initialGroups, chosenGroups);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},enabled=!busy && personChanged && personName.isNotBlank()){Text("Сохранить")}})
     }
     discardEditor?.let { discard ->
         SheetDiscardConfirmation(onContinue = { discardEditor = null }, onDiscard = { discardEditor = null; discard() })
@@ -480,7 +485,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 addingMembers=false
                 groupSheet=true
             }
-            notify("Пользователь создан · ${newName.trim()}" + (if(created.confirmationSent) "" else " · Письмо подтверждения не отправлено") + (if(targetGroup!=null) " · Добавление в группу ожидает синхронизации" else ""))
+            notify("Пользователь создан · ${newName.trim()}" + (if(created.confirmationSent) "" else " · Письмо подтверждения не отправлено"))
             cloud.refresh()
         }},enabled=!busy && newName.isNotBlank() && newEmail.contains('@') && newPassword.length>=8){Text(if(busy)"Создание…" else "Создать")}})
     }

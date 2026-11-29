@@ -835,6 +835,35 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         updateWidget()
         signal()
     }
+    /** Persist all membership edits from the user editor in one local queue commit. */
+    suspend fun savePersonGroups(person: String, initial: Set<String>, selected: Set<String>) {
+        mutex.withLock {
+            val dir = directory.value
+            val me = requireNotNull(dir.me)
+            check(me.admin && account == me.id)
+            val changed = (initial - selected) + (selected - initial)
+            if (changed.isEmpty()) return@withLock
+            val operations = changed.sorted().map { id ->
+                val group = requireNotNull(dir.groups.firstOrNull { it.id == id })
+                check(dir.manages(group) && group.owner != person)
+                buildJsonObject {
+                    put("op", java.util.UUID.randomUUID().toString())
+                    put("at", MutationClock.next())
+                    put("kind", "member"); put("id", id); put("user", person)
+                    put("active", id in selected)
+                }
+            }
+            val projected = operations.fold(dir) { state, op -> project(state, op) }
+            storePending(me.id, pending(me.id) + operations)
+            _directory.value = projected
+            if (_workspace.value?.listId?.let { current -> projected.lists.none { it.id == current } } == true) {
+                val next = projected.lists.firstOrNull { it.owner == me.id } ?: projected.lists.firstOrNull()
+                publishWorkspace(next?.let { open(me, it, cachedOnly = true) })
+            }
+        }
+        signal()
+    }
+
     suspend fun member(group: String, person: String, active: Boolean) {
         val row = requireNotNull(directory.value.groups.firstOrNull { it.id == group })
         check(directory.value.manages(row) && row.owner != person)

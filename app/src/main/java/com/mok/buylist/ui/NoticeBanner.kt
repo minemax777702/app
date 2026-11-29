@@ -249,13 +249,7 @@ internal fun CloudSyncOverlay() {
     val signedIn = app.cloud.signedIn.collectAsStateWithLifecycle().value
     val refreshing = app.cloud.refreshing.collectAsStateWithLifecycle().value
     val status = app.cloud.status.collectAsStateWithLifecycle().value
-    val pending = app.cloud.pendingCount.collectAsStateWithLifecycle().value
-    val label = if (!signedIn) null else when {
-        status != null -> if (status == "Доступ отключён") "Доступ отключён" else if (status == "Не удалось загрузить облако") "Ошибка синхронизации" else "Офлайн"
-        refreshing -> "Синхронизация…"
-        pending > 0 -> "Ожидание синхронизации"
-        else -> null
-    }
+    val label = if (signedIn && refreshing && status == null) "Синхронизация…" else null
     var visible by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(label != null, signedIn) {
         if (label == null || !signedIn) visible = false

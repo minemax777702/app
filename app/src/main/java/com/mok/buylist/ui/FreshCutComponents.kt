@@ -5,6 +5,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.stateDescription
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mok.buylist.ShoppingApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -127,6 +132,10 @@ internal fun FreshCutNavigation(
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
+    val cloud = (LocalContext.current.applicationContext as ShoppingApp).cloud
+    val signedIn by cloud.signedIn.collectAsStateWithLifecycle()
+    val status by cloud.status.collectAsStateWithLifecycle()
+    val offline = signedIn && status != null
     val destinations = listOf(
         Triple(FreshCutDestination.LIST, R.drawable.ic_shopping_cart, "Список"),
         Triple(FreshCutDestination.CATALOG, R.drawable.ic_package, "Товары"),
@@ -142,13 +151,19 @@ internal fun FreshCutNavigation(
             val ink = if (active) p.text else p.textSecondary
             Column(Modifier.weight(1f).heightIn(min = UiMetrics.primaryHeight).clip(RoundedCornerShape(UiMetrics.nestedRadius))
                 .clickable(role = Role.Tab) { onSelect(destination) }
-                .semantics { selected = active },
+                .semantics { selected = active; if (destination == FreshCutDestination.PROFILE && offline) stateDescription = status.orEmpty() },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 Box(Modifier.size(24.dp, 3.dp).clip(RoundedCornerShape(2.dp))
                     .background(if (active) p.text else p.card))
                 Spacer(Modifier.height(4.dp))
-                Icon(painterResource(icon), null, Modifier.size(24.dp), tint = ink)
+                Box(Modifier.size(24.dp)) {
+                    Icon(painterResource(icon), null, Modifier.size(24.dp), tint = ink)
+                    if (destination == FreshCutDestination.PROFILE && offline) {
+                        Box(Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp)
+                            .size(9.dp).clip(CircleShape).background(p.textSecondary).border(1.5.dp, p.card, CircleShape))
+                    }
+                }
                 Text(title, color = ink, fontSize = 11.sp,
                     maxLines = if (LocalDensity.current.fontScale >= 1.3f) Int.MAX_VALUE else 2,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -372,9 +387,11 @@ internal fun FreshCutFilterSheet(
 @Composable
 internal fun FreshCutCount(count: Int, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    Box(modifier.clip(RoundedCornerShape(UiMetrics.nestedRadius)).background(p.field)
-        .padding(horizontal = UiMetrics.gap, vertical = 3.dp), contentAlignment = Alignment.Center) {
-        Text(count.toString(), color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    val digits = count.toString().length
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val diameter = (if (digits <= 2) 24.dp else 32.dp) * fontScale
+    Box(modifier.size(diameter).clip(CircleShape).background(p.field), contentAlignment = Alignment.Center) {
+        Text(count.toString(), color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
