@@ -22,6 +22,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -119,6 +122,7 @@ internal fun NoticeInSheet() {
         activity.registerNoticeSheet(owner)
         onDispose { activity.unregisterNoticeSheet(owner) }
     }
+    if (activity.noticeOwner === owner) CloudSyncOverlay()
     val presentation = activity.noticePresentation
     if (presentation.current != null && activity.noticeOwner === owner) {
         NoticeOverlay(presentation, activity::toggleNotice, activity::dismissNotice, activity::activateNotice)
@@ -234,6 +238,65 @@ private fun NoticeBanner(
                 Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null,
                     modifier = Modifier.padding(top = 8.dp).size(18.dp), tint = p.textSecondary)
             }
+        }
+    }
+}
+
+/** Passive, non-touchable status layer. The same owner as notifications keeps it above modal sheets. */
+@Composable
+internal fun CloudSyncOverlay() {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.mok.buylist.ShoppingApp
+    val signedIn = app.cloud.signedIn.collectAsStateWithLifecycle().value
+    val refreshing = app.cloud.refreshing.collectAsStateWithLifecycle().value
+    val status = app.cloud.status.collectAsStateWithLifecycle().value
+    val pending = app.cloud.pendingCount.collectAsStateWithLifecycle().value
+    val label = if (!signedIn) null else when {
+        status != null -> if (status == "Доступ отключён") "Доступ отключён" else if (status == "Не удалось загрузить облако") "Ошибка синхронизации" else "Офлайн"
+        refreshing -> "Синхронизация…"
+        pending > 0 -> "Ожидание синхронизации"
+        else -> null
+    }
+    var visible by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(label != null, signedIn) {
+        if (label == null || !signedIn) visible = false
+        else {
+            kotlinx.coroutines.delay(350)
+            visible = true
+        }
+    }
+    if (!visible || label == null) return
+    val density = LocalDensity.current
+    val top = WindowInsets.statusBars.getTop(density) + with(density) { 8.dp.roundToPx() }
+    val left = with(density) { 12.dp.roundToPx() }
+    val position = remember(top, left) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+                layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset =
+                IntOffset(left, top)
+        }
+    }
+    Popup(popupPositionProvider = position, properties = PopupProperties(
+        flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        dismissOnBackPress = false, dismissOnClickOutside = false,
+        excludeFromSystemGesture = false,
+    )) {
+        val p = LocalPalette.current
+        val shape = RoundedCornerShape(14.dp)
+        Row(Modifier.widthIn(max = 224.dp).shadow(3.dp, shape, clip = false)
+            .clip(shape).background(p.card).border(1.dp, p.line, shape)
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (refreshing && status == null) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp), color = p.textSecondary, strokeWidth = 1.5.dp)
+            } else Icon(painterResource(R.drawable.ic_sync), contentDescription = null,
+                tint = p.textSecondary, modifier = Modifier.size(14.dp))
+            Text(label, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

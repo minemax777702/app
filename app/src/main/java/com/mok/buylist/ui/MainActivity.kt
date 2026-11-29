@@ -238,6 +238,7 @@ class MainActivity : ComponentActivity() {
             ShoppingTheme(mode) {
                 Box(Modifier.fillMaxSize()) {
                     CloudShoppingRoot()
+                    if (!showLaunch && noticeOwner == null) CloudSyncOverlay()
                     if (showUpdates && !showLaunch) AppUpdateSheet(onClose = { showUpdates = false })
                     val presentation = noticePresentation
                     val current = presentation.current

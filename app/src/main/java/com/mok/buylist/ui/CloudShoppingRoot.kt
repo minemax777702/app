@@ -1,13 +1,10 @@
 package com.mok.buylist.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelStore
@@ -27,8 +24,6 @@ internal fun CloudShoppingRoot() {
     val directory by cloud.directory.collectAsStateWithLifecycle()
     val current = cloud.workspace.collectAsStateWithLifecycle().value
     val signedIn by cloud.signedIn.collectAsStateWithLifecycle()
-    val cloudStatus by cloud.status.collectAsStateWithLifecycle()
-    val pendingCount by cloud.pendingCount.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val prefs = remember { app.getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE) }
     var welcome by rememberSaveable { mutableStateOf(!prefs.getBoolean("seen",false) && app.localProfile.profile.value == null) }
@@ -44,10 +39,6 @@ internal fun CloudShoppingRoot() {
     val groupName = directory.groups.firstOrNull { it.id == selectedList?.group }?.name
     val listContext = listOfNotNull(groupName, listName).joinToString(" · ")
     val picker: @Composable () -> Unit = {
-        if (signedIn && (cloudStatus != null || pendingCount > 0)) {
-            Icon(painterResource(R.drawable.ic_sync), "Синхронизация ожидает подключения",
-                tint=p.textSecondary,modifier=Modifier.size(16.dp))
-        }
         if (directory.me != null && directory.lists.size > 1) {
             FreshCutToolbarAction(R.drawable.ic_list_switch, "Переключить список", {
                 error=false;selector=true
