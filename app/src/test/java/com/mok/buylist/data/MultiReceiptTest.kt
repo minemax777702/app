@@ -19,6 +19,14 @@ class MultiReceiptTest {
         val older = StoredReceiptLink(a.key,0,original.id,3)
         val newer = StoredReceiptLink(b.key,0,original.id,4)
         assertEquals(listOf(newer),effectiveReceiptLinks(listOf(rowA,rowB),listOf(older,newer)))
+        // A detached receipt no longer reserves a purchase. An imported fiscal
+        // event always belongs to its original receipt, even after a concurrent link.
+        assertEquals(listOf(older), effectiveReceiptLinks(listOf(rowA, rowB.copy(deleted = true)), listOf(older, newer)))
+        val fiscalId = receiptEntryId(a, 0)
+        val own = older.copy(eventIds = fiscalId)
+        val foreign = newer.copy(eventIds = fiscalId)
+        assertEquals(listOf(own), effectiveReceiptLinks(listOf(rowA, rowB), listOf(own, foreign)))
+
     }
 
     @Test fun independentReceiptsAndLinksSurviveMergeAndBackup() {
