@@ -47,6 +47,7 @@ internal fun ReceiptMissingProductSheet(line: ReceiptLine, viewModel: ShoppingVi
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(line.name, color = p.text, fontSize = 15.sp)
+                Text("Добавляйте только если этой покупки действительно нет в архиве.", color = p.textSecondary, fontSize = 12.sp)
                 Text(line.amount.toPlainString() + " × " + formatUiMoney(line.price) + " = " + formatUiMoney(line.sum), color = p.textSecondary, fontSize = 13.sp)
                 if (line.unit == -1) FreshCutSegments(listOf("Штучный", "Весовой"), if (weighted) 1 else 0, { weighted = it == 1 })
                 if (custom) {

@@ -103,9 +103,9 @@ internal fun receiptCandidates(archive: ArchivedList, codes: Map<String, Set<Str
         else -> "name:" + receiptNameKey(event.name)
     }
     return archive.events.mapNotNull(::decodePurchaseEvent)
-        .groupBy { Triple(productKey(it), it.weightGrams != null, it.storeId) }
-        .map { (group, events) ->
-            ReceiptCandidate(events.map { it.id }.sorted().joinToString("|"), events, codes[group.first] ?: emptySet())
+        .groupBy { Triple(if (it.priceType == "receipt") "receipt:" + it.id else productKey(it), it.weightGrams != null, it.storeId) }
+        .map { (_, events) ->
+            ReceiptCandidate(events.map { it.id }.sorted().joinToString("|"), events, codes[productKey(events.first())] ?: emptySet())
         }
 }
 
@@ -200,11 +200,22 @@ internal fun compareReceiptLine(raw: ReceiptLine, candidate: ReceiptCandidate?):
     if (!differentAmount && candidate.sum == line.sum) return ReceiptComparison(candidate, emptyList(), false, null)
     if (line.computedTotal() != line.sum) return ReceiptComparison(candidate, null, true, "Цена, вес или сумма в чеке не согласуются — проверьте исходные данные")
     val differs = true
-    if (candidate.events.size > 1 && differentAmount)
-        return ReceiptComparison(candidate, null, differs, "Несколько покупок с разным общим количеством — исправьте вручную")
-    val changes = candidate.events.map { event ->
+    val quantities = candidate.events.map { it.quantity }.toMutableList()
+    if (candidate.events.size > 1 && differentAmount) {
+        if (line.weighted) return ReceiptComparison(candidate, null, differs, "Несколько весовых покупок — уточните вес каждой")
+        val target = line.quantity ?: return ReceiptComparison(candidate, null, differs, "Некорректное количество")
+        if (target < quantities.size) return ReceiptComparison(candidate, null, differs, "Для уменьшения количества нужно удалить лишнюю покупку вручную")
+        var delta = target - quantities.sum()
+        for (i in quantities.indices.reversed()) {
+            val adjustment = delta.coerceIn(1 - quantities[i], 999 - quantities[i])
+            quantities[i] += adjustment
+            delta -= adjustment
+        }
+        if (delta != 0) return ReceiptComparison(candidate, null, differs, "Не удалось распределить количество")
+    }
+    val changes = candidate.events.mapIndexed { index, event ->
         ReceiptChange(event.id, line.price,
-            if (line.weighted) null else if (candidate.events.size == 1) line.quantity else event.quantity,
+            if (line.weighted) null else if (candidate.events.size == 1) line.quantity else quantities[index],
             if (!line.weighted) null else if (candidate.events.size == 1) line.grams else event.weightGrams)
     }
     val calculated = changes.map { change ->

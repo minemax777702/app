@@ -192,7 +192,8 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                         .background(if (result.differs) p.error.copy(alpha = 0.08f) else p.card).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(line.name, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Чек: ${amount(line)} × ${formatUiMoney(line.price)} = ${formatUiMoney(line.sum)}", color = p.text, fontSize = 13.sp)
+                        val resolved = candidate?.let { line.forCandidate(it) } ?: line
+                        Text("Чек: ${amount(resolved)} × ${formatUiMoney(line.price)}${if (resolved.weighted) "/кг" else ""} = ${formatUiMoney(line.sum)}", color = p.text, fontSize = 13.sp)
                         if (candidate != null) {
                             Text("Архив: ${candidate.name}", color = p.textSecondary, fontSize = 12.sp)
                             val oldPrices = candidate.events.map { it.unitPrice }.distinct()
@@ -262,7 +263,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(line.name, color = p.text, fontWeight = FontWeight.SemiBold)
                     FreshCutSecondaryButton("Нет соответствия", { saveLink(index, "") })
-                    FreshCutSecondaryButton("Найти или создать товар", { choosing = null; adding = index })
+                    if (comparisons[index].candidate == null) FreshCutSecondaryButton("Найти или создать товар", { choosing = null; adding = index })
                     val available = candidates.filter { candidate -> (line.unit == -1 || candidate.weighted == line.weighted) &&
                         mapping.none { (other, key) -> other != index && key == candidate.key } }
                         .sortedBy { receiptMatchRank(line, it) }

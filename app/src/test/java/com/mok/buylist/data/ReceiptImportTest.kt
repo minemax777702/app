@@ -35,6 +35,19 @@ class ReceiptImportTest {
         assertFalse(compareReceiptLine(row, ReceiptCandidate("shrimp", listOf(corrected), emptySet())).differs)
     }
 
+    @Test fun keepsImportedLinesSeparateAndCorrectsGroupedPieceQuantity() {
+        val a = checkNotNull(decodePurchaseEvent(purchaseEvent(ShoppingItem(name = "Кофе", productId = 10L), null, 1L, "buyer", 10000L)))
+        val b = a.copy(id = "second")
+        val group = ReceiptCandidate("group", listOf(a, b), emptySet())
+        val line = ReceiptLine("Кофе", 0, java.math.BigDecimal("3"), 9000L, 27000L)
+        val result = compareReceiptLine(line, group)
+        assertEquals(3, result.changes!!.sumOf { it.quantity ?: 0 })
+        val archive = ArchivedList(completedAt = 1L, itemCount = 2, items = "Кофе\nКофе",
+            purchaseEvents = listOf(a.copy(priceType = "receipt"), b.copy(priceType = "receipt")).joinToString("\n", transform = ::encodePurchaseEvent))
+        assertEquals(2, receiptCandidates(archive).size)
+        assertEquals(2, receiptCandidates(archive.copy(purchaseEvents = listOf(a, b).joinToString("\n", transform = ::encodePurchaseEvent))).single().quantity)
+    }
+
     @Test fun checksTotalAndDoesNotTreatReturnsAsPurchases() {
         assertTrue(runCatching { parseReceiptJson(json.replace("47315", "1")) }.isFailure)
         assertTrue(runCatching { parseReceiptJson(json.replace("\"operationType\":1", "\"operationType\":2")) }.isFailure)

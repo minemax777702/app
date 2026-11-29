@@ -846,10 +846,11 @@ class ShoppingRepository(
         val line = if (raw.unit == -1) raw.copy(unit = if (weighted) 11 else 0) else raw
         if (!line.supported || line.weighted != weighted || line.computedTotal() != line.sum) return@withTransaction "Проверьте единицу продажи, цену и сумму чека"
         val eventId = receiptEntryId(receipt, index)
-        if (current.events.any { decodePurchaseEvent(it)?.id == eventId }) return@withTransaction "Позиция уже добавлена"
+        if (dao.getArchives().any { archive -> archive.events.any { decodePurchaseEvent(it)?.id == eventId } }) return@withTransaction "Позиция уже добавлена в архив"
         val now = com.mok.buylist.sync.MutationClock.next()
         val lenta = productId?.let { dao.findLentaProduct(it) }
         if (productId != null && lenta == null) return@withTransaction "Товар Ленты не сохранён"
+        if (lenta?.isWeighted != null && lenta.isWeighted != weighted) return@withTransaction "Единица продажи товара отличается от чека"
         val code = newBarcode.trim()
         if (code.isNotEmpty() && !validProductBarcode(code)) return@withTransaction "Некорректный штрихкод"
         val custom = if (customId != null) dao.getCustomProducts().firstOrNull { it.id == customId && !it.deleted }
@@ -870,6 +871,7 @@ class ShoppingRepository(
                 if (code.isNotBlank()) dao.upsertCustomProductBarcode(CustomProductBarcode(row.id, code, now))
             }
         } else null
+        if (custom != null && custom.isWeighted != weighted) return@withTransaction "Единица продажи своего товара отличается от чека"
         val name = lenta?.name ?: custom?.name ?: return@withTransaction "Товар не выбран"
         val store = if (lenta != null || receipt.seller.contains("лента", ignoreCase = true)) lentaStoreId() else
             current.events.mapNotNull(::decodePurchaseEvent).map { it.storeId }.filter { it.isNotBlank() }.distinct().singleOrNull().orEmpty()
