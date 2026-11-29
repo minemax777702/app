@@ -108,12 +108,12 @@ internal fun ItemDetailsSheet(
                     else LentaImage(product?.image.orEmpty(), Modifier.size(64.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(item.name, color = p.text, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-                        Text(displayPrice?.plus(if (own?.isWeighted == true) " /кг" else "") ?: "—",
+                        Text(displayPrice?.plus(if ((own?.isWeighted == true || product?.isWeighted == true)) " /кг" else "") ?: "—",
                             color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                         lowest?.let { Text(it.storeName, color = p.textSecondary, fontSize = 12.sp) }
                     }
                 }
-                SheetInfoLine("Упаковка", product?.pack?.takeIf { it.isNotBlank() } ?: if (own?.isWeighted == true) "Весовой товар" else "Штучный товар")
+                SheetInfoLine("Упаковка", product?.pack?.takeIf { it.isNotBlank() && product.isWeighted != true } ?: if ((own?.isWeighted == true || product?.isWeighted == true)) "Весовой товар" else "Штучный товар")
                 SheetInfoLine("Последняя покупка", lastPurchase?.let { DateFormat.getDateInstance().format(Date(it)) } ?: "—")
                 Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
                     Text(if (barcodeList.size > 1) "Штрихкоды · ${barcodeList.size}" else "Штрихкод", Modifier.weight(1f), color = p.textSecondary, fontSize = 13.sp)
@@ -141,7 +141,7 @@ internal fun ItemDetailsSheet(
                                 color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(shop.priceKopecks?.let(::unitMoney)?.plus(
-                                if (own?.isWeighted == true) "/кг" else "") ?: "—",
+                                if ((own?.isWeighted == true || product?.isWeighted == true)) "/кг" else "") ?: "—",
                                 color = if (shop.priceKopecks != null) p.accent else p.textSecondary,
                                 fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }

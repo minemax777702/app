@@ -419,10 +419,10 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         } }
     }
 
-    fun buyScanned(product: com.mok.buylist.data.LentaProduct, price: Long?, onResult: (Boolean) -> Unit) {
+    fun buyScanned(product: com.mok.buylist.data.LentaProduct, price: Long?, weightGrams: Int? = null, onResult: (Boolean) -> Unit) {
         viewModelScope.launch { actionMutex.withLock {
             val before = repository.getItems().associateBy { it.id }
-            val result = repository.buyScanned(product, price)
+            val result = repository.buyScanned(product, price, weightGrams)
             if (result == null) { onResult(false); return@withLock }
             repository.actionItem(result.item.id)?.let { after ->
                 journal.record("Покупка отмечена", after.name, before = before[after.id], after = after)

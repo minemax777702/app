@@ -115,6 +115,11 @@ private fun diagnosticFields(value: Any?, path: String = "", depth: Int = 0): Li
 
 private fun diagnosticExplanation(path: String): String = when (path.substringAfterLast('.')) {
     "price" -> "Цена, возвращённая источником; единица цены отдельно не подтверждена."
+    "isWeight" -> "Признак весового товара."
+    "quantityUnit" -> "Единица количества источника."
+    "weightGrams" -> "Базовое количество для заказа, не ограничивает вес покупки в магазине."
+    "pricePerKg" -> "Цена за килограмм, используется для весовых товаров."
+    "pricePerKgRegular" -> "Обычная цена за килограмм без карты."
     "priceRegular" -> "Обычная цена."
     "priceType" -> "Тип цены."
     "package" -> "Фасовка; не обязательно единица цены."

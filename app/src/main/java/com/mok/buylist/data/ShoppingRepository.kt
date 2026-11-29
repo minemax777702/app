@@ -508,6 +508,7 @@ class ShoppingRepository(
         if (product.id <= 0) return false
         val name = normalizeName(product.name)
         if (name.isEmpty()) return false
+        val weighted = (dao.findLentaProduct(product.id)?.isWeighted ?: product.isWeighted) == true
         val key = "lenta:${product.id}"
         val now = com.mok.buylist.sync.MutationClock.next()
         val me = profile.id
@@ -522,8 +523,11 @@ class ShoppingRepository(
                 existing = dao.findByKey(key)
             }
             when {
-                existing == null -> dao.insertItem(ShoppingItem(name = name, nameKey = key, productId = product.id, createdAt = now, authorId = me, quantity = quantity.coerceIn(1, 999)))
-                existing.deleted -> dao.revive(existing.id, name, now, me, quantity.coerceIn(1, 999))
+                existing == null -> dao.insertItem(ShoppingItem(name = name, nameKey = key, productId = product.id, createdAt = now, authorId = me, quantity = if (weighted) 1 else quantity.coerceIn(1, 999), weightGrams = if (weighted) 1000 else null))
+                existing.deleted -> {
+                    dao.revive(existing.id, name, now, me, if (weighted) 1 else quantity.coerceIn(1, 999))
+                    dao.setWeight(existing.id, if (weighted) 1000 else null, now, me)
+                }
                 else -> return@withTransaction false
             }
             true
@@ -573,7 +577,9 @@ class ShoppingRepository(
             dao.upsertStore(ShoppingStore(lentaStoreId(), "Лента", updatedAt = now))
     }
 
-    suspend fun buyScanned(product: LentaProduct, priceOverride: Long? = null): ScannedPurchaseResult? {
+    suspend fun buyScanned(product: LentaProduct, priceOverride: Long? = null, weightGrams: Int? = null): ScannedPurchaseResult? {
+        if (weightGrams != null && weightGrams !in 1..999000) return null
+        if ((dao.findLentaProduct(product.id)?.isWeighted ?: product.isWeighted) == true && weightGrams == null) return null
         val name = normalizeName(product.name)
         if (product.id <= 0 || name.isEmpty()) return null
         val item = db.withTransaction {
@@ -587,13 +593,14 @@ class ShoppingRepository(
             attachBoughtProductToStore(lentaStoreId(), "lenta:${product.id}", now)
             val planned = findActiveIdentity("lenta:${product.id}")
             if (planned != null) {
-                dao.updateItem(planned.copy(deleted = true, updatedAt = now, authorId = profile.id,
-                    purchaseEvent = purchaseEvent(planned, current, now, profile.id, effectivePrice,
+                val weighed = if (weightGrams != null) planned.copy(weightGrams = weightGrams, quantity = 1) else planned
+                dao.updateItem(weighed.copy(deleted = true, updatedAt = now, authorId = profile.id,
+                    purchaseEvent = purchaseEvent(weighed, current, now, profile.id, effectivePrice,
                         storeId = lentaStoreId())))
                 return@withTransaction ScannedPurchaseResult(planned, impulsive = false)
             }
             val base = ShoppingItem(name = name, productId = product.id, createdAt = now, updatedAt = now,
-                authorId = profile.id, deleted = true)
+                authorId = profile.id, deleted = true, weightGrams = weightGrams)
             val event = purchaseEvent(base, current, now, profile.id, effectivePrice,
                 impulsive = true, storeId = lentaStoreId())
             val eventId = checkNotNull(decodePurchaseEvent(event)).id
@@ -633,7 +640,8 @@ class ShoppingRepository(
             }
             val effectivePrice = priceOverride ?: if (item.productId > 0) latestStorePrice(productKey, storeId) else null
             attachBoughtProductToStore(storeId, productKey, now)
-            val boughtItem = if (weightGrams != null) item.copy(weightGrams = weightGrams) else item
+            val boughtItem = if (weightGrams != null) item.copy(weightGrams = weightGrams, quantity = 1) else item
+            if (product?.isWeighted == true && boughtItem.weightGrams == null) return@withTransaction
             dao.updateItem(boughtItem.copy(deleted = true, updatedAt = now, authorId = profile.id,
                 purchaseEvent = purchaseEvent(boughtItem, product,
                     now, profile.id, effectivePrice, impulsive, storeId)))
@@ -709,6 +717,7 @@ class ShoppingRepository(
         require(grams == null || grams in 1..999000)
         db.withTransaction {
             val item = dao.findById(id) ?: return@withTransaction
+            if (grams == null && item.productId > 0 && dao.findLentaProduct(item.productId)?.isWeighted == true) return@withTransaction
             com.mok.buylist.sync.MutationClock.observe(item.updatedAt)
             dao.setWeight(id, grams, com.mok.buylist.sync.MutationClock.next(), profile.id)
         }

@@ -27,6 +27,7 @@ data class StoredLentaProduct(
     val channel: String,
     val fetchedAt: Long,
     @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0,
+    val isWeighted: Boolean? = null,
 )
 
 /** Подтверждённый код товара. Несколько товаров могут иметь один код — выбор тогда неоднозначен. */

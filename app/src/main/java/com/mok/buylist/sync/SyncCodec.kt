@@ -101,7 +101,7 @@ internal class ByteReader(private val data: ByteArray) {
 
 /** Двоичный формат сообщений. Сообщение сжимается deflate: названия в архиве и истории часто повторяются. */
 object SyncCodec {
-    private const val VERSION = 13
+    private const val VERSION = 14
     private const val MAX_UNPACKED_BYTES = 16 * 1024 * 1024
 
     fun encode(snapshot: Snapshot): ByteArray = deflate(write(snapshot))
@@ -138,6 +138,7 @@ object SyncCodec {
             w.long(p.id); w.string(p.name); w.string(p.image); w.string(p.pack)
             w.long(p.priceKopecks ?: -1); w.string(p.priceType); w.string(p.ean)
             w.string(p.address); w.long(p.storeId); w.string(p.channel); w.long(p.fetchedAt); w.long(p.updatedAt)
+            w.byte(when (p.isWeighted) { true -> 1; false -> 0; null -> 2 })
         }
         w.int(s.productBarcodes.size)
         for (barcode in s.productBarcodes) { w.long(barcode.productId); w.string(barcode.code); w.long(barcode.updatedAt); w.byte(if (barcode.deleted) 1 else 0) }
@@ -202,7 +203,8 @@ object SyncCodec {
         }
         val products = if (version >= 4) List(r.count()) {
             StoredLentaProduct(r.long(), r.string(), r.string(), r.string(), r.long().takeIf { it >= 0 },
-                r.string(), r.string(), r.string(), r.long(), r.string(), r.long(), r.long())
+                r.string(), r.string(), r.string(), r.long(), r.string(), r.long(), r.long(),
+                if (version >= 14) when (r.byte()) { 0 -> false; 1 -> true; else -> null } else null)
         } else emptyList()
         val barcodes = if (version >= 7) List(r.count()) {
             StoredProductBarcode(r.long(), r.string(), if (version >= 8) r.long() else 0, if (version >= 8) r.byte() != 0 else false)

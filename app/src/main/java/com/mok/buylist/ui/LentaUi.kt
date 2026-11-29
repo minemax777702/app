@@ -198,17 +198,17 @@ private fun LentaResult(product: LentaProduct, row: ProductSearchRow, onClick: (
             LentaImage(product.image, Modifier.size(52.dp))
             Column(Modifier.weight(1f)) {
                 Text(product.name, color = p.text, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
-                val price = row.price?.let { java.math.BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString().replace('.', ',') + " ₽" }
-                val details = listOfNotNull(price, product.pack.takeIf { it.isNotBlank() }).joinToString(" · ")
+                val price = row.price?.let { java.math.BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString().replace('.', ',') + if (product.isWeighted == true) " ₽/кг" else " ₽" }
+                val details = listOfNotNull(price, product.pack.takeIf { it.isNotBlank() && product.isWeighted != true }).joinToString(" · ")
                 if (details.isNotEmpty()) Text(details, color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                row.normalized?.let { Text(it.label(), color = p.textSecondary, fontSize = 12.sp) }
+                if (product.isWeighted != true) row.normalized?.let { Text(it.label(), color = p.textSecondary, fontSize = 12.sp) }
             }
         }
     }
 }
 
 fun lentaPrice(product: LentaProduct): String = if (product.price.isBlank() || product.price == "null") "—" else
-    "${product.price} ₽"
+    "${product.price} ₽" + if (product.isWeighted == true) "/кг" else ""
 
 private val lentaImageLoads = Semaphore(4)
 

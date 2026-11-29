@@ -219,10 +219,10 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     val product = lenta
                     val prices = shopPrices[row.key].orEmpty()
                     val value = row.price
-                    val subtitle = (listOfNotNull(row.normalized?.label(), "Лента") + prices.map { it.storeName }).distinct().joinToString(" · ")
+                    val subtitle = (listOfNotNull(if (product.isWeighted == true) "Весовой" else row.normalized?.label(), "Лента") + prices.map { it.storeName }).distinct().joinToString(" · ")
                     var menu by remember { mutableStateOf(false) }
                     FreshCutListRow(R.drawable.ic_package, product.name, subtitle,
-                        value = value?.let { formatUiMoney(it) },
+                        value = value?.let { formatUiMoney(it) + if (product.isWeighted == true) "/кг" else "" },
                         onClick = { onProductClick("lenta:${product.id}") },
                         leading = { LentaImage(product.image, Modifier.size(44.dp)) },
                         trailing = {

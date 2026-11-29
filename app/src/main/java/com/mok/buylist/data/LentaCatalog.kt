@@ -2,6 +2,7 @@ package com.mok.buylist.data
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CoroutineScope
@@ -23,20 +24,25 @@ data class LentaProduct(
     val price: String, val priceType: String, val ean: String, val address: String,
     val stock: Int? = null, val storeId: Long = 0, val channel: String = "lo",
     val fetchedAt: Long = 0,
+    val isWeighted: Boolean? = null,
 ) {
     fun json() = JSONObject().put("id", id).put("name", name).put("image", image)
         .put("package", pack).put("price", price).put("priceType", priceType)
         .put("ean", ean).put("address", address).put("channel", channel)
         .put("storeId", storeId).put("savedAt", fetchedAt)
+        .put("isWeight", isWeighted ?: JSONObject.NULL).put("pricePerKg", if (isWeighted == true) price else JSONObject.NULL)
 
     companion object {
         fun parse(o: JSONObject, address: String, storeId: Long = 0, live: Boolean = false, channel: String = o.optString("channel", "lo")): LentaProduct = LentaProduct(
             id = o.optLong("id"), name = o.optString("name"), image = o.optString("image"),
-            pack = o.optString("package"), price = o.optString("price"), priceType = o.optString("priceType"),
+            pack = o.optString("package"), price = lentaCatalogPrice(o.optString("price"),
+                o.optString("pricePerKg"), o.optBoolean("isWeight"), o.optLong("weightGrams")),
+            priceType = o.optString("priceType"),
             ean = catalogBarcode(o.optString("ean")).orEmpty(), address = address,
             stock = if (live && o.has("stock") && !o.isNull("stock")) o.optInt("stock") else null,
             storeId = if (storeId != 0L) storeId else o.optLong("storeId"), channel = channel,
             fetchedAt = if (live) System.currentTimeMillis() else o.optLong("savedAt"),
+            isWeighted = if (o.has("isWeight") && !o.isNull("isWeight")) o.optBoolean("isWeight") else null,
         )
     }
 }
@@ -120,11 +126,11 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
         val stored = dao.findLentaProduct(product.id)
         val known = catalogBarcode(product.ean) != null || catalogBarcode(scannedBarcode) != null ||
             catalogBarcode(stored?.ean) != null || dao.getProductBarcodes().any { it.productId == product.id && !it.deleted }
-        val enriched = if (!known && product.address.isNotBlank() && product.address == address.value) {
+        val enriched = if ((!known || product.isWeighted == null) && product.address.isNotBlank() && product.address == address.value) {
             try {
                 val fresh = details(product)
                 if (fresh.id == product.id && address.value == product.address)
-                    mergeLentaDetails(product, fresh, updatePrice = false) else product
+                    mergeLentaDetails(product, fresh, updatePrice = fresh.isWeighted == true || product.isWeighted == null) else product
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) { product }
@@ -133,13 +139,27 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
             val previous = dao.findLentaProduct(product.id)
             val old = previous?.toProduct()
             previous?.let { com.mok.buylist.sync.MutationClock.observe(it.updatedAt) }
-            val saved = enriched.copy(ean = catalogBarcode(enriched.ean) ?: catalogBarcode(old?.ean).orEmpty(), stock = null)
+            val resolved = if (enriched.isWeighted == null && old?.isWeighted == true) {
+                if (old.address == enriched.address && old.storeId == enriched.storeId && old.channel == enriched.channel)
+                    mergeLentaDetails(old, enriched, updatePrice = false)
+                else enriched.copy(isWeighted = true, price = "")
+            } else enriched
+            val saved = resolved.copy(ean = catalogBarcode(resolved.ean) ?: catalogBarcode(old?.ean).orEmpty(), stock = null)
             val deletedAt = dao.getTombstones().firstOrNull { it.kind == TombKind.PRODUCT.code && it.target == product.id.toString() }?.deletedAt ?: 0
             dao.upsertLentaProduct(saved.toStored().copy(updatedAt = maxOf(com.mok.buylist.sync.MutationClock.next(), deletedAt + 1)))
+            ensureWeightedItems(saved)
             // Если Лента заменила EAN у того же ID, старый код остаётся доступным.
             rememberBarcode(product.id, old?.ean)
             rememberBarcode(product.id, saved.ean)
             rememberBarcode(product.id, scannedBarcode)
+        }
+    }
+
+    private suspend fun ensureWeightedItems(product: LentaProduct) {
+        if (product.isWeighted != true) return
+        dao.getItems().filter { !it.deleted && it.productId == product.id && it.weightGrams == null }.forEach {
+            dao.updateItem(it.copy(weightGrams = 1000, quantity = 1,
+                updatedAt = maxOf(com.mok.buylist.sync.MutationClock.next(), it.updatedAt + 1)))
         }
     }
 
@@ -160,14 +180,35 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
         val items = data.getJSONArray("items")
         val responseStoreId = data.optLong("storeId")
         check(storeId == 0L || storeId == responseStoreId) { "Магазин в ответе изменился" }
-        (0 until items.length()).map { LentaProduct.parse(items.getJSONObject(it), address, responseStoreId, live = true, channel = "locc") }
+        val parsed = (0 until items.length()).map { LentaProduct.parse(items.getJSONObject(it), address, responseStoreId, live = true, channel = "locc") }
+        // В выдаче нет признака веса. Уточняем подозрительные позиции параллельно, не перегружая MCP.
+        kotlinx.coroutines.coroutineScope {
+            val permits = kotlinx.coroutines.sync.Semaphore(4)
+            parsed.map { product ->
+                async {
+                    if (product.isWeighted != null || !likelyLentaWeight(product.name, product.pack)) product
+                    else {
+                        permits.acquire()
+                        try { details(product) }
+                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { product.copy(price = "") }
+                        finally { permits.release() }
+                    }
+                }
+            }.map { it.await() }
+        }
     }
 
     suspend fun details(product: LentaProduct): LentaProduct = withContext(Dispatchers.IO) {
         val args = JSONObject().put("id", product.id).put("channel", "locc")
         if (product.storeId != 0L) args.put("storeId", product.storeId) else args.put("address", product.address)
-        val item = call("storefront_product_details", args).getJSONObject("item")
-        LentaProduct.parse(item, product.address, product.storeId, live = true, channel = "locc")
+        val data = call("storefront_product_details", args)
+        val resolvedStore = data.optLong("storeId", product.storeId)
+        check(product.storeId == 0L || resolvedStore == product.storeId) { "Магазин в ответе изменился" }
+        val item = data.getJSONObject("item")
+        LentaProduct.parse(item, product.address, resolvedStore, live = true, channel = "locc").also {
+            check(it.id == product.id) { "Лента вернула другой товар" }
+        }
     }
 
     /** A manually configured store price is synced in store_products, not in API metadata. */
@@ -196,6 +237,7 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
             val priceAvailable = parsePriceKopecks(fresh.price) != null
             val saved = mergeLentaDetails(existing, fresh, updatePrice = !manual && priceAvailable)
             dao.upsertLentaProduct(saved.toStored())
+            ensureWeightedItems(saved)
             rememberBarcode(id, existing.ean)
             rememberBarcode(id, fresh.ean)
             val hasBarcode = dao.getProductBarcodes().any { it.productId == id && !it.deleted }
@@ -298,12 +340,12 @@ internal fun readMcpResponse(
 }
 
 internal fun LentaProduct.toStored() = StoredLentaProduct(
-    id, name, image, pack, parsePriceKopecks(price), priceType, ean, address, storeId, channel, fetchedAt, com.mok.buylist.sync.MutationClock.next(),
+    id, name, image, pack, parsePriceKopecks(price), priceType, ean, address, storeId, channel, fetchedAt, com.mok.buylist.sync.MutationClock.next(), isWeighted,
 )
 
 internal fun StoredLentaProduct.toProduct() = LentaProduct(
-    id, name, image, pack, priceKopecks?.let { java.math.BigDecimal.valueOf(it, 2).toPlainString() }.orEmpty(),
-    priceType, ean, address, storeId = storeId, channel = channel, fetchedAt = fetchedAt,
+    id, name, image, pack, priceKopecks?.takeUnless { isWeighted == null && likelyLentaWeight(name, pack) }?.let { java.math.BigDecimal.valueOf(it, 2).toPlainString() }.orEmpty(),
+    priceType, ean, address, storeId = storeId, channel = channel, fetchedAt = fetchedAt, isWeighted = isWeighted,
 )
 
 
@@ -327,8 +369,27 @@ internal fun mergeLentaDetails(existing: LentaProduct, fresh: LentaProduct, upda
         image = fresh.image.usableOr(existing.image),
         pack = fresh.pack.usableOr(existing.pack),
         ean = catalogBarcode(fresh.ean) ?: catalogBarcode(existing.ean).orEmpty(),
+        isWeighted = fresh.isWeighted ?: existing.isWeighted,
     )
-    if (!updatePrice || parsePriceKopecks(fresh.price) == null) return metadata
+    if (fresh.isWeighted != null && fresh.isWeighted != existing.isWeighted && (fresh.isWeighted == true || existing.isWeighted == true)) {
+        // Нельзя сохранять старую цену с новой единицей измерения.
+        return metadata.copy(price = fresh.price, priceType = fresh.priceType,
+            address = fresh.address, storeId = fresh.storeId, channel = fresh.channel, fetchedAt = fresh.fetchedAt)
+    }
+    if (!updatePrice || parsePriceKopecks(fresh.price) == null || (existing.isWeighted == true && fresh.isWeighted != true)) return metadata
     return metadata.copy(price = fresh.price, priceType = fresh.priceType,
         address = fresh.address, storeId = fresh.storeId, channel = fresh.channel, fetchedAt = fresh.fetchedAt)
 }
+
+/** Базовая цена весового товара не равна цене килограмма. */
+internal fun lentaCatalogPrice(price: String, pricePerKg: String, weighted: Boolean, baseGrams: Long): String {
+    if (!weighted) return price.takeIf { parsePriceKopecks(it) != null }.orEmpty()
+    if (parsePriceKopecks(pricePerKg) != null) return pricePerKg
+    val kopecks = parsePriceKopecks(price) ?: return ""
+    if (baseGrams <= 0) return ""
+    return java.math.BigDecimal.valueOf(kopecks, 2).multiply(java.math.BigDecimal.valueOf(1000))
+        .divide(java.math.BigDecimal.valueOf(baseGrams), 2, java.math.RoundingMode.HALF_UP).toPlainString()
+}
+
+internal fun likelyLentaWeight(name: String, pack: String): Boolean =
+    pack.isBlank() || name.contains("весов", ignoreCase = true) || name.contains("развес", ignoreCase = true)

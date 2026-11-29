@@ -304,7 +304,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                                 onQuantity = { viewModel.setQuantity(row.item, it) },
                                 onWeight = { weightItem = row.item },
                                 onBuy = {
-                                    if (row.item.productId > 0) viewModel.buy(row.item)
+                                    if (row.item.productId > 0 && row.item.weightGrams == null && lentaById[row.item.productId]?.isWeighted != true) viewModel.buy(row.item)
                                     else pendingPurchase = row.item
                                 },
                                 onUndo = { viewModel.restore(row.item) },
@@ -451,7 +451,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
             shopPricesByKey[item.id].orEmpty(), plannedStores[item.id])
         val suggestedPrice = preferred?.priceKopecks ?: ownProduct?.estimatedPriceKopecks
         val isLenta = item.productId > 0
-        val isWeighted = ownProduct?.isWeighted == true || item.weightGrams != null
+        val isWeighted = ownProduct?.isWeighted == true || item.weightGrams != null || lentaById[item.productId]?.isWeighted == true
         var price by remember(item.id) {
             mutableStateOf(suggestedPrice?.let {
                 java.math.BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString()
@@ -519,6 +519,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
         var text by remember(item.id) { mutableStateOf(item.weightGrams?.let {
             java.math.BigDecimal.valueOf(it.toLong(), 3).stripTrailingZeros().toPlainString()
         }.orEmpty()) }
+        val fixedWeight = lentaById[item.productId]?.isWeighted == true
         var byWeight by remember(item.id) { mutableStateOf(true) }
         val grams = com.mok.buylist.data.parseWeightGrams(text)
         AppSheet(onDismissRequest = { weightItem = null }, containerColor = p.sheet,
@@ -526,7 +527,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(item.name, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    FreshCutSegments(listOf("Килограммы", "Штуки"), if (byWeight) 0 else 1, { byWeight = it == 0 })
+                    if (!fixedWeight) FreshCutSegments(listOf("Килограммы", "Штуки"), if (byWeight) 0 else 1, { byWeight = it == 0 })
                     if (byWeight) SheetTextField(text, { text = it }, "Вес, кг",
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
                     else Text("Количество можно изменить кнопками в списке.", color = p.textSecondary, fontSize = 14.sp)
@@ -553,6 +554,8 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
         if (!com.mok.buylist.sync.isVariableMeasureBarcode(code) &&
             ownMatches.size == 1 && (matches.isEmpty() || customAlreadyPlanned || ownMatches.single().isWeighted)) {
             scannedCustom = ownMatches.single()
+        } else if (!com.mok.buylist.sync.isVariableMeasureBarcode(code) && matches.size == 1 && matches.single().isWeighted == true) {
+            pendingWeight = code to matches.single()
         } else if (!com.mok.buylist.sync.isVariableMeasureBarcode(code) && matches.size == 1) {
             viewModel.buyScanned(matches.single(), null) { done ->
                 activity?.notifyUser(if (done) "Покупка отмечена" else "Не удалось отметить покупку")
@@ -624,8 +627,9 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                     val chosen = if (product.ean.isBlank() || product.ean == "null") product.copy(ean = code) else product
                     scope.launch {
                         viewModel.lenta.save(chosen, code)
-                        if (com.mok.buylist.sync.isVariableMeasureBarcode(code)) pendingWeight = code to chosen
-                        else viewModel.buyScanned(chosen, null) { done ->
+                        val resolved = viewModel.lenta.products.value.firstOrNull { it.id == chosen.id } ?: chosen
+                        if (com.mok.buylist.sync.isVariableMeasureBarcode(code) || resolved.isWeighted == true) pendingWeight = code to resolved
+                        else viewModel.buyScanned(resolved, null) { done ->
                             activity?.notifyUser(if (done) "Покупка отмечена" else "Не удалось отметить покупку")
                         }
                     }
@@ -635,26 +639,29 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
         if (lookupAddressOpen) LentaSettings { lookupAddressOpen = false }
     }
     pendingWeight?.let { (code, product) ->
-        var price by remember(code, product.id) { mutableStateOf("") }
+        var price by remember(code, product.id) { mutableStateOf(product.price.takeIf { product.isWeighted == true }.orEmpty()) }
+        var weightText by remember(code, product.id) { mutableStateOf(com.mok.buylist.sync.lentaWeightGrams(code)?.let {
+            java.math.BigDecimal.valueOf(it.toLong(), 3).stripTrailingZeros().toPlainString()
+        }.orEmpty()) }
+        val grams = weightText.takeIf { it.isNotBlank() }?.let { com.mok.buylist.data.parseWeightGrams(it) }
         val amount = com.mok.buylist.data.parsePriceKopecks(price)
         AppSheet(onDismissRequest = { pendingWeight = null }, containerColor = p.sheet,
             title = { Text(product.name, color = p.text, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.mok.buylist.sync.lentaWeightGrams(code)?.let { grams ->
-                        Text(formatUiWeight(grams.toLong()), color = p.text)
-                    }
-                    SheetTextField(price, { price = it }, "Цена одной упаковки",
+                    SheetTextField(weightText, { weightText = it }, "Вес, кг",
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+                    SheetTextField(price, { price = it }, "Цена за кг, ₽",
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
                 }
             },
             confirmButton = {
                 SheetActionButton(onClick = {
-                    viewModel.buyScanned(product, amount) { done ->
+                    viewModel.buyScanned(product, amount, grams) { done ->
                         activity?.notifyUser(if (done) "Покупка отмечена" else "Не удалось отметить покупку")
                     }
                     pendingWeight = null
-                }, enabled = amount != null) { Text("Куплено") }
+                }, enabled = grams != null && (price.isBlank() || amount != null)) { Text("Куплено") }
             })
     }
     detailsRow?.let { selected ->

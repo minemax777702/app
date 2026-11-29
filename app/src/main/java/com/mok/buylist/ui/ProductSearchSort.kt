@@ -90,7 +90,7 @@ internal data class ProductSearchRow(
         }
 
         fun lenta(product: LentaProduct, price: Long?): ProductSearchRow =
-            ProductSearchRow("lenta:" + product.id, price, unitPrice(price, productMeasure(product.pack, product.name)), lenta = product)
+            ProductSearchRow("lenta:" + product.id, price, unitPrice(price, if (product.isWeighted == true) PackMeasure(BigDecimal.ONE, MeasureUnit.MASS) else productMeasure(product.pack, product.name)), lenta = product)
     }
 }
 
