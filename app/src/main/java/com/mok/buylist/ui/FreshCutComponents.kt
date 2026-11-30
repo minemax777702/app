@@ -56,6 +56,8 @@ internal object UiMetrics {
     val iconRadius = 14.dp
     val sheetRadius = 28.dp
     val touchTarget = 48.dp
+    val iconSize = 24.dp
+    val textRowGap = 3.dp
     val fieldHeight = 52.dp
     val primaryHeight = 54.dp
     val rowHeight = 68.dp
@@ -251,10 +253,7 @@ internal fun FreshCutListRow(
             }
         }
         val description: @Composable () -> Unit = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, color = p.text, style = UiTextStyles.rowTitle)
-                if (subtitle.isNotBlank()) Text(subtitle, color = p.textSecondary, style = UiTextStyles.rowSubtitle)
-            }
+            AppRowText(title, subtitle)
         }
         val endAction: @Composable () -> Unit = {
             if (trailing != null) trailing()
@@ -323,14 +322,20 @@ internal fun FreshCutDetailLine(label: String, value: String) {
 }
 
 @Composable
-internal fun FreshCutToolbarAction(icon: Int, label: String, onClick: () -> Unit, primary: Boolean = false, enabled: Boolean = true, quiet: Boolean = false) {
+internal fun FreshCutToolbarAction(
+    icon: Int, label: String, onClick: () -> Unit,
+    primary: Boolean = false, enabled: Boolean = true, quiet: Boolean = false,
+    modifier: Modifier = Modifier,
+    tint: androidx.compose.ui.graphics.Color? = null,
+    iconSize: androidx.compose.ui.unit.Dp = UiMetrics.iconSize,
+) {
     val p = LocalPalette.current
-    Box(Modifier.size(UiMetrics.touchTarget).clip(RoundedCornerShape(UiMetrics.iconRadius))
+    Box(modifier.size(UiMetrics.touchTarget).clip(RoundedCornerShape(UiMetrics.iconRadius))
         .then(if (quiet) Modifier else Modifier.background(if (primary && enabled) p.actionFill else p.field))
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), label, Modifier.size(24.dp),
-            tint = if (!enabled) p.textSecondary else if (primary) p.actionInk else p.text)
+        Icon(painterResource(icon), label, Modifier.size(iconSize),
+            tint = if (!enabled) p.textSecondary else tint ?: if (primary) p.actionInk else p.text)
     }
 }
 

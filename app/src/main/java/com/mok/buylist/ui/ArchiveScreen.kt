@@ -253,17 +253,7 @@ internal fun SubScreenHeader(title: String, onBack: () -> Unit, titleFontSize: a
 
 @Composable
 internal fun HeaderButton(icon: Int, description: String, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Box(
-        Modifier
-            .size(UiMetrics.touchTarget)
-            .clip(RoundedCornerShape(UiMetrics.iconRadius))
-            .background(p.field)
-            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(icon), contentDescription = description, Modifier.size(24.dp), tint = p.onHeader)
-    }
+    FreshCutToolbarAction(icon, description, onClick, tint = LocalPalette.current.onHeader)
 }
 
 @Composable

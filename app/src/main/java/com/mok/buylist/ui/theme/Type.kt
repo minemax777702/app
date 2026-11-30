@@ -55,6 +55,9 @@ internal object UiTextStyles {
     val screenSubtitle = TextStyle(fontFamily = Manrope, fontSize = 13.sp, lineHeight = 18.sp)
     val receiptTitle = TextStyle(fontFamily = Manrope, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
     val caption = TextStyle(fontFamily = Manrope, fontSize = 12.sp)
+    val shoppingTitle = subScreenTitle.copy(lineHeight = 28.sp)
+    val shoppingRowTitle = TextStyle(fontFamily = Manrope, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+    val shoppingRowSubtitle = TextStyle(fontFamily = Manrope, fontSize = 12.sp, lineHeight = 16.sp)
     val bodySmall = TextStyle(fontFamily = Manrope, fontSize = 13.sp)
     val action = TextStyle(fontFamily = Manrope, fontSize = 16.sp, lineHeight = 24.sp,
         fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)

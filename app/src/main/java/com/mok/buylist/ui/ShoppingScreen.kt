@@ -117,6 +117,7 @@ import java.util.Locale
 import com.mok.buylist.data.nameKeyOf
 import com.mok.buylist.themeSettings
 import com.mok.buylist.ui.theme.LocalPalette
+import com.mok.buylist.ui.theme.UiTextStyles
 import com.mok.buylist.ui.theme.Motion
 import com.mok.buylist.ui.theme.ThemeMode
 import com.mok.buylist.widget.ShoppingWidget
@@ -795,10 +796,11 @@ private fun Header(
         .padding(start = 20.dp, end = 20.dp, top = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (!groupName.isNullOrBlank()) Text(groupName, color=p.textSecondary, fontSize=12.sp,
-                    lineHeight=16.sp, maxLines=1, overflow=TextOverflow.Ellipsis)
-                Text(listName, color=p.text, fontSize=24.sp, lineHeight=28.sp, fontWeight=FontWeight.SemiBold,
-                    maxLines=2, overflow=TextOverflow.Ellipsis)
+                if (!groupName.isNullOrBlank()) Text(groupName, color = p.textSecondary, style = UiTextStyles.shoppingRowSubtitle,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listName, color = p.text, style = UiTextStyles.shoppingTitle,
+                    maxLines = if (LocalDensity.current.fontScale >= UiMetrics.stackedFontScale) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis)
             }
             listPicker()
             FreshCutToolbarAction(R.drawable.ic_bell, "Уведомления", onNotifications)
@@ -814,8 +816,7 @@ private fun Header(
         }
         if (progress.total > 0) {
             Spacer(Modifier.height(8.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.cardRadius)).background(p.card).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppCard(inset = UiMetrics.sectionGap) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Куплено ${progress.bought} из ${progress.total}", Modifier.weight(1f),
                         color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -1258,12 +1259,14 @@ private fun ItemRowContent(
                         .clickable(role = Role.Button, onClickLabel = "Информация о товаре", onClick = onDetails),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Text(row.item.name, color = if (finished) p.textSecondary else p.text,
-                        fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
-                        textDecoration = if (finished) TextDecoration.LineThrough else null)
-                    subtitle?.let {
-                        Text(it, color = p.textSecondary, fontSize = 12.sp, lineHeight = 16.sp)
-                    }
+                    AppRowText(
+                        title = row.item.name, subtitle = subtitle.orEmpty(),
+                        titleStyle = UiTextStyles.shoppingRowTitle,
+                        subtitleStyle = UiTextStyles.shoppingRowSubtitle,
+                        titleColor = if (finished) p.textSecondary else p.text,
+                        decoration = if (finished) TextDecoration.LineThrough else null,
+                        gap = UiMetrics.textRowGap,
+                    )
                 }
                 if (stacked) {
                     Spacer(Modifier.height(UiMetrics.gap))

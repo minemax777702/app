@@ -84,10 +84,8 @@ internal fun AdminUserRow(person: CloudPerson, onClick: (() -> Unit)?) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(painterResource(R.drawable.ic_user_round), null, Modifier.size(24.dp), tint = p.text)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(person.name, color = p.text, style = UiTextStyles.rowTitle)
-            Text(if (person.admin) "Администратор" else "Пользователь", color = p.textSecondary, style = UiTextStyles.rowSubtitle)
-        }
+        AppRowText(person.name, if (person.admin) "Администратор" else "Пользователь",
+            modifier = Modifier.weight(1f))
         if (!person.active) Icon(painterResource(R.drawable.ic_lock), "Заблокирован", Modifier.size(24.dp), tint = p.textSecondary)
     }
 }
