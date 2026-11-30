@@ -8,6 +8,7 @@ import re
 
 _TOKEN = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*[\s\S]*?\*/')
 _MEMBER = re.compile(r"^ {4}(?:(?:private|internal|public|protected|suspend|inline|final|override|lateinit)\s+)*(?:fun\s+([A-Za-z_]\w*)\s*\(|(?:val|var)\s+([A-Za-z_]\w*)\b)")
+_PEER = re.compile(r"^\s*(?:@|(?:(?:private|internal|public|protected|suspend|inline|final|override|lateinit|open|abstract|const|operator|infix|tailrec|data|sealed|enum|value|companion)\s+)*(?:fun|val|var|class|object|interface|init|constructor|typealias)\b)")
 
 
 def partition(source, names):
@@ -56,7 +57,8 @@ def partition(source, names):
             # Treat even comments/annotations at member indentation as a
             # boundary. Changes to those must not be hidden by this method.
             original = lines[end]
-            if levels[end] <= 1 and original.strip() and len(original) - len(original.lstrip(" ")) <= 4:
+            if levels[end] <= 1 and original.strip() and (
+                    len(original) - len(original.lstrip(" ")) <= 4 or _PEER.match(clean[end])):
                 break
             end += 1
         while end > i + 1 and not lines[end - 1].strip():

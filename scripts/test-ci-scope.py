@@ -239,6 +239,11 @@ class ScopeTests(unittest.TestCase):
                 self.skipTest("Historical commits unavailable in shallow checkout")
             self.assertEqual(scope.MEMBER_SCOPE.changed_members(before, after, set(scope.CONFIG["member_domains"][path])), expected)
 
+    def test_unmapped_member_with_nonstandard_indentation_is_not_swallowed(self):
+        before = 'class Repo {\n    fun editArchivePurchase() = 1\n        fun other() = 2\n}\n'
+        after = before.replace("= 1", "= 3").replace("= 2", "= 4")
+        self.assertIsNone(scope.MEMBER_SCOPE.changed_members(before, after, {"editArchivePurchase"}))
+
     def test_overloaded_member_falls_back(self):
         before = 'class Repo {\n    fun editArchivePurchase() = 1\n}\n'
         after = before.replace("\n}", "\n    fun editArchivePurchase(n: Int) = n\n}")

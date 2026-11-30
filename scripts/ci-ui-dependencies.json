@@ -361,6 +361,22 @@
       "PeriodChip": [
         "statistics-populated"
       ]
+    },
+    "LentaUi.kt": {
+      "LentaSuggestions": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker"
+      ],
+      "LentaResult": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker"
+      ]
     }
   },
   "domains": {
@@ -374,7 +390,8 @@
         "catalog-populated",
         "store-detail",
         "statistics-populated",
-        "shopping-populated"
+        "shopping-populated",
+        "receipt-create"
       ],
       "unit": [
         "data",
@@ -398,7 +415,8 @@
       "ui": [
         "receipt-create",
         "receipt-print",
-        "receipt-list"
+        "receipt-list",
+        "archive-product-picker"
       ],
       "unit": [
         "data",
@@ -408,7 +426,8 @@
     "archive_picker": {
       "ui": [
         "archive-edit",
-        "archive-product-picker"
+        "archive-product-picker",
+        "receipt-list"
       ],
       "unit": [
         "data",
@@ -494,7 +513,6 @@
     "app/src/main/java/com/mok/buylist/ui/ArchiveEditScreen.kt": "archive_picker",
     "app/src/main/java/com/mok/buylist/ui/ArchiveProductPicker.kt": "archive_picker",
     "app/src/main/java/com/mok/buylist/ui/ReceiptMissingProductSheet.kt": "archive_picker",
-    "app/src/main/java/com/mok/buylist/ui/LentaUi.kt": "search",
     "app/src/main/java/com/mok/buylist/ui/LentaSearchController.kt": "search",
     "supabase/functions/receipt-api/index.ts": "receipt_api",
     "supabase/migrations/20261130110434_shared_receipt_api_config.sql": "receipt_api"
