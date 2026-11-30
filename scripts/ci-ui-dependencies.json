@@ -288,6 +288,9 @@
       "profile",
       "onboarding",
       "groups"
+    ],
+    "AdminCatalogPanel.kt": [
+      "profile"
     ]
   },
   "files": {

@@ -355,6 +355,52 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         catch (_: Exception) { "Не удалось сохранить соответствие. Повторите при подключении." }
     }
 
+    private fun requireCatalogAdmin(): String {
+        val uid = requireNotNull(account) { "Войдите в аккаунт" }
+        check(authenticated(uid) && directory.value.me?.let { it.id == uid && it.admin && it.active } == true) {
+            "Требуются права администратора"
+        }
+        return uid
+    }
+
+    private fun JsonObject.storeAliasRow() = com.mok.buylist.data.StoreAliasEntry(
+        string("alias_key").orEmpty(), string("store_id").orEmpty(), flag("deleted"), string("updated_at").orEmpty())
+
+    suspend fun adminCatalogDirectory(): com.mok.buylist.data.CatalogAdminDirectory {
+        val uid = requireCatalogAdmin()
+        val remote = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
+        val snapshot = decodeSnapshot(remote.string("payload").orEmpty())
+        val aliases = api().from("store_aliases").select().rows().map { it.storeAliasRow() }
+        check(requireCatalogAdmin() == uid) { "Аккаунт изменился" }
+        val stores = (snapshot.stores.filterNot { it.id == com.mok.buylist.data.lentaStoreId() } +
+            com.mok.buylist.data.ShoppingStore(com.mok.buylist.data.lentaStoreId(), "Лента", updatedAt = 0))
+            .sortedBy { it.name.lowercase() }
+        return com.mok.buylist.data.CatalogAdminDirectory(stores, aliases.sortedBy { it.key },
+            com.mok.buylist.data.catalogDuplicateCandidates(snapshot))
+    }
+
+    suspend fun adminSaveStoreAlias(key: String, storeId: String, deleted: Boolean, expectedAt: String?) {
+        val uid = requireCatalogAdmin()
+        require(key == com.mok.buylist.data.receiptNameKey(key) && key.length in 1..200) { "Проверьте имя продавца" }
+        val current = adminCatalogDirectory()
+        check(requireCatalogAdmin() == uid)
+        require(deleted || current.stores.any { it.id == storeId && !it.deleted }) { "Магазин не найден" }
+        val body = buildJsonObject { put("store_id", storeId); put("deleted", deleted) }
+        if (expectedAt == null) {
+            require(!deleted)
+            api().from("store_aliases").insert(body = JsonArray(listOf(buildJsonObject {
+                put("alias_key", key); put("store_id", storeId)
+            })))
+        } else {
+            val saved = api().from("store_aliases").update(body = body) {
+                select(); filter { eq("alias_key", key); eq("updated_at", expectedAt) }
+            }.rows()
+            check(saved.size == 1) { "Соответствие изменилось. Обновите список." }
+        }
+        check(requireCatalogAdmin() == uid)
+        prefs.edit().putString("seller_alias:$uid:$key", if (deleted) null else storeId).apply()
+    }
+
     private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {}): String = withContext(Dispatchers.IO) {
         val token = requireNotNull(api().auth.currentAccessTokenOrNull())
         val connection = java.net.URL(BuildConfig.SUPABASE_URL + "/rest/v1/rpc/" + method).openConnection() as java.net.HttpURLConnection

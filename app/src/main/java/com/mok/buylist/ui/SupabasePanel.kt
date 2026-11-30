@@ -174,10 +174,11 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                     {passkeySheet=true},enabled=!busy)
             }} else null)
         if (!adminOnly && status != null) FreshCutSecondaryButton("Повторить подключение", { perform { cloud.refresh() } }, enabled = !busy && !refreshing)
-        val selectedTab = tab.coerceIn(0, if (adminOnly) 3 else 1)
+        val selectedTab = tab.coerceIn(0, if (adminOnly) 4 else 1)
         if (adminOnly) AdminDashboard(directory.people.size, directory.groups.size, directory.lists.size, selectedTab) { tab = it }
         else FreshCutTabs(listOf("Списки", "Группы"), selectedTab, { tab = it })
         when {
+            adminOnly && selectedTab == 4 -> AdminCatalogPanel(cloud)
             adminOnly && selectedTab == 3 -> McpDiagnosticPanel()
             adminOnly && selectedTab == 2 -> {
                 val rows = directory.lists.filter { list ->

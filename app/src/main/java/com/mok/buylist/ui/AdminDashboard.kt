@@ -35,6 +35,7 @@ internal fun AdminDashboard(people: Int, groups: Int, lists: Int, current: Int, 
         AdminDestination("Группы", groups.toString(), R.drawable.ic_group),
         AdminDestination("Списки", lists.toString(), R.drawable.ic_list_check),
         AdminDestination("MCP", "MCP", R.drawable.ic_sync, "Диагностика"),
+        AdminDestination("Каталог", "Каталог", R.drawable.ic_store, "Магазины и товары"),
     )
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // На узком экране и при крупном шрифте используем одну колонку,
@@ -46,6 +47,7 @@ internal fun AdminDashboard(people: Int, groups: Int, lists: Int, current: Int, 
                     indices.forEach { index ->
                         AdminTile(destinations[index], index == current, { onSelect(index) }, Modifier.weight(1f))
                     }
+                    repeat(columns - indices.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
