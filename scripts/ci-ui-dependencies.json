@@ -180,6 +180,23 @@
       "catalog",
       "stores",
       "profile"
+    ],
+    "AppCard.kt": [
+      "stats",
+      "catalog",
+      "archive"
+    ],
+    "ProductSearchField.kt": [
+      "shopping",
+      "catalog",
+      "stores",
+      "archive"
+    ],
+    "LocalProductSearchIndex.kt": [
+      "shopping",
+      "catalog",
+      "stores",
+      "archive"
     ]
   },
   "files": {
@@ -251,11 +268,6 @@
     "ProductsScreen.kt": {
       "ProductsScreen": [
         "catalog-populated"
-      ],
-      "ProductSearch": [
-        "catalog-populated",
-        "store-product-picker",
-        "store-product-picker-no-results"
       ]
     },
     "ShoppingScreen.kt": {
@@ -309,9 +321,6 @@
         "profile"
       ]
     },
-    "AppCard.kt": ["stats", "catalog", "archive"],
-    "ProductSearchField.kt": ["shopping", "catalog", "stores", "archive"],
-    "LocalProductSearchIndex.kt": ["shopping", "catalog", "stores", "archive"],
     "FreshCutComponents.kt": {
       "FreshCutRootHeader": [
         "profile",
@@ -392,6 +401,16 @@
         "store-product-picker",
         "store-product-picker-no-results",
         "archive-product-picker"
+      ]
+    },
+    "ProductSearchField.kt": {
+      "ProductSearch": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker",
+        "receipt-missing"
       ]
     }
   },
@@ -546,6 +565,9 @@
     "app/src/main/java/com/mok/buylist/ui/LentaSearchController.kt": "search",
     "supabase/functions/receipt-api/index.ts": "receipt_api",
     "supabase/migrations/20261130110434_shared_receipt_api_config.sql": "receipt_api",
-    "app/src/uiCapture/assets/capture-receipt.json": "receipt_api"
+    "app/src/uiCapture/assets/capture-receipt.json": "receipt_api",
+    "app/src/main/java/com/mok/buylist/ui/ProductSearchField.kt": "search",
+    "app/src/main/java/com/mok/buylist/ui/LocalProductSearchIndex.kt": "search",
+    "app/src/main/java/com/mok/buylist/ui/AppCard.kt": "receipt_ui"
   }
 }

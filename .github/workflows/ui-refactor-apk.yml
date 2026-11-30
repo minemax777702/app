@@ -9,13 +9,12 @@ permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: ui-refactor-apk-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   apk:
     if: github.ref == 'refs/heads/refactor/ui-unification' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apk]'))
+    concurrency:
+      group: ui-refactor-apk-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -57,7 +56,6 @@ jobs:
           fi
           sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
           packages=()
-          [ -x "$sdk_root/platform-tools/adb" ] || packages+=("platform-tools")
           [ -f "$sdk_root/platforms/android-37.0/android.jar" ] || packages+=("platforms;android-37.0")
           [ -x "$sdk_root/build-tools/37.0.0/apksigner" ] || packages+=("build-tools;37.0.0")
           if [ "${#packages[@]}" -gt 0 ]; then
@@ -66,7 +64,6 @@ jobs:
           test -f "$sdk_root/platforms/android-37.0/android.jar"
           test -x "$sdk_root/build-tools/37.0.0/apksigner"
           test -x "$sdk_root/build-tools/37.0.0/aapt"
-          test -x "$sdk_root/platform-tools/adb"
           echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v5
         with:

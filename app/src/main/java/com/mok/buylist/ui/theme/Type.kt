@@ -50,12 +50,12 @@ val ShoppingTypography: Typography = Typography().let { base ->
 /** Shared text roles for the Fresh Cut controls; all sizes scale with system font settings. */
 internal object UiTextStyles {
     // Семантические роли заголовков, сохраняющие существующую геометрию.
-    val screenTitle = TextStyle(fontSize = 27.sp, lineHeight = 33.sp, fontWeight = FontWeight.SemiBold)
-    val subScreenTitle = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold)
-    val screenSubtitle = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
-    val receiptTitle = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-    val caption = TextStyle(fontSize = 12.sp)
-    val bodySmall = TextStyle(fontSize = 13.sp)
+    val screenTitle = TextStyle(fontFamily = Manrope, fontSize = 27.sp, lineHeight = 33.sp, fontWeight = FontWeight.SemiBold)
+    val subScreenTitle = TextStyle(fontFamily = Manrope, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold)
+    val screenSubtitle = TextStyle(fontFamily = Manrope, fontSize = 13.sp, lineHeight = 18.sp)
+    val receiptTitle = TextStyle(fontFamily = Manrope, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    val caption = TextStyle(fontFamily = Manrope, fontSize = 12.sp)
+    val bodySmall = TextStyle(fontFamily = Manrope, fontSize = 13.sp)
     val action = TextStyle(fontFamily = Manrope, fontSize = 16.sp, lineHeight = 24.sp,
         fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
     val fieldLabel = TextStyle(fontFamily = Manrope, fontSize = 12.sp, lineHeight = 24.sp,
