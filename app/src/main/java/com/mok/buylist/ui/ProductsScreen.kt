@@ -271,17 +271,15 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         )
     }
     if (adding) {
-        AppModalSheet(onDismissRequest = { adding = false }, containerColor = p.sheet,
-            dragHandle = { SearchSheetDragHandle { adding = false } }, sheetGesturesEnabled = false) {
-            Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding().padding(horizontal = 20.dp)) {
-                SheetHeader("Добавить продукт")
+        ProductPickerSheet(onDismiss = { adding = false }, title = "Добавить продукт", heightFraction = 0.85f) { dismissKeyboard ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ProductSearch(onlineQuery, { onlineQuery = it; scannedOnlineCode = null }, Modifier.weight(1f))
-                    IconButton(onClick = { scanningOnline = true }) {
+                    IconButton(onClick = { dismissKeyboard(); scanningOnline = true }) {
                         Icon(painterResource(R.drawable.ic_camera), "Поиск по штрихкоду", tint = p.text)
                     }
                 }
                 LentaSuggestions(onlineQuery, Modifier.weight(1f), onAdd = { product ->
+                    dismissKeyboard()
                     scope.launch {
                         val chosen = if ((product.ean.isBlank() || product.ean == "null") && scannedOnlineCode == onlineQuery) product.copy(ean = onlineQuery) else product
                         catalog.save(chosen, scannedOnlineCode?.takeIf { it == onlineQuery }
@@ -290,8 +288,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                         adding = false
                         activity?.notifyUser("Товар сохранён")
                     }
-                }, onSettings = { addressOpen = true }, onlineOnly = true)
-            }
+                }, onSettings = { dismissKeyboard(); addressOpen = true }, onlineOnly = true)
         }
     }
     if (addressOpen) LentaSettings { addressOpen = false }

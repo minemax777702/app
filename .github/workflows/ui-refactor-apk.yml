@@ -134,6 +134,7 @@ jobs:
             --tests com.mok.buylist.ui.ProductStorePriceSummaryTest \
             --tests com.mok.buylist.ui.StoreCatalogMembershipTest \
             --tests com.mok.buylist.ui.SwipeCommitTest \
+            --tests com.mok.buylist.ui.KeyboardDismissGestureTest \
             --tests com.mok.buylist.data.MultiReceiptTest \
             --tests com.mok.buylist.data.ReceiptRegressionTest
       - name: Upload focused test results

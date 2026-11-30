@@ -269,6 +269,16 @@
       "profile",
       "groups",
       "onboarding"
+    ],
+    "KeyboardDismiss.kt": [
+      "shopping",
+      "catalog",
+      "stores",
+      "archive",
+      "stats",
+      "profile",
+      "groups",
+      "onboarding"
     ]
   },
   "files": {

@@ -20,7 +20,6 @@ internal fun ProductPickerSheet(
         onDismissRequest = onDismiss,
         containerColor = p.sheet,
         contentColor = p.text,
-        dragHandle = { SheetDragHandle(onDismiss) },
     ) {
         val dismissKeyboard = rememberDismissKeyboard()
         Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().fillMaxHeight(heightFraction)

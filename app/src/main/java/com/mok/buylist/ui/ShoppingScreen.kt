@@ -599,19 +599,18 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
         var lookupQuery by remember(code) { mutableStateOf(code) }
         var lookupAddressOpen by remember(code) { mutableStateOf(false) }
         var lookupScanning by remember(code) { mutableStateOf(false) }
-        if (!lookupScanning) AppModalSheet(onDismissRequest = { scanLookup = null }, containerColor = p.sheet,
-            dragHandle = { SheetDragHandle { scanLookup = null } }) {
-            Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(horizontal = 20.dp)) {
-                SheetHeader("Выберите товар")
+        if (!lookupScanning) ProductPickerSheet(onDismiss = { scanLookup = null }, title = "Выберите товар", heightFraction = 0.85f) { dismissKeyboard ->
                 ProductSearch(lookupQuery, { lookupQuery = it }, trailing = {
-                    androidx.compose.material3.IconButton(onClick = { lookupScanning = true }) {
+                    androidx.compose.material3.IconButton(onClick = { dismissKeyboard(); lookupScanning = true }) {
                         Icon(painterResource(R.drawable.ic_scan_barcode), "Сканировать другой штрихкод",
                             Modifier.size(24.dp), tint = p.text)
                     }
                 })
                 LentaSuggestions(lookupQuery, Modifier.weight(1f), onSettings = {
+                    dismissKeyboard()
                     lookupAddressOpen = true
                 }, onAdd = { product ->
+                    dismissKeyboard()
                     scanLookup = null
                     val chosen = if (product.ean.isBlank() || product.ean == "null") product.copy(ean = code) else product
                     scope.launch {
@@ -623,7 +622,6 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                         }
                     }
                 })
-            }
         }
         if (lookupScanning) BarcodeScannerSheet(onDismiss = { lookupScanning = false }, onCode = { next ->
             lookupQuery = next

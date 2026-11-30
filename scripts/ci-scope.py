@@ -121,7 +121,7 @@ def unit_affected(path, migration=False):
 SHARED_UI = {"FreshCutComponents.kt", "AppSheet.kt", "AppDropdownMenu.kt",
              "AppCard.kt", "AppRowText.kt", "AppSelectionControls.kt", "AppStates.kt",
              "ProductSearchField.kt", "ProductPickerSheet.kt", "AppMetricCard.kt",
-             "AppQuantityControl.kt", "LocalProductSearchIndex.kt", "UiFormat.kt"}
+             "AppQuantityControl.kt", "LocalProductSearchIndex.kt", "UiFormat.kt", "KeyboardDismiss.kt"}
 TOP_LEVEL = re.compile(r"(?m)^(?:(?:internal|private|public|protected|inline|suspend|tailrec|operator|infix|data|sealed|abstract|open|final|value|enum|annotation|const|lateinit|actual|expect)\s+)*(?:fun\s+(?:<[^>\n]+>\s*)?|(?:class|object|interface|typealias|val|var)\s+)([A-Za-z_]\w*)\b")
 # Only known, explicitly named, non-operator Compose symbols may be localized.
 # Never treat arbitrary extension, alias or star imports as harmless.
