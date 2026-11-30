@@ -13,6 +13,7 @@ on:
       - "scripts/capture-ui.py"
       - "scripts/test-capture-ui.py"
       - "scripts/capture-supabase*"
+      - "scripts/cache-manager.py"
       - "scripts/prepare-capture-supabase.sh"
       - ".github/workflows/figma-redesign-apk.yml"
       - "docs/MULTI_CATALOG_IMPLEMENTATION.md"
@@ -40,6 +41,7 @@ jobs:
           python3 scripts/test-capture-ui.py
           python3 scripts/test-ui-release-gate.py
           python3 scripts/capture-supabase.py --self-test
+          python3 scripts/cache-manager.py --self-test
           bash -n scripts/prepare-capture-supabase.sh
       - name: Detect Android source changes
         id: android_scope
@@ -62,6 +64,8 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v5
         if: steps.android_scope.outputs.required == 'true'
+        with:
+          cache-read-only: true
       - name: Install Android SDK for source validation
         if: steps.android_scope.outputs.required == 'true'
         run: |

@@ -20,6 +20,11 @@ on:
         description: 'Build signed beta APK without publishing (set publish=false)'
         type: boolean
         default: false
+      cache_only:
+        description: 'Cache Manager only (preview or cleanup; no APK build)'
+        type: choice
+        options: [off, preview, cleanup]
+        default: 'off'
       adaptive_audit:
         description: 'Also capture small screens, large fonts and keyboard (beta only)'
         type: boolean
@@ -35,6 +40,7 @@ concurrency:
 
 jobs:
   scope:
+    if: github.event_name != 'workflow_dispatch' || inputs.cache_only == 'off' || inputs.cache_only == ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -52,6 +58,7 @@ jobs:
         run: |
           python3 scripts/test-ci-scope.py
           python3 scripts/capture-supabase.py --self-test
+          python3 scripts/cache-manager.py --self-test
           bash -n scripts/prepare-capture-supabase.sh
           python3 scripts/ci-scope.py plan
       - uses: actions/upload-artifact@v6
@@ -63,7 +70,7 @@ jobs:
 
   build:
     needs: scope
-    if: github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main'
+    if: (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main') && needs.scope.result == 'success'
     env:
       RELEASE_BUILD: ${{ (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main') && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]') || (github.ref == 'refs/heads/beta' && ((github.event_name == 'workflow_dispatch' && inputs.candidate) || contains(github.event.head_commit.message, '[beta-candidate]')))) }}
     concurrency:
@@ -368,7 +375,6 @@ jobs:
           echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
           echo "$sdk_root/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$sdk_root/platform-tools" >> "$GITHUB_PATH"
-      - uses: gradle/actions/setup-gradle@v5
       - name: Compute isolated capture APK fingerprint
         id: capture-fingerprint
         shell: bash
@@ -391,6 +397,10 @@ jobs:
         with:
           path: app/build/outputs/apk/uiCapture/app-uiCapture.apk
           key: ui-capture-apk-${{ runner.os }}-${{ steps.capture-fingerprint.outputs.hash }}
+      - uses: gradle/actions/setup-gradle@v5
+        if: steps.capture-apk-cache.outputs.cache-hit != 'true'
+        with:
+          cache-read-only: false
       - name: Build isolated capture APK only on cache miss
         if: steps.capture-apk-cache.outputs.cache-hit != 'true'
         run: |
@@ -523,3 +533,33 @@ jobs:
           if-no-files-found: error
           compression-level: 1
           retention-days: 30
+
+  cache-manager:
+    needs: [scope, build, ui-handoff, publish]
+    if: ${{ always() && !cancelled() && (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main') }}
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    concurrency:
+      group: repository-cache-manager
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test retention policy
+        run: python3 scripts/cache-manager.py --self-test
+      - name: Inventory and prune repository caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_ONLY: ${{ inputs.cache_only }}
+        run: |
+          if [[ "$CACHE_ONLY" == preview ]]; then
+            python3 scripts/cache-manager.py
+          else
+            python3 scripts/cache-manager.py --apply
+          fi
