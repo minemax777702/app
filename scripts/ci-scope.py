@@ -242,7 +242,35 @@ def scenarios_for_groups(groups):
 
 AUTH.update(NEW_SCENARIOS)
 
+# Exact blob-to-blob transitions preserve evidence only for reviewed tooling
+# changes. Any later edit is a normal dependency change, never a bypass.
+TRANSITIONS = json.loads(Path(__file__).with_name("ci-evidence-transitions.json").read_text(encoding="utf-8"))
+
+def reviewed_transition(path, base, current, kind):
+    rule = TRANSITIONS.get(path)
+    if rule is None:
+        return None
+    def blob(revision):
+        entry = git("ls-tree", revision, "--", path).split()
+        if not entry:
+            return None
+        if len(entry) < 4 or entry[1] != "blob":
+            raise ValueError("Not a file")
+        return entry[2]
+    try:
+        if blob(base) == rule["before"] and blob(current) == rule["after"]:
+            impact = set(rule[kind])
+            if impact <= (SCENARIOS if kind == "ui" else UNIT):
+                return impact
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError):
+        pass
+    return None
+
+
 def domain_impact(path, base, current, kind):
+    transition = reviewed_transition(path, base, current, kind)
+    if transition is not None:
+        return transition
     if path in CONFIG["path_domains"]:
         return set(CONFIG["domains"][CONFIG["path_domains"][path]][kind])
     mapped = CONFIG["member_domains"].get(path.removeprefix(BASE))

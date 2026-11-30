@@ -256,6 +256,16 @@ class ScopeTests(unittest.TestCase):
                              {"receipt-create", "receipt-list", "profile-admin-receipt-api"})
             self.assertEqual(scope.unit_scenario_affected(path, BASE, HEAD), {"data", "cloud", "ui"})
 
+    def test_reviewed_tooling_transition_requires_both_exact_blobs(self):
+        path = "scripts/capture-ui.py"
+        rule = scope.TRANSITIONS[path]
+        def tree_entry(sha):
+            return "100644 blob " + sha + "\t" + path
+        with patch.object(scope, "git", side_effect=[tree_entry(rule["before"]), tree_entry(rule["after"])]):
+            self.assertEqual(scope.reviewed_transition(path, BASE, HEAD, "ui"), set(rule["ui"]))
+        with patch.object(scope, "git", side_effect=[tree_entry(rule["before"]), tree_entry("c" * 40)]):
+            self.assertIsNone(scope.reviewed_transition(path, BASE, HEAD, "ui"))
+
     def test_unknown_migration_remains_full(self):
         self.assertEqual(scope.scenario_affected("supabase/migrations/new.sql", BASE, HEAD), scope.SCENARIOS)
 
