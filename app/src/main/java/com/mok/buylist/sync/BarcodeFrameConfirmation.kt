@@ -19,7 +19,8 @@ internal class BarcodeFrameConfirmation(
         if (delivered) return null
         val code = raw?.takeIf { validProductBarcode(it) && it.any { digit -> digit != '0' } }
         if (code == null) {
-            if (candidate != null && nowMillis - lastAt > maxGapMillis) reset()
+            // A blank/unverified frame breaks the sequence, not just a long timeout.
+            reset()
             return null
         }
         // Never combine different codes, stale observations or frames from a restarted stream.

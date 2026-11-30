@@ -96,7 +96,7 @@ private class QrAnalyzer(private val barcode: Boolean, private val onText: (Stri
             val value = if (barcode) {
                 val region = com.mok.buylist.sync.ProductBarcodeRegion.extract(
                     data, plane.rowStride, image.width, image.height, image.imageInfo.rotationDegrees)
-                val decoded = region?.let { barcodeDecoder.decode(it.bytes, it.width, it.width, it.height) }
+                val decoded = region?.let { barcodeDecoder.decodeCamera(it.bytes, it.width, it.height) }
                 confirmation.observe(decoded, image.imageInfo.timestamp / 1_000_000L)
             } else decoder.decode(data, plane.rowStride, image.width, image.height)
             value?.let(onText)

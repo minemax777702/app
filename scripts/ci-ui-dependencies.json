@@ -279,6 +279,15 @@
       "profile",
       "groups",
       "onboarding"
+    ],
+    "QrScanner.kt": [
+      "shopping",
+      "catalog",
+      "stores",
+      "archive",
+      "profile",
+      "onboarding",
+      "groups"
     ]
   },
   "files": {
