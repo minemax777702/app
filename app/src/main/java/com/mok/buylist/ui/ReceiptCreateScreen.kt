@@ -84,7 +84,7 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                         Text(line.name, color = p.text, fontWeight = FontWeight.SemiBold)
                         Text(line.amount.stripTrailingZeros().toPlainString() + (if (line.unit == 11) " кг" else if (line.unit == 0) " шт." else " ед.") +
                             " × " + receiptMoney(line.price) + " = " + receiptMoney(line.sum), color = p.textSecondary, fontSize = 13.sp)
-                        if (raw.unit == -1) FreshCutSegments(listOf("Штучный", "Весовой"), when (units[index]) { 0 -> 0; 11 -> 1; else -> -1 }, { units[index] = if (it == 0) 0 else 11 })
+                        if (raw.unit == -1) ProductUnitSelector(when (units[index]) { 0 -> 0; 11 -> 1; else -> -1 }, { units[index] = if (it == 0) 0 else 11 })
                         if (line.computedTotal() != line.sum) Text("Уточните единицу продажи или исходные данные", color = p.error, fontSize = 12.sp)
                     }
                 }

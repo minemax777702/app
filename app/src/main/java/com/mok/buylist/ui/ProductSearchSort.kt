@@ -149,7 +149,8 @@ internal fun ProductSortMenu(sort: ProductSort, onSort: (ProductSort) -> Unit, m
                         }
                     }
                 },
-                    onClick = { expanded = false; onSort(option) })
+                    onClick = { expanded = false; onSort(option) },
+                    trailingIcon = if (option == sort) { { Icon(painterResource(R.drawable.ic_check), "Выбрано", Modifier.size(20.dp)) } } else null)
             }
         }
     }

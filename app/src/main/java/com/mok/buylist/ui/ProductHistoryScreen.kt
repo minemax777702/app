@@ -274,7 +274,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                     )
                     FreshCutListRow(R.drawable.ic_camera, "Сканировать камерой", "",
                         onClick = { if (!barcodeSaving) { barcodeEditorOpen = false; scanningBarcode = true } })
-                    barcodeError?.let { Text(it, color = p.error, fontSize = 13.sp) }
+                    SheetFormError(barcodeError)
                 }
             },
             confirmButton = {
@@ -351,19 +351,18 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                     SheetTextField(ownNameInput,
                         { ownNameInput = it; ownDetailsError = null }, "Название товара")
                     SheetTextField(barcodes.firstOrNull().orEmpty(), {}, "Штрихкод", readOnly = true, placeholder = "Не указан")
-                    FreshCutSegments(listOf("Штучный", "Весовой"), if (ownWeighted) 1 else 0, { ownWeighted = it == 1 })
+                    ProductUnitSelector(if (ownWeighted) 1 else 0, { ownWeighted = it == 1 })
                     SheetTextField(ownPriceInput,
                         { ownPriceInput = it; ownDetailsError = null }, if (ownWeighted) "Ориентировочная цена за кг, ₽" else "Ориентировочная цена, ₽",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    ownDetailsError?.let { Text(it, color = p.error, fontSize = 13.sp) }
+                    SheetFormError(ownDetailsError)
                 }
             },
             confirmButton = {
-                SheetActionButton(
-                    enabled = !savingOwnDetails && ownNameInput.isNotBlank() &&
-                        ownNameInput.length <= 200 &&
+                SheetSaveAction(
+                    valid = ownNameInput.isNotBlank() && ownNameInput.length <= 200 &&
                         (ownPriceInput.isBlank() || parsedPrice != null),
-                    onClick = {
+                    busy = savingOwnDetails, onSave = {
                         savingOwnDetails = true
                         viewModel.updateCustomProductDetails(
                             ownProduct.id, ownNameInput, parsedPrice, ownWeighted
@@ -373,7 +372,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                             else ownDetailsError = error
                         }
                     },
-                ) { Text(if (savingOwnDetails) "Сохранение…" else "Сохранить") }
+                )
             },
         )
     }
@@ -500,9 +499,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                                 }
                             }, onCreate = viewModel::createStore)
                     }
-                    purchaseError?.let {
-                        Text(it, color = p.error, fontSize = 13.sp)
-                    }
+                    SheetFormError(purchaseError)
                 }
             },
             confirmButton = {

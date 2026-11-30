@@ -492,20 +492,8 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                         listOf("Пользователь", "Администратор")) { if (!busy) admin = it == 1 }
                 }
                 val accessField: @Composable () -> Unit = {
-                    val shape = RoundedCornerShape(UiMetrics.controlRadius)
-                    Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-                        Text("Доступ", color = p.textSecondary, style = UiTextStyles.fieldLabel)
-                        Row(Modifier.fillMaxWidth().heightIn(min = UiMetrics.fieldHeight)
-                            .clip(shape).background(p.card).border(1.dp, p.controlOutline, shape)
-                            .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(if (active) "Разрешён" else "Запрещён", Modifier.weight(1f),
-                                color = p.text, fontSize = 14.sp)
-                            Switch(checked = active, onCheckedChange = { active = it }, enabled = !busy,
-                                modifier = Modifier.semantics { contentDescription = "Доступ к приложению" })
-                        }
-                    }
+                    AppSwitchField("Доступ", if (active) "Разрешён" else "Запрещён", active,
+                        { active = it }, enabled = !busy, description = "Доступ к приложению")
                 }
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     if (maxWidth >= 336.dp && LocalDensity.current.fontScale <= 1.15f) {

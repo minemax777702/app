@@ -214,14 +214,11 @@ internal fun FreshCutSegments(labels: List<String>, selectedIndex: Int, onSelect
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { index, label ->
             val active = index == selectedIndex
-            Box(Modifier.heightIn(min = UiMetrics.touchTarget).widthIn(min = 96.dp).clip(RoundedCornerShape(UiMetrics.controlRadius))
-                .background(if (active) p.actionFill else p.field)
-                .clickable(role = Role.Tab) { onSelect(index) }.semantics { selected = active }
-                .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.Center) {
-                Text(label, color = if (active) p.actionInk else p.text,
-                    fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-            }
+            AppSelectionOption(label, active, { onSelect(index) },
+                modifier = Modifier.widthIn(min = 96.dp),
+                radius = UiMetrics.controlRadius, activeBackground = p.actionFill, inactiveBackground = p.field,
+                activeText = p.actionInk, inactiveText = p.text,
+                horizontalPadding = UiMetrics.screenInset, verticalPadding = 0.dp, maxLines = 1)
         }
     }
 }
@@ -378,14 +375,11 @@ internal fun FreshCutTabs(labels: List<String>, current: Int, onSelect: (Int) ->
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         labels.forEachIndexed { index, label ->
             val active = index == current
-            Box(Modifier.weight(1f).heightIn(min = UiMetrics.touchTarget).clip(RoundedCornerShape(UiMetrics.segmentInnerRadius))
-                .background(if (active) p.card else p.field)
-                .clickable(role = Role.Tab) { onSelect(index) }.semantics { selected = active }
-                .padding(horizontal = 2.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                Text(label, color = if (active) p.text else p.textSecondary,
-                    fontSize = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            }
+            AppSelectionOption(label, active, { onSelect(index) },
+                modifier = Modifier.weight(1f),
+                radius = UiMetrics.segmentInnerRadius, activeBackground = p.card, inactiveBackground = p.field,
+                activeText = p.text, inactiveText = p.textSecondary,
+                horizontalPadding = 2.dp, verticalPadding = UiMetrics.gap, maxLines = 2, emphasizeSelected = true)
         }
     }
 }

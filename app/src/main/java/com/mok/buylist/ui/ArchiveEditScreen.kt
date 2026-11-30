@@ -191,7 +191,7 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingView
             } else Text(event.name, color = p.text, fontWeight = FontWeight.SemiBold)
             SheetTextField(store, { store = it.take(100) }, "Магазин")
             if (stores.isNotEmpty()) FreshCutSegments(stores.map { it.name }, stores.indexOfFirst { it.name == store }, { store = stores[it].name })
-            FreshCutSegments(listOf("Штучный", "Весовой"), if (weighted) 1 else 0, { weighted = it == 1 })
+            ProductUnitSelector(if (weighted) 1 else 0, { weighted = it == 1 })
             if (weighted) SheetTextField(weight, { weight = it.take(12) }, "Вес, кг")
             else SheetTextField(quantity, { quantity = it.take(3) }, "Количество, шт.")
             SheetTextField(price, { price = it.take(16) }, if (weighted) "Цена за кг" else "Цена за штуку")

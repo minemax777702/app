@@ -159,7 +159,7 @@ internal fun CustomProductCreationSheet(
                             color = p.textSecondary, fontSize = 12.sp)
                     }
                 }
-                FreshCutSegments(listOf("Штучный", "Весовой"), if (isWeighted) 1 else 0,
+                ProductUnitSelector(if (isWeighted) 1 else 0,
                     { isWeighted = it == 1 })
                 SheetTextField(
                     price,
@@ -167,13 +167,14 @@ internal fun CustomProductCreationSheet(
                     if (isWeighted) "Цена за кг, ₽ (необязательно)" else "Цена, ₽ (необязательно)",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
-                error?.let { Text(it, color = p.error, fontSize = 13.sp) }
+                SheetFormError(error)
             }
         },
         confirmButton = {
-            SheetActionButton(
-                enabled = !saving && name.isNotBlank() && name.length <= 200 && (price.isBlank() || parsedPrice != null),
-                onClick = {
+            SheetSaveAction(
+                valid = name.isNotBlank() && name.length <= 200 && (price.isBlank() || parsedPrice != null),
+                busy = saving, label = "Добавить товар",
+                onSave = {
                     if (barcode.isNotBlank() && !validProductBarcode(barcode)) {
                         error = "Некорректный штрихкод"
                     } else {
@@ -185,7 +186,7 @@ internal fun CustomProductCreationSheet(
                         }
                     }
                 },
-            ) { Text(if (saving) "Сохранение…" else "Добавить товар") }
+            )
         },
     )
     if (scanning) {

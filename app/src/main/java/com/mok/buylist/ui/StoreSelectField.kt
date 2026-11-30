@@ -37,7 +37,7 @@ internal fun StoreSelectField(
     var newName by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    val available = stores.filterNot { it.deleted }.distinctBy { it.id }.sortedBy { it.nameKey }
+    val available = remember(stores) { stores.filterNot { it.deleted }.distinctBy { it.id }.sortedBy { it.nameKey } }
     fun close() { expanded = false; adding = false; newName = ""; error = false }
     fun choose(store: ShoppingStore?) { close(); onSelected(store) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -68,20 +68,23 @@ internal fun StoreSelectField(
     }
     if (adding) AppSheet(
         onDismissRequest = { if (!saving) adding = false },
+        required = saving,
+        hasUnsavedChanges = newName.isNotBlank(),
         containerColor = p.sheet,
         title = { SheetHeader("Новый магазин") },
         text = {
             SheetTextField(newName, { newName = it; error = false }, "Название магазина", isError = error)
-            if (error) Text("Не удалось сохранить магазин", color = p.error, fontSize = 12.sp)
+            SheetFormError(if (error) "Не удалось сохранить магазин" else null)
         },
         confirmButton = {
-            SheetActionButton(enabled = !saving && newName.isNotBlank() && newName.length <= 100, onClick = {
+            SheetSaveAction(valid = newName.isNotBlank() && newName.length <= 100, busy = saving,
+                label = "Добавить магазин", onSave = {
                 saving = true
                 onCreate(newName.trim()) { store ->
                     saving = false
                     if (store != null) choose(store) else error = true
                 }
-            }) { Text(if (saving) "Сохранение…" else "Добавить магазин") }
+            })
         },
     )
 

@@ -54,7 +54,7 @@ internal fun ReceiptMissingProductSheet(line: ReceiptLine, viewModel: ShoppingVi
                 if (storeName.isNotBlank()) FreshCutDetailLine("Магазин", storeName)
                 Text("Добавляйте только если этой покупки действительно нет в архиве.", color = p.textSecondary, fontSize = 12.sp)
                 Text(line.amount.toPlainString() + " × " + formatUiMoney(line.price) + " = " + formatUiMoney(line.sum), color = p.textSecondary, fontSize = 13.sp)
-                if (line.unit == -1) FreshCutSegments(listOf("Штучный", "Весовой"), if (weighted) 1 else 0, { weighted = it == 1 })
+                if (line.unit == -1) ProductUnitSelector(if (weighted) 1 else 0, { weighted = it == 1 })
                 if (custom) {
                     SheetTextField(name, { name = it.take(200) }, "Название")
                     SheetTextField(barcode, { barcode = it.take(14) }, "Штрихкод")
