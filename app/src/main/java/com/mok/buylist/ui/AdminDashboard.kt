@@ -1,0 +1,86 @@
+package com.mok.buylist.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mok.buylist.R
+import com.mok.buylist.ui.theme.LocalPalette
+
+private data class AdminDestination(val label: String, val value: String, val icon: Int, val subtitle: String = label)
+
+@Composable
+internal fun AdminDashboard(people: Int, groups: Int, lists: Int, current: Int, onSelect: (Int) -> Unit) {
+    val destinations = listOf(
+        AdminDestination("Пользователи", people.toString(), R.drawable.ic_user_round),
+        AdminDestination("Группы", groups.toString(), R.drawable.ic_group),
+        AdminDestination("Списки", lists.toString(), R.drawable.ic_list_check),
+        AdminDestination("MCP", "MCP", R.drawable.ic_sync, "Диагностика"),
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // На узком экране и при крупном шрифте используем одну колонку,
+        // чтобы длинное слово не разрывалось внутри вкладки.
+        val columns = if (maxWidth < 300.dp || LocalDensity.current.fontScale > UiMetrics.stackedFontScale) 1 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+            destinations.indices.chunked(columns).forEach { indices ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                    indices.forEach { index ->
+                        AdminTile(destinations[index], index == current, { onSelect(index) }, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminTile(destination: AdminDestination, active: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(UiMetrics.compactCardRadius)
+    Column(
+        modifier.heightIn(min = 110.dp).clip(shape).background(if (active) p.field else p.card)
+            .border(1.dp, if (active) p.accent else p.line, shape)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .semantics { selected = active; contentDescription = destination.label }
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(destination.icon), null, Modifier.size(22.dp), tint = p.textSecondary)
+            Spacer(Modifier.weight(1f))
+            if (active) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), tint = p.accent)
+        }
+        Text(destination.value, color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(destination.subtitle, color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+internal fun AdminSectionHeader(title: String, searchHint: String, createLabel: String, query: String,
+    onQuery: (String) -> Unit, enabled: Boolean, onCreate: () -> Unit) {
+    val p = LocalPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            FreshCutSectionTitle(title, Modifier.weight(1f))
+            FreshCutToolbarAction(R.drawable.ic_plus, createLabel, onCreate, enabled = enabled, quiet = true)
+        }
+        SheetTextField(query, onQuery, searchHint, placeholder = searchHint, showLabel = false,
+            trailingAction = { Icon(painterResource(R.drawable.ic_search), null, Modifier.padding(12.dp).size(24.dp), tint = p.iconMuted) })
+    }
+}

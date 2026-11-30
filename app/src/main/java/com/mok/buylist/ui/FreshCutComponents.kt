@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mok.buylist.ShoppingApp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -226,6 +227,8 @@ internal fun FreshCutListRow(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     showChevron: Boolean = true,
+    grouped: Boolean = false,
+    actionIcon: Int? = null,
 ) {
     val p = LocalPalette.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -237,7 +240,7 @@ internal fun FreshCutListRow(
         val stacked = (value != null || trailing != null) &&
             (maxWidth < UiMetrics.catalogInlineWidth || density.fontScale >= UiMetrics.stackedFontScale || valueWidth > 112.dp)
         val artwork: @Composable () -> Unit = {
-            Box(Modifier.size(UiMetrics.touchTarget).clip(RoundedCornerShape(UiMetrics.iconRadius)).background(p.field),
+            Box(if (grouped) Modifier.size(24.dp) else Modifier.size(UiMetrics.touchTarget).clip(RoundedCornerShape(UiMetrics.iconRadius)).background(p.field),
                 contentAlignment = Alignment.Center) {
                 if (leading != null) leading() else Icon(painterResource(icon), null, Modifier.size(24.dp), tint = p.text)
             }
@@ -251,11 +254,13 @@ internal fun FreshCutListRow(
         val endAction: @Composable () -> Unit = {
             if (trailing != null) trailing()
             else if (selected) Icon(painterResource(R.drawable.ic_check), "Выбрано", Modifier.size(20.dp), tint = p.text)
+            else if (actionIcon != null && onClick != null) Icon(painterResource(actionIcon), null, Modifier.size(24.dp), tint = p.textSecondary)
             else if (showChevron && value == null && onClick != null) Icon(painterResource(R.drawable.ic_chevron_down), null,
                 Modifier.size(20.dp).rotate(-90f), tint = p.textSecondary)
         }
-        Column(Modifier.fillMaxWidth().heightIn(min = UiMetrics.rowHeight).clip(RoundedCornerShape(UiMetrics.cardRadius))
-            .background(p.card).border(1.dp, if (selected) p.text else p.line, RoundedCornerShape(UiMetrics.cardRadius))
+        Column(Modifier.fillMaxWidth().heightIn(min = if (grouped) 64.dp else UiMetrics.rowHeight)
+            .then(if (grouped) Modifier else Modifier.clip(RoundedCornerShape(UiMetrics.cardRadius))
+                .background(p.card).border(1.dp, if (selected) p.text else p.line, RoundedCornerShape(UiMetrics.cardRadius)))
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
@@ -313,14 +318,28 @@ internal fun FreshCutDetailLine(label: String, value: String) {
 }
 
 @Composable
-internal fun FreshCutToolbarAction(icon: Int, label: String, onClick: () -> Unit, primary: Boolean = false, enabled: Boolean = true) {
+internal fun FreshCutToolbarAction(icon: Int, label: String, onClick: () -> Unit, primary: Boolean = false, enabled: Boolean = true, quiet: Boolean = false) {
     val p = LocalPalette.current
     Box(Modifier.size(UiMetrics.touchTarget).clip(RoundedCornerShape(UiMetrics.iconRadius))
-        .background(if (primary && enabled) p.actionFill else p.field)
+        .then(if (quiet) Modifier else Modifier.background(if (primary && enabled) p.actionFill else p.field))
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center) {
         Icon(painterResource(icon), label, Modifier.size(24.dp),
             tint = if (!enabled) p.textSecondary else if (primary) p.actionInk else p.text)
+    }
+}
+
+/** Компактная группа строк для больших административных списков. */
+@Composable
+internal fun <T> FreshCutEntityList(items: List<T>, row: @Composable (T) -> Unit) {
+    if (items.isEmpty()) return
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(UiMetrics.cardRadius)
+    Column(Modifier.fillMaxWidth().clip(shape).background(p.card).border(1.dp, p.line, shape)) {
+        items.forEachIndexed { index, item ->
+            if (index > 0) HorizontalDivider(Modifier.padding(start = 48.dp, end = 12.dp), color = p.line)
+            row(item)
+        }
     }
 }
 

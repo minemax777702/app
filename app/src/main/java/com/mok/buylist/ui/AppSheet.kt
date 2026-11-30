@@ -109,13 +109,14 @@ internal fun SheetDiscardConfirmation(onContinue: () -> Unit, onDiscard: () -> U
 internal fun SheetTextField(value: String, onValueChange: (String) -> Unit, hint: String,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default, keyboardActions: KeyboardActions = KeyboardActions.Default,
     isError: Boolean = false, trailingAction: (@Composable () -> Unit)? = null, placeholder: String = "", readOnly: Boolean = false,
-    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None) {
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+    showLabel: Boolean = true) {
     val p = LocalPalette.current
     var focused by remember { mutableStateOf(false) }
     val fieldVerticalPadding = if (LocalDensity.current.fontScale >= 1.3f) 8.dp else 0.dp
     val lineColor = when { isError -> p.error; focused -> p.text; readOnly -> p.line; else -> p.controlOutline }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(hint, color = if (isError) p.error else p.textSecondary, style = UiTextStyles.fieldLabel)
+        if (showLabel) Text(hint, color = if (isError) p.error else p.textSecondary, style = UiTextStyles.fieldLabel)
         Box(Modifier.fillMaxWidth().heightIn(min = UiMetrics.fieldHeight).clip(RoundedCornerShape(UiMetrics.controlRadius))
             .background(p.card).border(1.dp, lineColor, RoundedCornerShape(UiMetrics.controlRadius))
             .padding(start = 16.dp, end = if (trailingAction == null) 16.dp else 2.dp), contentAlignment = Alignment.CenterStart) {
