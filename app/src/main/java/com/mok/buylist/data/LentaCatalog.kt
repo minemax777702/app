@@ -78,7 +78,8 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
         if (!validProductBarcode(code)) return@withTransaction "Некорректный штрихкод (EAN-8, UPC-A, EAN-13 или GTIN-14)"
         if (dao.findLentaProduct(id) == null) return@withTransaction "Товар удалён"
         val records = dao.getProductBarcodes()
-        if (records.any { it.productId != id && !it.deleted &&
+        val activeIds = dao.getLentaProducts().mapTo(HashSet()) { it.id }
+        if (records.any { it.productId != id && it.productId in activeIds && !it.deleted &&
                 com.mok.buylist.sync.barcodeMatches(it.code, code) }) {
             return@withTransaction "Штрихкод уже привязан к другому товару"
         }
@@ -106,7 +107,8 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
         val current = records.firstOrNull { it.productId == id && it.code == previous && !it.deleted }
             ?: return@withTransaction "Исходный штрихкод не найден"
         if (previous == next) return@withTransaction null
-        if (records.any { !it.deleted && (it.productId != id || it.code != previous) &&
+        val activeIds = dao.getLentaProducts().mapTo(HashSet()) { it.id }
+        if (records.any { !it.deleted && it.productId in activeIds && (it.productId != id || it.code != previous) &&
                 com.mok.buylist.sync.barcodeMatches(it.code, next) }) {
             return@withTransaction "Этот штрихкод уже используется"
         }

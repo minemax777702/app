@@ -41,8 +41,9 @@ internal class ProductShopPriceIndex(
 ) {
     private fun canonical(key: String) = aliases[key] ?: key
     private val storesById = stores.distinctBy { it.id }.associateBy { it.id }
-    private val linksByKey = links.asSequence().filterNot { it.deleted }.groupBy { canonical(it.productKey) }
-    private val purchasesByKey = purchases.asSequence().filter { it.storeId.isNotBlank() }.groupBy { canonical(it.productKey) }
+    private fun isAvailable(storeId: String) = storesById[storeId]?.deleted != true
+    private val linksByKey = links.asSequence().filter { !it.deleted && isAvailable(it.storeId) }.groupBy { canonical(it.productKey) }
+    private val purchasesByKey = purchases.asSequence().filter { it.storeId.isNotBlank() && isAvailable(it.storeId) }.groupBy { canonical(it.productKey) }
     private val lentaByKey = catalog.distinctBy { canonical("lenta:${it.id}") }.associateBy { canonical("lenta:${it.id}") }
 
     fun prices(productKey: String): List<ProductShopPrice> {

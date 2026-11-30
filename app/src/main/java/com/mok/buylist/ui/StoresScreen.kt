@@ -104,6 +104,10 @@ internal fun StoresScreen(
     var creatingStoreProduct by remember { mutableStateOf(false) }
     var chosenProductKey by remember { mutableStateOf<String?>(null) }
     var choiceQuery by remember { mutableStateOf("") }
+    var scanningStoreProduct by remember { mutableStateOf(false) }
+    val barcodeIndex = remember(custom, lenta, customCodes, lentaCodes) {
+        com.mok.buylist.data.CatalogBarcodeIndex(custom, lenta, customCodes, lentaCodes)
+    }
     var choiceShown by remember(choiceQuery, openedStore) { mutableIntStateOf(30) }
     var linkPrice by remember { mutableStateOf("") }
     var linkError by remember { mutableStateOf<String?>(null) }
@@ -255,13 +259,18 @@ internal fun StoresScreen(
         }
     }
 
-    if (choosingProduct && store != null) {
+    if (choosingProduct && store != null && !scanningStoreProduct) {
         val chosen = chosenProductKey
-        val options = remember(custom, lenta, choiceQuery, storeLinks, store.id) {
-            (custom.filterNot { it.deleted }.map { "custom:${it.id}" to it.name } +
-                lenta.map { "lenta:${it.id}" to it.name })
-                .distinctBy { it.first }
-                .filter { it.second.contains(choiceQuery.trim(), ignoreCase = true) }
+        val options = remember(custom, lenta, choiceQuery, barcodeIndex, identities) {
+            val query = choiceQuery.trim()
+            (lenta.map { "lenta:${it.id}" to it.name } +
+                custom.filterNot { it.deleted }.map { "custom:${it.id}" to it.name })
+                .filter { (key, name) ->
+                    query.isBlank() || (!com.mok.buylist.data.isBarcodeSearch(query) &&
+                        com.mok.buylist.data.matchesProductName(name, query)) ||
+                        barcodeIndex.searchMatches(key, query)
+                }
+                .distinctBy { identities[it.first] ?: it.first }
                 .sortedBy { it.second.lowercase() }
         }
         val amount = if (linkPrice.isBlank()) null else parsePriceKopecks(linkPrice)
@@ -274,7 +283,13 @@ internal fun StoresScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (chosen == null) {
-                        ProductSearch(choiceQuery, { choiceQuery = it }, hint = "Найти товар в базе")
+                        val hideKeyboard = rememberDismissKeyboard()
+                        ProductSearch(choiceQuery, { choiceQuery = it }, hint = "Название или штрихкод",
+                            compactActions = true, trailing = {
+                                IconButton(onClick = { hideKeyboard(); scanningStoreProduct = true }) {
+                                    Icon(painterResource(R.drawable.ic_scan_barcode), "Сканировать штрихкод", tint = p.text)
+                                }
+                            })
                         FreshCutSecondaryButton("Создать свой товар", {
                             choosingProduct = false
                             creatingStoreProduct = true
@@ -344,6 +359,10 @@ internal fun StoresScreen(
             } } else null,
         )
     }
+    if (scanningStoreProduct && store != null) BarcodeScannerSheet(
+        onDismiss = { scanningStoreProduct = false },
+        onCode = { code -> choiceQuery = code; scanningStoreProduct = false },
+    )
     if (creatingStoreProduct && store != null) {
         CustomProductCreationSheet(
             onCreate = { name, barcode, price, weighted, onResult ->

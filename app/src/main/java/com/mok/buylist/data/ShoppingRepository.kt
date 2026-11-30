@@ -137,29 +137,25 @@ class ShoppingRepository(
         if (storeId != lentaStoreId() &&
             dao.getStores().none { it.id == storeId && !it.deleted })
             return@withTransaction null
-        val matching = if (barcode.isBlank()) emptyList() else {
-            val aliases = dao.getCustomProductBarcodes()
-                .filter { !it.deleted && it.code == barcode }.mapTo(HashSet()) { it.productId }
-            dao.getCustomProducts().filter {
-                !it.deleted && (it.id in aliases ||
-                    (it.barcode == barcode && dao.getCustomProductBarcodes().none { row ->
-                        row.productId == it.id && row.code == barcode && row.deleted
-                    }))
-            }
-        }
-        if (matching.size > 1) return@withTransaction null
+        val custom = dao.getCustomProducts()
+        val lenta = dao.getLentaProducts().map { it.toProduct() }
+        val ownCodes = dao.getCustomProductBarcodes()
+        val lentaCodes = dao.getProductBarcodes()
+        val matches = CatalogBarcodeIndex(custom, lenta, ownCodes, lentaCodes).exact(barcode)
+        val identities = sharedCatalogIdentities(lenta, custom, lentaCodes, ownCodes)
+        val existing = uniqueBarcodeProductKey(matches, identities)
+        if (matches.isNotEmpty() && existing == null) return@withTransaction null
         val now = com.mok.buylist.sync.MutationClock.next()
-        val product = matching.singleOrNull() ?: CustomProduct(
+        val key = existing ?: customKey(CustomProduct(
             id = UUID.randomUUID().toString(), name = name, barcode = barcode,
-            updatedAt = now, isWeighted = isWeighted)
-                .also { dao.upsertCustomProduct(it) }
-        if (barcode.isNotBlank() && matching.isEmpty())
-            dao.upsertCustomProductBarcode(CustomProductBarcode(product.id, barcode, now))
-        val earlier = dao.getStoreProducts().firstOrNull {
-            it.storeId == storeId && it.productKey == customKey(product.id) }
-        dao.upsertStoreProduct(StoreProduct(storeId, customKey(product.id), storePrice,
-            maxOf(now, (earlier?.updatedAt ?: 0L) + 1)))
-        product.id
+            updatedAt = now, isWeighted = isWeighted,
+        ).also { product ->
+            dao.upsertCustomProduct(product)
+            if (barcode.isNotBlank()) dao.upsertCustomProductBarcode(CustomProductBarcode(product.id, barcode, now))
+        }.id)
+        // The global product survives store deletion. Only the store-price link is added.
+        if (saveStoreProduct(storeId, key, storePrice) != null) return@withTransaction null
+        key
     }
 
     suspend fun saveStoreProduct(storeId: String, productKey: String, price: Long?): String? =
@@ -306,11 +302,13 @@ class ShoppingRepository(
         if (previous != null && old == null) return@withTransaction "Штрихкод не найден"
         if (previous == code) return@withTransaction null
         if (code.isNotEmpty()) {
-            val used = rows.any { !it.deleted && it.code == code && it.productId != id }
+            val products = dao.getCustomProducts()
+            val activeMatches = CatalogBarcodeIndex(products, emptyList(), rows, emptyList()).exact(code)
+            val used = activeMatches.any { it != customKey(id) }
             // Cross-source duplicates are allowed and become an alias for one
             // shared product. Within one catalog the same code must be unique.
             if (used) return@withTransaction "Штрихкод уже занят другим своим товаром"
-            if (rows.any { !it.deleted && it.code == code && it.productId == id })
+            if (customKey(id) in activeMatches)
                 return@withTransaction "Штрихкод уже добавлен"
         }
         val now = com.mok.buylist.sync.MutationClock.next()
@@ -875,9 +873,11 @@ class ShoppingRepository(
         require(name.isNotBlank() && name.length <= MAX_CUSTOM_PRODUCT_NAME_LENGTH) { "Проверьте название товара" }
         require(code.isBlank() || validProductBarcode(code)) { "Некорректный штрихкод" }
         val own = dao.getCustomProducts().filterNot { it.deleted }
-        val ownAliases = dao.getCustomProductBarcodes().filterNot { it.deleted }
+        val activeOwnIds = own.mapTo(HashSet()) { it.id }
+        val ownAliases = dao.getCustomProductBarcodes().filter { !it.deleted && it.productId in activeOwnIds }
         val lenta = dao.getLentaProducts()
-        val lentaAliases = dao.getProductBarcodes().filterNot { it.deleted }
+        val activeLentaIds = lenta.mapTo(HashSet()) { it.id }
+        val lentaAliases = dao.getProductBarcodes().filter { !it.deleted && it.productId in activeLentaIds }
         val links = dao.getStoreProducts().filter { it.storeId == storeId && !it.deleted }.mapTo(HashSet()) { it.productKey }
         val customMatches = own.filter { row ->
             row.isWeighted == weighted && if (code.isNotBlank()) ownAliases.any { it.productId == row.id && com.mok.buylist.sync.barcodeMatches(it.code, code) }
