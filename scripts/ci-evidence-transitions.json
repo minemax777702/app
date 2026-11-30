@@ -67,7 +67,7 @@
   },
   "scripts/capture-ui.py": {
     "before": "6e9890c43b60dca01f44309d7b2111697047388a",
-    "after": "b1fb00278075af860266ff5bc5a5337e008d6178",
+    "after": "b30a9604c7be57dfceaa647e8f76c0d76abee2ac",
     "ui": [
       "archive-populated",
       "archive-expanded",
@@ -99,6 +99,13 @@
           "archive-barcodes",
           "receipt-missing",
           "receipt-import",
+          "receipt-create-preview"
+        ],
+        "unit": []
+      },
+      "b1fb00278075af860266ff5bc5a5337e008d6178": {
+        "ui": [
+          "receipt-missing",
           "receipt-create-preview"
         ],
         "unit": []
@@ -187,11 +194,15 @@
   },
   "scripts/test-capture-ui.py": {
     "before": "0cb677f9280019bf6a2c4c426aa91e79fe51828b",
-    "after": "4223a0fec51412fd99e3e23ba83392047cbb0092",
+    "after": "64f0a3642380b9cfff02b23efd7ccebc28f70f35",
     "ui": [],
     "unit": [],
     "alternatives": {
       "033ccfd7ec55f0dd824a516d66c74aa4ae80de02": {
+        "ui": [],
+        "unit": []
+      },
+      "4223a0fec51412fd99e3e23ba83392047cbb0092": {
         "ui": [],
         "unit": []
       }

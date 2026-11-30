@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -91,6 +92,80 @@ def tap(*labels):
                     return True
         time.sleep(.5)
     return False
+
+def action_target(root, label):
+    """Match an enabled clickable control, never an EditText with the same value."""
+    parents = {child: parent for parent in root.iter() for child in parent}
+    for node in root.iter("node"):
+        if node.get("package") != PKG or label not in (node.get("text"), node.get("content-desc")):
+            continue
+        target = node
+        while target is not None and target.get("package") == PKG:
+            if target.get("class") == "android.widget.EditText" or target.get("enabled") == "false":
+                break
+            if target.get("clickable") == "true" and target.get("enabled") == "true":
+                bounds = list(map(int, re.findall(r"\d+", target.get("bounds", ""))))
+                if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+                    return ((bounds[0]+bounds[2])//2, (bounds[1]+bounds[3])//2)
+                break
+            target = parents.get(target)
+    return None
+
+
+def tap_action(label, attempts=8):
+    for _ in range(attempts):
+        _, root = hierarchy()
+        point = action_target(root, label)
+        if point is not None:
+            shell("input", "tap", *map(str, point))
+            time.sleep(.4)
+            return True
+        time.sleep(.4)
+    return False
+
+
+def edit_field(index):
+    _, root = hierarchy()
+    fields = [n for n in root.iter("node") if n.get("package") == PKG and n.get("class") == "android.widget.EditText"]
+    return fields[index] if 0 <= index < len(fields) else None
+
+
+def fill_verified_ascii(index, value):
+    """Type a synthetic QR into a real input, with pacing and exact readback.
+
+    Compose and the IME may drop events during a large input-text command.
+    Only append to a verified prefix, retry boundedly, and fail if it differs.
+    """
+    if not value.isascii() or not value:
+        raise ValueError("Expected a non-empty ASCII fixture value")
+    field = edit_field(index)
+    if field is None or field.get("text", ""):
+        return False
+    bounds = list(map(int, re.findall(r"\d+", field.get("bounds", ""))))
+    if len(bounds) != 4 or bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
+        return False
+    shell("input", "tap", str((bounds[0]+bounds[2])//2), str((bounds[1]+bounds[3])//2))
+    time.sleep(1)
+    offset = 0
+    stalled = 0
+    # Short chunks also keep shell quoting of ampersands unambiguous.
+    while offset < len(value) and stalled < 3:
+        field = edit_field(index)
+        if field is None or field.get("text", "") != value[:offset] or field.get("focused") != "true":
+            return False
+        shell("input", "keyevent", "KEYCODE_MOVE_END")
+        shell("input", "text", shlex.quote(value[offset:offset+8]))
+        time.sleep(.25)
+        field = edit_field(index)
+        if field is None:
+            return False
+        observed = field.get("text", "")
+        if not value.startswith(observed) or len(observed) < offset:
+            return False
+        stalled = stalled + 1 if len(observed) == offset else 0
+        offset = len(observed)
+    return offset == len(value)
+
 
 def capture(name, expected=()):
     raw, root = hierarchy()
@@ -271,7 +346,7 @@ def capture_receipt_missing():
         ("find missing item", lambda: scroll_until_visible("Найти или создать товар")),
         ("open picker", lambda: tap("Найти или создать товар") and wait_visible("Выбрать товар")),
         ("find local result", lambda: scroll_until_visible("Яйца С0")),
-        ("select local result", lambda: tap("Яйца С0") and wait_visible("Добавить покупку из чека")),
+        ("select local result", lambda: tap_action("Яйца С0") and wait_visible("Добавить покупку из чека")),
     ]
     for reason, action in steps:
         if not action():
@@ -304,14 +379,13 @@ def capture_receipt_api_scenarios():
                 fixture_failure("receipt-create-preview", "QR sheet unavailable")
                 return
             qr = "t=20261129T1200&s=199.98&fn=9990000000000002&i=988&fp=123456790&n=1"
-            # adb shell joins arguments: quote ampersands for the device shell.
-            if not fill_field(0, "'" + qr + "'"):
-                fixture_failure("receipt-create-preview", "QR input unavailable")
+            if not fill_verified_ascii(0, qr):
+                fixture_failure("receipt-create-preview", "QR input incomplete or mismatched")
                 return
             ime = shell("dumpsys", "input_method")
             if re.search(r"mInputShown=true|mIsInputViewShown=true|isInputViewShown=true", ime):
                 back()
-            if not (tap("Подтвердить") and wait_visible("Итого по чеку")):
+            if not (tap_action("Подтвердить") and wait_visible("Итого по чеку", attempts=12)):
                 fixture_failure("receipt-create-preview", "Synthetic receipt response unavailable")
                 return
             capture_exact("receipt-create-preview", ("Импорт чека", "Красное и Белое", "Итого по чеку"))

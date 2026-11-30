@@ -1,5 +1,6 @@
 """Tests for disposable Android capture recovery. No ADB/device required."""
 import importlib.util
+import shlex
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -22,6 +23,46 @@ class CaptureTests(unittest.TestCase):
             self.assertTrue(capture.wants("archive-populated", "archive-expanded"))
             self.assertFalse(capture.wants("archive-expanded"))
             self.assertFalse(capture.wants("store-product-picker", "store-product-price"))
+
+    def test_action_target_ignores_matching_edit_field(self):
+        root = ET.Element("hierarchy")
+        ET.SubElement(root, "node", {"package": capture.PKG, "class": "android.widget.EditText",
+            "text": "Яйца С0", "clickable": "true", "enabled": "true", "bounds": "[95,344][896,470]"})
+        row = ET.SubElement(root, "node", {"package": capture.PKG, "class": "android.view.View",
+            "clickable": "true", "enabled": "true", "bounds": "[53,1026][1027,1205]"})
+        ET.SubElement(row, "node", {"package": capture.PKG, "class": "android.widget.TextView",
+            "text": "Яйца С0", "clickable": "false", "enabled": "true", "bounds": "[243,1061][408,1115]"})
+        self.assertEqual(capture.action_target(root, "Яйца С0"), (540, 1115))
+        row.set("enabled", "false")
+        self.assertIsNone(capture.action_target(root, "Яйца С0"))
+
+    def test_verified_input_recovers_partial_delivery(self):
+        qr = "t=20261129T1200&s=199.98&fn=9990000000000002&i=988&fp=123456790&n=1"
+        value = ""
+        chunks = []
+        def field(_):
+            return ET.Element("node", {"text": value, "focused": "true", "bounds": "[95,1885][985,2011]"})
+        def shell(*args):
+            nonlocal value
+            if args[:2] == ("input", "text"):
+                part = shlex.split(args[2])[0]
+                chunks.append(part)
+                value += part[:3] if len(chunks) == 1 else part
+        with patch.object(capture, "edit_field", side_effect=field), patch.object(capture, "shell", side_effect=shell), patch.object(capture.time, "sleep"):
+            self.assertTrue(capture.fill_verified_ascii(0, qr))
+        self.assertEqual(value, qr)
+        self.assertTrue(all(len(chunk) <= 8 for chunk in chunks))
+
+    def test_verified_input_rejects_mismatched_text(self):
+        value = ""
+        def field(_):
+            return ET.Element("node", {"text": value, "focused": "true", "bounds": "[95,1885][985,2011]"})
+        def shell(*args):
+            nonlocal value
+            if args[:2] == ("input", "text"):
+                value += "wrong"
+        with patch.object(capture, "edit_field", side_effect=field), patch.object(capture, "shell", side_effect=shell), patch.object(capture.time, "sleep"):
+            self.assertFalse(capture.fill_verified_ascii(0, "t=20261129"))
 
     def test_receipt_api_fixture_never_runs_on_regular_device(self):
         with patch.object(capture, "SELECTED", {"receipt-import"}), patch.object(capture, "FIXTURE", False), patch.object(capture, "shell") as shell:
