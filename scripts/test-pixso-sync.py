@@ -2,12 +2,43 @@ import copy
 import importlib.util
 import json
 import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("pixso_sync", ROOT / "scripts/pixso-sync.py")
 sync = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sync)
+
+class GatewayFailure(Exception):
+    def __init__(self, status):
+        self.response = SimpleNamespace(status_code=status)
+
+
+class GatewayRetryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retry_before_write(self):
+        error = ExceptionGroup("MCP", [GatewayFailure(504)])
+        with patch.object(sync, "run_once", AsyncMock(side_effect=[error, 0])) as run, \
+             patch.object(sync.asyncio, "sleep", AsyncMock()):
+            self.assertEqual(await sync.run(None), 0)
+            self.assertEqual(run.await_count, 2)
+
+    async def test_no_retry_after_write(self):
+        async def failed(args, state):
+            state["write_started"] = True
+            raise GatewayFailure(504)
+        with patch.object(sync, "run_once", AsyncMock(side_effect=failed)) as run:
+            with self.assertRaises(GatewayFailure):
+                await sync.run(None)
+            self.assertEqual(run.await_count, 1)
+
+    async def test_conflict_not_retried(self):
+        with patch.object(sync, "run_once", AsyncMock(side_effect=GatewayFailure(403))) as run:
+            with self.assertRaises(GatewayFailure):
+                await sync.run(None)
+            self.assertEqual(run.await_count, 1)
+
 
 class SyncTests(unittest.TestCase):
     def setUp(self):

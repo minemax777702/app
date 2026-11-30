@@ -151,7 +151,27 @@ def result_json(result):
         raise RuntimeError("Invalid Pixso tool response")
     return data
 
+def retryable_gateway_error(exc):
+    """MCP can wrap HTTP failures in a TaskGroup exception."""
+    if isinstance(exc, BaseExceptionGroup):
+        return bool(exc.exceptions) and all(retryable_gateway_error(e) for e in exc.exceptions)
+    return getattr(getattr(exc, "response", None), "status_code", None) in (502, 503, 504)
+
+
 async def run(args):
+    for attempt in range(3):
+        state = {"write_started": False}
+        try:
+            return await run_once(args, state)
+        except Exception as exc:
+            if state["write_started"] or attempt == 2 or not retryable_gateway_error(exc):
+                raise
+            delay = 5 * (2 ** attempt)
+            print(f"Pixso gateway unavailable before mutation; retry {attempt + 1}/2 in {delay}s.", flush=True)
+            await asyncio.sleep(delay)
+
+
+async def run_once(args, state):
     from mcp import ClientSession
     from mcp.client.streamable_http import streamablehttp_client
     registry, base = load(REGISTRY), load(BASELINE)
@@ -189,6 +209,7 @@ async def run(args):
                     return 2
                 if await call(snapshot) != live:
                     raise RuntimeError("Pixso changed during review; retry")
+                state["write_started"] = True
                 dump(BASELINE, live)
                 report["applied"] = True
                 report["structure_baseline_accepted"] = True
@@ -212,12 +233,14 @@ for(const ch of changes){const v=await api.getVariableByIdAsync(ch.id);if(!v||he
 for(const [v,ch] of prepared){const h=ch.after;v.setValueForMode(ch.mode,{r:parseInt(h.slice(0,2),16)/255,g:parseInt(h.slice(2,4),16)/255,b:parseInt(h.slice(4,6),16)/255,a:1});}
 for(const [v,ch] of prepared)if(hex(v.valuesByMode[ch.mode])!==ch.after)throw Error("Token readback mismatch");
 return {verified:true,count:prepared.length};"""
+                state["write_started"] = True
                 ack = await call("const PAYLOAD="+json.dumps(payload)+";\n"+js)
                 if ack.get("count") != len(payload):
                     raise RuntimeError("Pixso write count mismatch")
             after = await call(snapshot)
             if after["tokens"] != merged or any(after[k]!=live[k] for k in ("targets","components","pages")):
                 raise RuntimeError("Concurrent design change or unexpected write; do not advance baseline")
+            state["write_started"] = True
             if updated_source != source:
                 THEME.write_text(updated_source, encoding="utf-8")
             if after != base:

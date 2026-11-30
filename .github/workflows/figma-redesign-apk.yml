@@ -180,7 +180,7 @@ jobs:
           tasks=(:app:assembleRelease)
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then tasks+=(:app:lintRelease); fi
           ./gradlew "${tasks[@]}" --stacktrace --build-cache
-          "${ANDROID_HOME}/build-tools/37.0.0/apksigner" -J--enable-native-access=ALL-UNNAMED verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -jar "${ANDROID_HOME}/build-tools/37.0.0/lib/apksigner.jar" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
           # Reject stale version metadata even when Gradle restores cached tasks.
           badging="$("${ANDROID_HOME}/build-tools/37.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk)"
           grep -F "versionCode='$BUYLIST_VERSION_CODE'" <<< "$badging"
@@ -385,7 +385,7 @@ jobs:
           set -euo pipefail
           apk=app/build/outputs/apk/uiCapture/app-uiCapture.apk
           test -s "$apk"
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" -J--enable-native-access=ALL-UNNAMED verify "$apk"
+          "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -jar "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar" verify "$apk"
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.mok.buylist.capture'"
           echo "Capture APK cache hit: ${{ steps.capture-apk-cache.outputs.cache-hit }}" >> "$GITHUB_STEP_SUMMARY"
       - name: Enable KVM
