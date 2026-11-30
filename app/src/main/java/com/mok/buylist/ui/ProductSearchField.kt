@@ -42,6 +42,7 @@ internal fun ProductSearch(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val p = LocalPalette.current
+    val dismissKeyboard = rememberDismissKeyboard()
     val style = UiTextStyles.searchInput
     val shape = RoundedCornerShape(UiMetrics.controlRadius)
     Row(
@@ -60,7 +61,7 @@ internal fun ProductSearch(
             textStyle = style.copy(color = p.text),
             cursorBrush = SolidColor(p.accent),
             keyboardOptions = KeyboardOptions(capitalization = capitalization, imeAction = ImeAction.Search),
-            keyboardActions = if (onSearch == null) KeyboardActions.Default else KeyboardActions(onSearch = { onSearch() }),
+            keyboardActions = KeyboardActions(onSearch = { if (onSearch != null) onSearch() else dismissKeyboard() }),
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) Text(hint, color = p.textSecondary,

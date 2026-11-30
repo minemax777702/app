@@ -236,7 +236,7 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             ShoppingTheme(mode) {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().dismissKeyboardOnVerticalDrag()) {
                     CloudShoppingRoot()
                     if (!showLaunch && noticeOwner == null) CloudSyncOverlay()
                     if (showUpdates && !showLaunch) AppUpdateSheet(onClose = { showUpdates = false })

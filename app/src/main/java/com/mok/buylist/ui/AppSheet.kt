@@ -130,6 +130,7 @@ internal fun SheetTextField(value: String, onValueChange: (String) -> Unit, hint
     visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
     showLabel: Boolean = true) {
     val p = LocalPalette.current
+    val dismissKeyboard = rememberDismissKeyboard()
     var focused by remember { mutableStateOf(false) }
     val fieldVerticalPadding = if (LocalDensity.current.fontScale >= 1.3f) 8.dp else 0.dp
     val lineColor = when { isError -> p.error; focused -> p.text; readOnly -> p.line; else -> p.controlOutline }
@@ -146,7 +147,9 @@ internal fun SheetTextField(value: String, onValueChange: (String) -> Unit, hint
                         if (isError) error("Проверьте значение поля")
                     }, singleLine = true,
                 textStyle = UiTextStyles.fieldValue.copy(color = p.text),
-                cursorBrush = SolidColor(p.text), keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
+                cursorBrush = SolidColor(p.text), keyboardOptions = keyboardOptions,
+                keyboardActions = if (keyboardActions == KeyboardActions.Default)
+                    KeyboardActions(onDone = { dismissKeyboard() }) else keyboardActions,
                 visualTransformation = visualTransformation,
                 decorationBox = { inner -> Box { if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, color = p.textSecondary, style = UiTextStyles.fieldPlaceholder); inner() } })
             if (trailingAction != null) Box(Modifier.align(Alignment.CenterEnd)) { trailingAction() }
@@ -157,8 +160,26 @@ internal fun SheetTextField(value: String, onValueChange: (String) -> Unit, hint
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SheetDragHandle(onDismiss: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.padding(top = 10.dp).size(40.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(LocalPalette.current.textSecondary))
+    val p = LocalPalette.current
+    val close = rememberUpdatedState(LocalSheetClose.current ?: onDismiss)
+    Box(
+        Modifier.fillMaxWidth().height(24.dp)
+            .pointerInput(Unit) {
+                var distance = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { distance = 0f },
+                    onVerticalDrag = { change, delta ->
+                        change.consume()
+                        distance = (distance + delta).coerceAtLeast(0f)
+                    },
+                    onDragEnd = { if (distance >= 40.dp.toPx()) close.value() },
+                    onDragCancel = { distance = 0f },
+                )
+            },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Box(Modifier.padding(top = 10.dp).size(40.dp, 4.dp)
+            .clip(RoundedCornerShape(2.dp)).background(p.textSecondary))
     }
 }
 
@@ -233,7 +254,7 @@ internal fun AppModalSheet(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     contentColor: Color = LocalPalette.current.text,
     dragHandle: (@Composable () -> Unit)? = { SheetDragHandle(onDismissRequest) },
-    sheetGesturesEnabled: Boolean = true,
+    sheetGesturesEnabled: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -263,6 +284,7 @@ internal fun AppModalSheet(
         { CompositionLocalProvider(LocalSheetClose provides requestClose) { dragHandle() } }
     }
     ModalBottomSheet(
+        modifier = Modifier.dismissKeyboardOnVerticalDrag(),
         onDismissRequest = {
             // Material already animates Back/scrim/swipe; do not run a second hide.
             if (sheetState.currentValue == SheetValue.Hidden) finishDismiss()
@@ -300,27 +322,7 @@ internal fun SheetFixedValue(label: String, value: String) {
 /** Search results own vertical scrolling; dismissal is only an explicit handle gesture. */
 @Composable
 internal fun SearchSheetDragHandle(onDismiss: () -> Unit) {
-    val p = LocalPalette.current
-    val close = rememberUpdatedState(LocalSheetClose.current ?: onDismiss)
-    Box(
-        Modifier.fillMaxWidth().height(24.dp)
-            .pointerInput(Unit) {
-                var distance = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { distance = 0f },
-                    onVerticalDrag = { change, delta ->
-                        change.consume()
-                        distance = (distance + delta).coerceAtLeast(0f)
-                    },
-                    onDragEnd = { if (distance >= 40.dp.toPx()) close.value() },
-                    onDragCancel = { distance = 0f },
-                )
-            },
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Box(Modifier.padding(top = 10.dp).size(40.dp, 4.dp)
-            .clip(RoundedCornerShape(2.dp)).background(p.textSecondary))
-    }
+    SheetDragHandle(onDismiss)
 }
 
 @Composable

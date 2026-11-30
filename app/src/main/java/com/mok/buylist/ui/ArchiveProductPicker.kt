@@ -56,7 +56,6 @@ internal fun ArchiveProductPicker(
                     customContent = { row ->
                         LocalProductResultRow(row) { product -> hideKeyboard(); onCustom(product) }
                     },
-                    onUserScroll = { hideKeyboard() },
                     emptyFooter = {
                         FreshCutSecondaryButton("Создать свой товар", {
                             hideKeyboard()

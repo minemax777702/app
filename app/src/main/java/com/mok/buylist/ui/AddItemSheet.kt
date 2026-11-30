@@ -112,8 +112,7 @@ fun AddItemSheet(
         lenta.save(product, scannedBarcode)
     }
 
-    ProductPickerSheet(onDismiss = onDismiss, title = stringResource(R.string.add_title),
-        searchDragHandle = true) { dismissKeyboard ->
+    ProductPickerSheet(onDismiss = onDismiss, title = stringResource(R.string.add_title)) { dismissKeyboard ->
 
 
 
@@ -161,7 +160,6 @@ fun AddItemSheet(
                     query = text,
                     modifier = Modifier.weight(1f),
                     hasOtherResults = matches.isNotEmpty(),
-                    onUserScroll = { dismissKeyboard() },
                     customResults = customRows,
                     customContent = { row ->
                         LocalProductResultRow(row, showNormalizedPrice = true) { custom ->

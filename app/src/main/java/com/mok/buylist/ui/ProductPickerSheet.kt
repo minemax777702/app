@@ -4,9 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import com.mok.buylist.ui.theme.LocalPalette
 
 /** Shared search sheet geometry and keyboard dismissal; result actions belong to callers. */
@@ -15,7 +12,7 @@ import com.mok.buylist.ui.theme.LocalPalette
 internal fun ProductPickerSheet(
     onDismiss: () -> Unit,
     title: String,
-    searchDragHandle: Boolean = false,
+    heightFraction: Float = 0.98f,
     content: @Composable ColumnScope.(() -> Unit) -> Unit,
 ) {
     val p = LocalPalette.current
@@ -23,21 +20,10 @@ internal fun ProductPickerSheet(
         onDismissRequest = onDismiss,
         containerColor = p.sheet,
         contentColor = p.text,
-        dragHandle = { if (searchDragHandle) SearchSheetDragHandle(onDismiss) else SheetDragHandle(onDismiss) },
-        sheetGesturesEnabled = false,
+        dragHandle = { SheetDragHandle(onDismiss) },
     ) {
-        val keyboard = LocalSoftwareKeyboardController.current
-        val focus = LocalFocusManager.current
-        val view = LocalView.current
-        val dismissKeyboard = {
-            focus.clearFocus(force = true)
-            keyboard?.hide()
-            val imm = view.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
-                as? android.view.inputmethod.InputMethodManager
-            imm?.hideSoftInputFromWindow(view.windowToken, 0)
-            Unit
-        }
-        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().fillMaxHeight(0.98f)
+        val dismissKeyboard = rememberDismissKeyboard()
+        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().fillMaxHeight(heightFraction)
             .padding(start = UiMetrics.screenInset, end = UiMetrics.screenInset, bottom = UiMetrics.screenInset),
             verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
             SheetHeader(title)

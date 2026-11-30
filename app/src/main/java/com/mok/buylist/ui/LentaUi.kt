@@ -9,11 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlin.math.abs
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -69,7 +64,6 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     onAdd: (LentaProduct) -> Unit, onSettings: () -> Unit,
     onlineOnly: Boolean = false, hasOtherResults: Boolean = false,
     leadingResults: LazyListScope.() -> Unit = {}, footer: (@Composable () -> Unit)? = null,
-    onUserScroll: () -> Unit = {},
     customResults: List<ProductSearchRow> = emptyList(),
     preferLocal: Boolean = false,
     emptyFooter: (@Composable () -> Unit)? = null,
@@ -82,7 +76,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     val p = LocalPalette.current
     val trimmed = query.trim()
     val listState = key(trimmed, address) { rememberLazyListState() }
-    val scrollCallback by rememberUpdatedState(onUserScroll)
+    val dismissKeyboard = rememberDismissKeyboard()
     val scope = rememberCoroutineScope()
     val controller = remember(catalog, scope) { LentaSearchController(catalog::search, scope, catalog::barcodeAliases) }
     val observedState by controller.state.collectAsStateWithLifecycle()
@@ -112,7 +106,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
             if (trimmed.length >= 2) ProductSortMenu(sort, { selected ->
                 sort = selected
                 controller.setFullSearch(selected != ProductSort.DEFAULT)
-                scrollCallback()
+                dismissKeyboard()
             })
             if (fullSort && searching) {
                 Column(
@@ -137,23 +131,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                 emptyFooter?.invoke()
                 footer?.invoke()
             } else LazyColumn(
-                Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) {
-                    // Observe, never consume: the list retains its own scrolling and fling.
-                    // Also fires at either edge and when results fit without scrolling.
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        var notified = false
-                        do {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val delta = change.position - down.position
-                            if (!notified && abs(delta.y) > viewConfiguration.touchSlop && abs(delta.y) > abs(delta.x)) {
-                                notified = true
-                                scrollCallback()
-                            }
-                        } while (event.changes.any { it.pressed })
-                    }
-                },
+                Modifier.fillMaxWidth().weight(1f),
                 state = listState, overscrollEffect = null, verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (address.isBlank() && trimmed.length >= 2 && ready) item(key = "search-address") {
