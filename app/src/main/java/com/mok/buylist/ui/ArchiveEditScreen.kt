@@ -175,7 +175,10 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingView
             onDismiss = { if (name.isBlank()) onDismiss() else picker = false })
         return
     }
+    val draft = listOf(name, code, store, price, weighted.toString(), quantity, weight)
+    val initialDraft = remember(event?.id) { draft }
     AppSheet(onDismissRequest = { if (!busy) onDismiss() }, required = busy, containerColor = p.sheet,
+        hasUnsavedChanges = draft != initialDraft || (event == null && (createNew || pickedLenta != null || pickedCustom != null)),
         title = { SheetHeader(if (event == null) "Добавить покупку" else "Редактировать покупку") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (event == null) {
@@ -192,16 +195,19 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingView
             if (weighted) SheetTextField(weight, { weight = it.take(12) }, "Вес, кг")
             else SheetTextField(quantity, { quantity = it.take(3) }, "Количество, шт.")
             SheetTextField(price, { price = it.take(16) }, if (weighted) "Цена за кг" else "Цена за штуку")
-            issue?.let { Text(it, color = p.error, fontSize = 13.sp) }
+            SheetFormError(issue)
         } },
-        confirmButton = { SheetActionButton(enabled = valid && !busy, onClick = {
-            scope.launch {
+        confirmButton = { SheetSaveAction(valid = valid, busy = busy, onSave = {
+            if (!busy) {
                 busy = true
+                issue = null
+                scope.launch {
                 try { issue = onSave(name, code, store, parsed, checkNotNull(count), grams, pickedLenta, pickedCustom?.id) }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { issue = e.message?.take(200) ?: "Не удалось сохранить покупку" }
                 finally { busy = false }
+                }
             }
-        }) { Text("Сохранить") } })
+        }) })
     if (scanner) BarcodeScannerSheet(onDismiss = { scanner = false }, onCode = { code = it; scanner = false })
 }

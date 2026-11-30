@@ -40,8 +40,7 @@ import java.math.BigDecimal
 import java.text.DateFormat
 import java.util.Date
 
-private fun unitMoney(kopecks: Long): String =
-    BigDecimal.valueOf(kopecks, 2).stripTrailingZeros().toPlainString() + " ₽"
+private fun unitMoney(kopecks: Long): String = formatUiMoney(kopecks)
 
 /**
  * Information about planned products. The price refresh action belongs only
@@ -106,8 +105,7 @@ internal fun ItemDetailsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SheetHeader("Информация о товаре")
-            Column(Modifier.fillMaxWidth().background(p.card, RoundedCornerShape(UiMetrics.cardRadius)).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppCard(inset = 14.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (own != null) CustomProductImage(own.id, Modifier.size(64.dp))
                     else LentaImage(product?.image.orEmpty(), Modifier.size(64.dp))
@@ -165,7 +163,7 @@ internal fun ItemDetailsSheet(
                     SheetTextField(manualPrice, { manualPrice = it; priceError = null }, "Цена Ленты, ₽",
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
                     Text("Пустое поле возвращает автоматическую цену.", color = p.textSecondary, fontSize = 12.sp)
-                    priceError?.let { Text(it, color = p.error, fontSize = 12.sp) }
+                    SheetFormError(priceError)
                     val amount = com.mok.buylist.data.parsePriceKopecks(manualPrice)
                     SheetActionButton(enabled = !saving && (manualPrice.isBlank() || amount != null), onClick = {
                         saving = true
@@ -189,9 +187,5 @@ internal fun ItemDetailsSheet(
 
 @Composable
 private fun SheetInfoLine(label: String, value: String) {
-    val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, Modifier.weight(1f), color = p.textSecondary, fontSize = 13.sp)
-        Text(value, Modifier.weight(1f), color = p.text, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-    }
+    FreshCutDetailLine(label, value, compact = true)
 }

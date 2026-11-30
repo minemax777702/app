@@ -416,9 +416,7 @@ private fun ArchiveProductDetails(list: ArchivedList, index: Int, userNames: Map
     val price = event?.unitPrice
     val total = price?.let { if (event.weightGrams != null) com.mok.buylist.data.priceForWeight(it, event.weightGrams)
         else runCatching { Math.multiplyExact(it, event.quantity.toLong()) }.getOrNull() }
-    fun money(value: Long): String = java.text.NumberFormat.getNumberInstance(java.util.Locale.forLanguageTag("ru-RU"))
-        .apply { minimumFractionDigits = 2; maximumFractionDigits = 2 }
-        .format(java.math.BigDecimal.valueOf(value, 2)) + " ₽"
+    fun money(value: Long): String = formatUiMoney(value)
     val name = event?.name ?: list.names.getOrNull(index).orEmpty()
     val buyerId = event?.buyer?.ifBlank { null } ?: list.buyerIds.getOrNull(index).orEmpty()
     val buyer = if (buyerId == meId) stringResource(R.string.archive_buyer_you)

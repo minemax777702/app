@@ -56,8 +56,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-private fun historyMoney(value: Long): String = NumberFormat.getNumberInstance(Locale.forLanguageTag("ru-RU"))
-    .apply { minimumFractionDigits = 2; maximumFractionDigits = 2 }.format(BigDecimal.valueOf(value, 2)) + " ₽"
+private fun historyMoney(value: Long): String = formatUiMoney(value)
 
 internal data class PriceSummary(val type: String, val min: Long, val max: Long, val average: Long)
 
@@ -398,7 +397,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                         onCreate = viewModel::createStore,
                     )
                     if (linkedStore?.id == com.mok.buylist.data.lentaStoreId()) Text("Очистите цену, чтобы снова использовать каталог.", color = p.textSecondary, fontSize = 12.sp)
-                    linkError?.let { Text(it, color = p.error, fontSize = 13.sp) }
+                    SheetFormError(linkError)
                 }
             },
             confirmButton = {

@@ -1298,57 +1298,23 @@ private fun ShoppingRowActions(
             Text(stringResource(R.string.undo), color = p.accent, fontSize = 13.sp)
         }
     } else {
-        Row(
-            Modifier.clip(RoundedCornerShape(UiMetrics.nestedRadius)).background(p.field),
-            verticalAlignment = Alignment.CenterVertically,
+        AppQuantityControl(
+            amount = weight?.let { formatUiWeight(it.toLong()) } ?: row.item.quantity.toString(),
+            quantity = row.item.quantity.takeIf { weight == null },
+            onQuantity = onQuantity,
+            onAmountClick = { onExpandedChange(true) },
         ) {
-            if (weight == null) {
-                FreshCutQuantityButton("−", "Уменьшить количество", row.item.quantity > 1) {
-                    onQuantity(row.item.quantity - 1)
-                }
-            }
-            Box {
-                val amount = weight?.let {
-                    formatUiWeight(it.toLong())
-                } ?: row.item.quantity.toString()
-                Box(
-                    Modifier.widthIn(min = UiMetrics.touchTarget).heightIn(min = UiMetrics.touchTarget).clickable(role = Role.Button) { onExpandedChange(true) }
-                        .semantics { contentDescription = "Количество: $amount. Действия с товаром" }
-                        .padding(horizontal = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(amount, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-                AppDropdownMenu(
-                    expanded = actionsExpanded, onDismissRequest = { onExpandedChange(false) },
-                ) {
-                    if (canEditWeight) AppDropdownMenuItem(text = { Text("Изменить вес") },
-                        onClick = { onExpandedChange(false); onWeight() })
-                    AppDropdownMenuItem(text = { Text("Информация о товаре") },
-                        onClick = { onExpandedChange(false); onDetails() })
-                    AppDropdownMenuItem(text = { Text("Удалить") },
-                        onClick = { onExpandedChange(false); onRemove() })
-                }
-            }
-            if (weight == null) {
-                FreshCutQuantityButton("+", "Увеличить количество", row.item.quantity < 999) {
-                    onQuantity(row.item.quantity + 1)
-                }
+            AppDropdownMenu(
+                expanded = actionsExpanded, onDismissRequest = { onExpandedChange(false) },
+            ) {
+                if (canEditWeight) AppDropdownMenuItem(text = { Text("Изменить вес") },
+                    onClick = { onExpandedChange(false); onWeight() })
+                AppDropdownMenuItem(text = { Text("Информация о товаре") },
+                    onClick = { onExpandedChange(false); onDetails() })
+                AppDropdownMenuItem(text = { Text("Удалить") },
+                    onClick = { onExpandedChange(false); onRemove() })
             }
         }
-    }
-}
-
-@Composable
-private fun FreshCutQuantityButton(symbol: String, label: String, enabled: Boolean, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Box(
-        Modifier.size(UiMetrics.touchTarget).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(symbol, color = if (enabled) p.text else p.disabledInk,
-            fontSize = 20.sp, fontWeight = FontWeight.Medium)
     }
 }
 

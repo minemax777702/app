@@ -302,8 +302,17 @@ internal fun FreshCutSecondaryButton(title: String, onClick: () -> Unit, modifie
 }
 
 @Composable
-internal fun FreshCutDetailLine(label: String, value: String) {
+internal fun FreshCutDetailLine(label: String, value: String, compact: Boolean = false) {
     val p = LocalPalette.current
+    if (compact) {
+        Row(Modifier.fillMaxWidth().padding(vertical = UiMetrics.textRowGap),
+            horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+            Text(label, Modifier.weight(1f), color = p.textSecondary, style = UiTextStyles.bodySmall)
+            Text(value, Modifier.weight(1f), color = p.text, style = UiTextStyles.bodySmall,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        }
+        return
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth < UiMetrics.catalogInlineWidth || LocalDensity.current.fontScale >= UiMetrics.stackedFontScale) {
             Column(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

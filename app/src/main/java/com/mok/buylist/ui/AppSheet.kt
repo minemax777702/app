@@ -75,6 +75,25 @@ internal fun SheetDeleteButton(title: String, onClick: () -> Unit, enabled: Bool
     }
 }
 
+/** Сохранение формы: единое состояние ожидания и защита от повторного действия. */
+@Composable
+internal fun SheetSaveAction(
+    onSave: () -> Unit,
+    valid: Boolean,
+    busy: Boolean,
+    label: String = "Сохранить",
+    busyLabel: String = "Сохранение…",
+) {
+    SheetActionButton(onClick = { if (valid && !busy) onSave() }, enabled = valid && !busy) {
+        Text(if (busy) busyLabel else label)
+    }
+}
+
+@Composable
+internal fun SheetFormError(message: String?) {
+    if (!message.isNullOrBlank()) Text(message, color = LocalPalette.current.error, style = UiTextStyles.bodySmall)
+}
+
 /** Единая нижняя панель редактирования: равные колонки и размеры касания. */
 @Composable
 internal fun SheetEditorActions(
@@ -184,8 +203,7 @@ internal fun AppSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
                     CompositionLocalProvider(LocalSheetClose provides null) {
-                        ProvideTextStyle(MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp,
-                            lineHeight = 30.sp, fontWeight = FontWeight.SemiBold)) { title() }
+                        ProvideTextStyle(MaterialTheme.typography.headlineSmall.merge(UiTextStyles.subScreenTitle)) { title() }
                     }
                 }
                 if (!required) SheetCloseButton(LocalSheetClose.current ?: onDismissRequest)

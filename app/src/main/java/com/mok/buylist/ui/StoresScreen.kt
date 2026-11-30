@@ -271,7 +271,7 @@ internal fun StoresScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (chosen == null) {
-                        SheetTextField(choiceQuery, { choiceQuery = it }, "Найти товар в базе")
+                        ProductSearch(choiceQuery, { choiceQuery = it }, hint = "Найти товар в базе")
                         FreshCutSecondaryButton("Создать свой товар", {
                             choosingProduct = false
                             creatingStoreProduct = true
@@ -378,12 +378,13 @@ internal fun StoresScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SheetTextField(shopName, { shopName = it; error = null }, "Название магазина", placeholder = "Введите название")
-                    error?.let { Text(it, color = p.error, fontSize = 13.sp) }
+                    SheetFormError(error)
                 }
             },
             confirmButton = {
-                SheetActionButton(enabled = !saving && shopName.isNotBlank() &&
-                    shopName.length <= 100 && shopName.trim() != current?.name.orEmpty(), onClick = {
+                SheetSaveAction(valid = shopName.isNotBlank() &&
+                    shopName.length <= 100 && shopName.trim() != current?.name.orEmpty(), busy = saving,
+                    label = if (current == null) "Создать" else "Сохранить", onSave = {
                     saving = true
                     if (current == null) {
                         viewModel.createStore(shopName) { made ->
@@ -398,7 +399,7 @@ internal fun StoresScreen(
                             else editing = null
                         }
                     }
-                }) { Text(if (current == null) "Создать" else "Сохранить") }
+                })
             },
         )
     }

@@ -27,8 +27,8 @@ internal fun ReceiptMissingProductSheet(line: ReceiptLine, viewModel: ShoppingVi
     var error by remember { mutableStateOf<String?>(null) }
     fun submit() {
         if (busy) return
+        busy = true; error = null
         scope.launch {
-            busy = true; error = null
             try { error = onAdd(selected, selectedOwn?.id, if (custom) name else null, if (custom) barcode else "", weighted) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = "Не удалось добавить товар" }
@@ -62,8 +62,9 @@ internal fun ReceiptMissingProductSheet(line: ReceiptLine, viewModel: ShoppingVi
                     Text(selected?.name ?: selectedOwn?.name.orEmpty(), color = p.text)
                 }
                 FreshCutSecondaryButton("Выбрать другой товар", { picker = true }, enabled = !busy)
-                error?.let { Text(it, color = p.error, fontSize = 13.sp) }
+                SheetFormError(error)
             }
         },
-        confirmButton = { SheetActionButton(enabled = !busy && (selected != null || selectedOwn != null || (custom && name.isNotBlank())), onClick = ::submit) { Text("Добавить в архив") } })
+        confirmButton = { SheetSaveAction(valid = selected != null || selectedOwn != null || (custom && name.isNotBlank()),
+            busy = busy, onSave = ::submit, label = "Добавить в архив", busyLabel = "Добавление…") })
 }
