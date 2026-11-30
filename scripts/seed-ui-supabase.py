@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import os, json, urllib.request, subprocess, uuid, time, zlib, base64
+import os, json, urllib.request, urllib.error, subprocess, uuid, time, zlib, base64
 URL="http://127.0.0.1:54321"
 key=os.environ["CAPTURE_SERVICE_KEY"]
 def request(path, data, token=key):
@@ -102,3 +102,31 @@ assert {g["name"] for g in groups}=={"Семья","Дача","Пустая гр�
 states=read("/rest/v1/list_states?select=list_id,payload",token)
 assert any(s["payload"]==payload for s in states), "Fixture shopping payload unavailable through RLS"
 print("Isolated fixture seeded; password authentication and RLS verified")
+
+# Shared catalog: unrelated active accounts see the same revision, but not one
+# another's private list. A stale CAS and an inactive user cannot write.
+def catalog_patch(token, expected, revision):
+    req=urllib.request.Request(URL+"/rest/v1/shared_catalog?id=eq.1&revision=eq."+str(expected),
+        json.dumps({"revision":revision,"payload":""}).encode(),
+        {"apikey":anon,"Authorization":"Bearer "+token,"Content-Type":"application/json","Prefer":"return=representation"},
+        method="PATCH")
+    with urllib.request.urlopen(req,timeout=20) as r: return json.load(r)
+member_token=request("/auth/v1/token?grant_type=password",{"email":"member@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
+inactive_token=request("/auth/v1/token?grant_type=password",{"email":"inactive@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
+catalog_path="/rest/v1/shared_catalog?select=id,revision,payload&id=eq.1"
+assert read(catalog_path,token)==read(catalog_path,member_token)==[{"id":1,"revision":0,"payload":""}]
+assert read(catalog_path,inactive_token)==[]
+try:
+    read(catalog_path,anon)
+except urllib.error.HTTPError as error:
+    assert error.code in (401,403),error.code
+else:
+    raise AssertionError("Anonymous shared catalog read unexpectedly allowed")
+assert len(catalog_patch(token,0,1))==1
+assert read(catalog_path,member_token)[0]["revision"]==1
+assert catalog_patch(member_token,0,1)==[]
+assert catalog_patch(inactive_token,1,2)==[]
+assert len(catalog_patch(member_token,1,2))==1
+personal_id=sql(f"select id from public.shopping_lists where owner_id='{admin}' and is_primary")
+assert read("/rest/v1/list_states?select=list_id&list_id=eq."+personal_id,member_token)==[]
+print("Shared catalog RLS, cross-account read/write, revision CAS and private-list isolation verified")

@@ -16,6 +16,7 @@ import com.mok.buylist.sync.SyncFormatException
 import com.mok.buylist.sync.SyncArchive
 import com.mok.buylist.sync.SyncItem
 import com.mok.buylist.sync.SyncMerge
+import com.mok.buylist.sync.SharedCatalog
 import com.mok.buylist.sync.SyncTomb
 import com.mok.buylist.sync.SyncUser
 import com.mok.buylist.sync.TombKind
@@ -1261,6 +1262,35 @@ class ShoppingRepository(
     /** Всё, чем делимся со вторым телефоном, одним согласованным снимком. */
     suspend fun exportSnapshot(): Snapshot = db.withTransaction { buildSnapshot().also { com.mok.buylist.sync.MutationClock.observe(it) } }
 
+    private suspend fun buildCatalogSnapshot(): Snapshot = Snapshot(
+        products = dao.getLentaProducts(),
+        productBarcodes = dao.getProductBarcodes(),
+        customProducts = dao.getCustomProducts(),
+        stores = dao.getStores(),
+        customProductBarcodes = dao.getCustomProductBarcodes(),
+        storeProducts = dao.getStoreProducts(),
+        tombs = dao.getTombstones().filter { it.kind == TombKind.PRODUCT.code }
+            .map { SyncTomb(TombKind.PRODUCT, it.target, it.deletedAt) },
+    )
+
+    internal suspend fun exportSharedCatalog(): Snapshot = db.withTransaction {
+        SharedCatalog.only(buildCatalogSnapshot()).also { com.mok.buylist.sync.MutationClock.observe(it) }
+    }
+
+    /** Catalog-only transaction: do not rewrite items, buyers, archives or receipts. */
+    internal suspend fun applySharedCatalog(remote: Snapshot) = db.withTransaction {
+        val local = buildCatalogSnapshot()
+        val cleanRemote = SharedCatalog.only(remote)
+        com.mok.buylist.sync.MutationClock.observe(local)
+        com.mok.buylist.sync.MutationClock.observe(cleanRemote)
+        val merged = SharedCatalog.merge(local, cleanRemote)
+        if (merged != SharedCatalog.merge(local, local)) {
+            writeCatalog(SharedCatalog.withLocalPrices(merged, local))
+            dao.clearTombstonesByKind(TombKind.PRODUCT.code)
+            dao.upsertTombstones(merged.tombs.map { Tombstone(it.kind.code, it.key, it.at) })
+        }
+    }
+
     private suspend fun buildSnapshot(): Snapshot {
         migrateLegacyReceipts()
         return Snapshot(
@@ -1421,11 +1451,7 @@ class ShoppingRepository(
     }
 
     /** Вызывать внутри транзакции: приводит таблицы к слитому состоянию, сохраняя локальные id. */
-    private suspend fun write(merged: Snapshot) {
-        dao.clearReceiptLinks()
-        dao.clearReceipts()
-        dao.upsertReceipts(merged.receipts)
-        dao.upsertReceiptLinks(merged.receiptLinks)
+    private suspend fun writeCatalog(merged: Snapshot) {
         dao.clearProductBarcodes()
         dao.clearLentaProducts()
         dao.upsertLentaProducts(merged.products)
@@ -1439,6 +1465,14 @@ class ShoppingRepository(
         dao.upsertCustomProductBarcodes(merged.customProductBarcodes)
         dao.clearStoreProducts()
         dao.upsertStoreProducts(merged.storeProducts)
+    }
+
+    private suspend fun write(merged: Snapshot) {
+        dao.clearReceiptLinks()
+        dao.clearReceipts()
+        dao.upsertReceipts(merged.receipts)
+        dao.upsertReceiptLinks(merged.receiptLinks)
+        writeCatalog(merged)
 
         dao.clearUsers()
         dao.insertUsers(merged.users.map { AppUser(it.id, it.name, it.at) })

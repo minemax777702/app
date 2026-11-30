@@ -224,6 +224,9 @@ interface ShoppingDao {
     @Query("DELETE FROM tombstones")
     suspend fun clearTombstones()
 
+    @Query("DELETE FROM tombstones WHERE kind = :kind")
+    suspend fun clearTombstonesByKind(kind: Int)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTombstone(tombstone: Tombstone)
 

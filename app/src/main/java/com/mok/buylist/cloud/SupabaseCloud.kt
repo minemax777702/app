@@ -14,6 +14,7 @@ import com.mok.buylist.sync.Snapshot
 import com.mok.buylist.sync.MutationClock
 import com.mok.buylist.sync.SyncCodec
 import com.mok.buylist.sync.SyncMerge
+import com.mok.buylist.sync.SharedCatalog
 import com.mok.buylist.widget.ShoppingWidget
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
@@ -185,7 +186,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                             val channel = client.channel("buylist-changes")
                             try {
                             coroutineScope {
-                                listOf("profiles", "groups", "group_members", "shopping_lists", "user_lenta_settings").forEach { tableName ->
+                                listOf("profiles", "groups", "group_members", "shopping_lists", "user_lenta_settings", "shared_catalog").forEach { tableName ->
                                     val changes = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = tableName }
                                     launch { changes.collect { signal() } }
                                 }
@@ -421,8 +422,20 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val selected = directory.accessibleLists.firstOrNull { it.id == id }
                 ?: primaryPersonalList(uid, directory) ?: directory.accessibleLists.firstOrNull()
             migrateGuest(me, directory)
+            // Recover all existing replicas for this account, even after an
+            // offline process restart. Never open another account's cache.
+            for (list in directory.accessibleLists) {
+                val namespace = "cloud-${me.id}-${list.id}"
+                if (context.getDatabasePath("$namespace.db").exists()) {
+                    try { open(me, list, cachedOnly = true) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { reportFailure("local catalog cache", e) }
+                }
+            }
             if (selected != null) {
-                publishWorkspace(open(me, selected, cachedOnly = true))
+                val next = open(me, selected, cachedOnly = true)
+                mergeLocalCatalogs(me.id)
+                publishWorkspace(next)
                 prefs.edit().putString("selected_$uid", selected.id).apply()
                 _status.value = "Офлайн"
                 updateWidget()
@@ -521,6 +534,14 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 catch (e: Exception) { reportFailure("sync", e); ok = false }
                 catch (e: LinkageError) { reportFailure("sync linkage", e); ok = false }
             }
+            if (authenticated(uid)) {
+                try {
+                    val legacy = _directory.value.accessibleLists.map { it.id }.filter { it in realLists }
+                    syncSharedCatalog(uid, currentCaches, legacy)
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { reportFailure("shared catalog", e); ok = false }
+                catch (e: LinkageError) { reportFailure("shared catalog linkage", e); ok = false }
+            }
             if (authenticated(uid) && ok) _status.value = null
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { reportFailure("refresh", e) }
@@ -603,6 +624,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val me = requireNotNull(_directory.value.me)
             val list = _directory.value.accessibleLists.single { it.id == listId }
             val next = open(me, list, cachedOnly = true)
+            mergeLocalCatalogs(me.id)
             check(prefs.edit().putString("selected_${me.id}", list.id).commit())
             publishWorkspace(next)
         }
@@ -611,6 +633,72 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     }
     private suspend fun updateWidget() {
         try { ShoppingWidget().updateAll(context) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+    }
+
+    /**
+     * Room remains usable offline. Merge only the catalog across already-open
+     * account replicas when switching lists; list-specific rows stay untouched.
+     * Called with the workspace mutex held.
+     */
+    private suspend fun mergeLocalCatalogs(uid: String) {
+        val replicas = caches.values.filter { it.userId == uid && it.job.isActive }
+        val catalog = replicas.fold(Snapshot()) { result, cache ->
+            SharedCatalog.merge(result, cache.repository.exportSharedCatalog())
+        }
+        for (cache in replicas) cache.repository.applySharedCatalog(catalog)
+    }
+
+    private fun decodeSnapshot(encoded: String): Snapshot =
+        if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP))
+
+    /**
+     * Compare-and-swap a separate global catalog. First import every authorized
+     * legacy list once, including lists never opened on this device. Mark the
+     * import only after a successful global write/read and local application.
+     */
+    private suspend fun syncSharedCatalog(uid: String, replicas: List<CloudWorkspace>, legacyIds: List<String>) {
+        val importKey = "shared_catalog_imported_$uid"
+        val imported = prefs.getStringSet(importKey, emptySet()).orEmpty().toSet()
+        val completed = mutableSetOf<String>()
+        var legacy = Snapshot()
+        for (id in legacyIds.distinct().filterNot { it in imported }) {
+            check(authenticated(uid))
+            val row = api().from("list_states").select { filter { eq("list_id", id) } }.rows().singleOrNull()
+                ?: continue
+            legacy = SharedCatalog.merge(legacy, decodeSnapshot(row.string("payload").orEmpty()))
+            completed += id
+        }
+        repeat(4) {
+            check(authenticated(uid))
+            val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
+            val revision = row.getValue("revision").jsonPrimitive.long
+            val remote = SharedCatalog.merge(Snapshot(), decodeSnapshot(row.string("payload").orEmpty()))
+            var merged = SharedCatalog.merge(remote, legacy)
+            for (cache in replicas) {
+                check(authenticated(uid))
+                if (cache.userId == uid && cache.job.isActive)
+                    merged = SharedCatalog.merge(merged, cache.repository.exportSharedCatalog())
+            }
+            if (merged != remote) {
+                val data = Base64.encodeToString(SyncCodec.encode(merged), Base64.NO_WRAP)
+                require(data.length <= 8388608) { "Shared catalog size limit exceeded" }
+                check(authenticated(uid))
+                val saved = api().from("shared_catalog").update(body = buildJsonObject {
+                    put("revision", revision + 1); put("payload", data)
+                }) { select(); filter { eq("id", 1); eq("revision", revision) } }.rows()
+                if (saved.size != 1) return@repeat
+            }
+            for (cache in replicas) {
+                check(authenticated(uid))
+                if (cache.userId == uid && cache.job.isActive)
+                    cache.repository.applySharedCatalog(merged)
+            }
+            check(authenticated(uid))
+            if (completed.isNotEmpty())
+                check(prefs.edit().putStringSet(importKey, imported + completed).commit())
+            return
+        }
+        error("Concurrent shared catalog update")
     }
 
     private suspend fun sync(cache: CloudWorkspace) {
