@@ -19,6 +19,11 @@ theme = "light"
 SELECTED = set(filter(None, os.getenv("CAPTURE_SCREENS", "").split(","))) or None
 AUTHENTICATED = set()
 
+
+def capture_themes():
+    # Beta only: light is canonical for fast iteration.
+    return ("light",) if os.getenv("GITHUB_REF_NAME") == "beta" else ("light", "dark")
+
 def wants(*names):
     return SELECTED is None or bool(SELECTED.intersection(names))
 
@@ -465,7 +470,8 @@ def main():
         shell("svc", "wifi", "disable")
         shell("svc", "data", "disable")
     shell("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
-    for mode in ("light", "dark"):
+    themes = capture_themes()
+    for mode in themes:
         try:
             if FIXTURE:
                 shell("pm", "clear", PKG)
@@ -494,10 +500,10 @@ def main():
     records[:] = [r for r in records if r["screen"] in selected or r["status"] == "error"]
     captured = {(r["theme"], r["screen"]) for r in records if r["status"] == "captured"}
     auth_required = FIXTURE and bool(selected & {"login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "profile-admin-receipt-api", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"})
-    auth_complete = AUTHENTICATED == {"light", "dark"}
-    scope_complete = (not auth_required or auth_complete) and all((mode, screen) in captured for mode in ("light", "dark") for screen in selected) and len(records) == 2 * len(selected) and all(r["status"] == "captured" for r in records)
+    auth_complete = AUTHENTICATED == set(themes)
+    scope_complete = (not auth_required or auth_complete) and all((mode, screen) in captured for mode in themes for screen in selected) and len(records) == len(themes) * len(selected) and all(r["status"] == "captured" for r in records)
     coverage_complete = scope_complete and selected == required and auth_complete
-    metadata = {"auth_complete": auth_complete, "auth_required": auth_required, "scope_complete": scope_complete, "selected_screens": sorted(selected), "coverage_complete": coverage_complete, "commit":os.getenv("GITHUB_SHA"),"version":os.getenv("CAPTURE_VERSION"),"device":shell("wm","size").strip(),"density":shell("wm","density").strip(),"api":shell("getprop","ro.build.version.sdk").strip(),"screens":records}
+    metadata = {"capture_themes": list(themes), "auth_complete": auth_complete, "auth_required": auth_required, "scope_complete": scope_complete, "selected_screens": sorted(selected), "coverage_complete": coverage_complete, "commit":os.getenv("GITHUB_SHA"),"version":os.getenv("CAPTURE_VERSION"),"device":shell("wm","size").strip(),"density":shell("wm","density").strip(),"api":shell("getprop","ro.build.version.sdk").strip(),"screens":records}
     (OUT/"manifest.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2),encoding="utf-8")
     lines=["# UI handoff — real APK", "", f"Commit: {metadata['commit']}", f"Version: {metadata['version']}", f"Device: {metadata['device']}; {metadata['density']}; API {metadata['api']}", "", "Capture uses a disposable emulator and isolated synthetic fixtures when enabled. XML bounds are physical pixels, not editable Figma layers.", "", "## Screens"]
     for r in records:

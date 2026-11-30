@@ -33,6 +33,19 @@ class GateTests(unittest.TestCase):
         self.assertTrue(report["passed"])
         self.assertFalse(report["visual_parity_verified"])
 
+    def test_beta_light_only(self):
+        self.registry["screens"].pop()
+        self.manifest["screens"].pop()
+        self.manifest["capture_themes"] = ["light"]
+        self.assertTrue(gate.check(self.registry, self.manifest, self.root, "current", 1, themes=["light"])["passed"])
+        self.assertFalse(self.check()["passed"])
+
+    def test_beta_cannot_claim_light_evidence_with_dark_capture(self):
+        self.registry["screens"].pop()
+        self.manifest["screens"].pop(0)
+        self.manifest["capture_themes"] = ["light"]
+        self.assertFalse(gate.check(self.registry, self.manifest, self.root, "current", 1, themes=["light"])["passed"])
+
     def test_missing(self):
         self.manifest["screens"].pop()
         self.assertFalse(self.check()["passed"])

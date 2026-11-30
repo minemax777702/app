@@ -11,15 +11,18 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
-def check(registry, manifest, root, commit, expected_count=98):
+def check(registry, manifest, root, commit, expected_count=98, *, themes=("light", "dark")):
     errors = []
     expected = [row["key"] for row in registry["screens"]]
     expected_set = set(expected)
     if len(expected) != expected_count or len(expected_set) != len(expected):
         errors.append("Invalid registry count or duplicate keys")
     pairs = collections.Counter(key.split("/", 1)[1] for key in expected_set)
-    if any(n != 2 for n in pairs.values()) or {k.split("/", 1)[0] for k in expected_set} != {"light", "dark"}:
-        errors.append("Registry must include both themes for every scenario")
+    expected_themes = set(themes)
+    if expected_themes not in ({"light"}, {"light", "dark"}) or any(n != len(expected_themes) for n in pairs.values()) or {k.split("/", 1)[0] for k in expected_set} != expected_themes:
+        errors.append("Registry must include every required theme for every scenario")
+    if manifest.get("capture_themes", ["light", "dark"]) != list(themes):
+        errors.append("Capture themes differ from requested policy")
     if not commit or manifest.get("commit") != commit:
         errors.append("Capture commit differs from requested commit")
     if manifest.get("coverage_complete") is not True or manifest.get("auth_complete") is not True:

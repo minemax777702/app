@@ -212,7 +212,7 @@ def audit_case(ui, mode):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--full", action="store_true", help="All 18 size/scale/theme combinations")
+    parser.add_argument("--full", action="store_true", help="All size/scale combinations using the branch theme policy")
     args = parser.parse_args()
     if os.getenv("CAPTURE_FIXTURE") != "1":
         parser.error("CAPTURE_FIXTURE=1 is required; production APKs are not supported")
@@ -240,7 +240,7 @@ def main():
             pixels = f"{round(width * density / 160)}x{round(height * density / 160)}"
             ui.shell("wm", "size", pixels)
             ui.shell("settings", "put", "system", "font_scale", scale)
-            for mode in ("light", "dark"):
+            for mode in ui.capture_themes():
                 case = f"{width}x{height}dp-font-{scale}-{mode}"
                 ui.OUT = output / case
                 ui.OUT.mkdir(exist_ok=True)

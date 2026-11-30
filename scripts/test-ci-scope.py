@@ -266,6 +266,13 @@ class ScopeTests(unittest.TestCase):
         with patch.object(scope, "git", side_effect=[tree_entry(rule["before"]), tree_entry("c" * 40)]):
             self.assertIsNone(scope.reviewed_transition(path, BASE, HEAD, "ui"))
 
+    def test_beta_light_evidence_and_old_both_theme_evidence_are_reusable(self):
+        evidence = {"schema": 2, "passed": {"shopping": BASE}}
+        self.assertEqual(scope.expand_ui_evidence(evidence), evidence["passed"])
+        for themes in (["light"], ["light", "dark"]):
+            self.assertEqual(scope.expand_ui_evidence({**evidence, "capture_themes": themes}), evidence["passed"])
+        self.assertIsNone(scope.expand_ui_evidence({**evidence, "capture_themes": ["dark"]}))
+
     def test_unknown_migration_remains_full(self):
         self.assertEqual(scope.scenario_affected("supabase/migrations/new.sql", BASE, HEAD), scope.SCENARIOS)
 

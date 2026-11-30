@@ -359,6 +359,9 @@ def scenario_affected(path, base, current, migration=False):
 
 def expand_ui_evidence(data):
     if data.get("schema") == 2:
+        # Prior two-theme evidence also proves the canonical light theme.
+        if data.get("capture_themes", ["light", "dark"]) not in (["light"], ["light", "dark"]):
+            return None
         return {name: sha for name, sha in data["passed"].items() if name in SCENARIOS}
     if data.get("schema") == 1:
         return {name: sha for group, sha in data["passed"].items() if group in UI for name in UI[group] if name not in NEW_SCENARIOS}
@@ -457,6 +460,7 @@ def plan():
     current = os.environ["GITHUB_SHA"]
     branch = os.environ["GITHUB_REF_NAME"]
     full = branch == "main"
+    themes = ["light"] if branch == "beta" else ["light", "dark"]
     registry = json.loads(Path("design/pixso-sync.json").read_text())
     registered = {r["key"] for r in registry["screens"]}
     names = [name for group in UI.values() for name in group]
@@ -470,7 +474,7 @@ def plan():
     units, unit_keep = selected(old_unit, UNIT, unit_scenario_affected, current, full)
     screens, ui_keep = selected(old_ui, SCENARIOS, scenario_affected, current, full)
     groups = sorted(group for group, names in UI.items() if set(names) & set(screens))
-    result = {"commit": current, "full": full, "unit": units, "ui": groups, "screens": screens,
+    result = {"commit": current, "full": full, "capture_themes": themes, "unit": units, "ui": groups, "screens": screens,
               "unit_keep": unit_keep, "ui_keep": ui_keep}
     write("ci-plan.json", result)
     print(json.dumps(result, ensure_ascii=False))
@@ -479,7 +483,7 @@ def plan():
         output.write("ui_required=" + str(bool(screens)).lower() + "\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
         out.write(f"## CI scope ({'stable/full' if full else 'beta/incremental'})\n"
-                  f"JVM: {len(units)}/{len(UNIT)} groups; UI: {len(screens)*2}/{len(expected)} captures.\n"
+                  f"JVM: {len(units)}/{len(UNIT)} groups; UI: {len(screens)*len(themes)}/{len(names)*len(themes)} captures ({', '.join(themes)}).\n"
                   f"Selected JVM: {', '.join(units) or 'none'}; UI: {', '.join(groups) or 'none'}.\n")
 
 
@@ -543,14 +547,18 @@ def unit(plan):
 
 
 def verify_ui(plan):
+    themes = plan["capture_themes"]
+    expected_themes = ["light"] if os.environ.get("GITHUB_REF_NAME") == "beta" and not plan["full"] else ["light", "dark"]
+    if themes != expected_themes:
+        raise RuntimeError("Unexpected capture theme policy")
     root = Path("ui-handoff")
     manifest_path = root / "manifest.json"
     if not manifest_path.is_file():
         # No new UI evidence exists when setup/build/capture failed.
         # Preserve only previously proven groups and fail the release gate.
-        write("ui-evidence.json", {"schema": 2, "passed": dict(plan["ui_keep"])})
+        write("ui-evidence.json", {"schema": 2, "capture_themes": themes, "passed": dict(plan["ui_keep"])})
         root.mkdir(parents=True, exist_ok=True)
-        report = {"commit": plan["commit"], "selected": len(plan["screens"]) * 2,
+        report = {"commit": plan["commit"], "selected": len(plan["screens"]) * len(themes),
                   "reused_scenarios": plan["ui_keep"], "passed_scenarios": plan["ui_keep"],
                   "visual_parity_verified": False,
                   "errors": ["UI capture manifest missing: setup, build or capture did not finish"],
@@ -569,17 +577,21 @@ def verify_ui(plan):
     errors = []
     for screen in plan["screens"]:
         names = {screen}
-        subset = {"screens": [row for row in registry["screens"] if row["screen"] in names]}
+        subset = {"screens": [row for row in registry["screens"] if row["screen"] in names and row["key"].split("/", 1)[0] in themes]}
         records = [row for row in manifest["screens"] if row["screen"] in names]
         auth = not bool(names & AUTH) or manifest.get("auth_complete") is True
         local = {**manifest, "screens": records, "coverage_complete": True, "auth_complete": auth}
-        report = gate.check(subset, local, root, plan["commit"], len(names)*2)
+        report = gate.check(subset, local, root, plan["commit"], len(names)*len(themes), themes=themes)
         if report["passed"]:
             passed[screen] = plan["commit"]
         else:
             errors.extend(report["errors"])
-    write("ui-evidence.json", {"schema": 2, "passed": passed})
-    scope_ok = manifest.get("scope_complete") is True and manifest.get("selected_screens") == plan["screens"]
+    write("ui-evidence.json", {"schema": 2, "capture_themes": themes, "passed": passed})
+    scope_ok = (manifest.get("scope_complete") is True and manifest.get("selected_screens") == plan["screens"]
+                and manifest.get("capture_themes") == themes
+                and {(row["theme"], row["screen"]) for row in manifest["screens"]} ==
+                    {(theme, screen) for theme in themes for screen in plan["screens"]}
+                and len(manifest["screens"]) == len(themes) * len(plan["screens"]))
     if plan["full"]:
         complete = gate.check(registry, manifest, root, plan["commit"], len(SCENARIOS) * 2)
         errors.extend(complete["errors"])
@@ -587,7 +599,7 @@ def verify_ui(plan):
         errors.append("Selected capture scope did not complete")
     if set(passed) != SCENARIOS:
         errors.append("Incomplete current/reusable scenario evidence")
-    report = {"commit": plan["commit"], "selected": len(plan["screens"])*2,
+    report = {"commit": plan["commit"], "capture_themes": themes, "selected": len(plan["screens"])*len(themes),
               "reused_scenarios": plan["ui_keep"], "passed_scenarios": passed,
               "visual_parity_verified": False, "errors": errors, "passed": not errors}
     write(root / "release-gate.json", report)

@@ -1,7 +1,7 @@
 {
   "scripts/ci-scope.py": {
-    "before": "e882f3f3f6fb4fbda8a9d0f11b2b5921217586e0",
-    "after": "c2f18b123944ef77da7bd091e266f7caeeb4f659",
+    "before": "c2f18b123944ef77da7bd091e266f7caeeb4f659",
+    "after": "6cb848a8d738a07fdab579aea893399f1fb687b4",
     "ui": [],
     "unit": []
   },
@@ -12,8 +12,8 @@
     "unit": []
   },
   "scripts/test-ci-scope.py": {
-    "before": "d6167d0c07ef72cac07a8231a7b28991d6c71669",
-    "after": "2f3b494bf331894d3c28dcada8e995bb13c9ecfa",
+    "before": "2f3b494bf331894d3c28dcada8e995bb13c9ecfa",
+    "after": "dfbdb5ea9ef6d2e8b9d164bb40a22e9890a2ca0a",
     "ui": [],
     "unit": []
   },
@@ -31,18 +31,9 @@
     "unit": []
   },
   "scripts/capture-ui.py": {
-    "before": "62f1f5ee8912e88d97fba62b565dbcdb25862527",
-    "after": "45f7aac11b2ddc3df5909117fb5ab752662b8f10",
-    "ui": [
-      "archive-populated",
-      "archive-expanded",
-      "archive-edit",
-      "archive-product-picker",
-      "receipt-create",
-      "receipt-print",
-      "receipt-list",
-      "profile-admin-receipt-api"
-    ],
+    "before": "45f7aac11b2ddc3df5909117fb5ab752662b8f10",
+    "after": "6e9890c43b60dca01f44309d7b2111697047388a",
+    "ui": [],
     "unit": []
   },
   "design/pixso-sync.json": {
@@ -71,6 +62,24 @@
   ".github/workflows/multi-catalog-checks.yml": {
     "before": "e9e18a0dc89fd9410a6bd72d08f869af2d6cc365",
     "after": "d81c6f8620eb28d80ca5e2404209b263f6b12019",
+    "ui": [],
+    "unit": []
+  },
+  "scripts/ui-release-gate.py": {
+    "before": "ba1245d8e5e225f6947ad56ba5c1eb24cb75c0b4",
+    "after": "59193f9aa0ce56c29c13fa9f7a0c99456d7ed8f9",
+    "ui": [],
+    "unit": []
+  },
+  "scripts/test-ui-release-gate.py": {
+    "before": "30a5f593d4e77f0dfadf527ddff0d6fd9888ebc2",
+    "after": "19321ec80e998ed7fd6eba95be1f4318b18945b3",
+    "ui": [],
+    "unit": []
+  },
+  "scripts/capture-adaptive-ui.py": {
+    "before": "8296752ab4fa9e3a2011fd754f9df645d042800c",
+    "after": "4da7244a88d4094f6299b5cebd6c61471f9bc691",
     "ui": [],
     "unit": []
   }
