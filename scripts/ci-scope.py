@@ -36,6 +36,7 @@ LEGACY_SHA = "4da8b606fb75aebf0b2bded0514d74a08e1c0702"
 MIGRATION_CAPTURE_BLOB = "e70040792c55e0bd67cba378436362d00f0a7f85"
 UI_FILES = {
     "SupabasePanel.kt": {"groups"},
+    "AdminDashboard.kt": {"groups"},
     "McpDiagnosticPanel.kt": {"groups"},
     "PasskeySheet.kt": {"profile", "onboarding", "groups"},
     "ProfileDialog.kt": {"profile", "onboarding", "groups"},
@@ -116,7 +117,7 @@ def unit_affected(path, migration=False):
         return {"update", "ui"}
     if path.startswith(BASE + "cloud/") or path.startswith("supabase/"):
         return {"cloud", "sync", "ui"}
-    if path in {BASE + "ui/SupabasePanel.kt", BASE + "ui/McpDiagnosticPanel.kt"}:
+    if path in {BASE + "ui/SupabasePanel.kt", BASE + "ui/McpDiagnosticPanel.kt", BASE + "ui/AdminDashboard.kt"}:
         return {"cloud", "ui"}
     if path.startswith(BASE + "ui/") and path.removeprefix(BASE + "ui/") in UI_FILES:
         return {"ui", "root"} | ({"data"} if ui_affected(path) & {"shopping", "catalog", "stores", "archive", "stats"} else set())
@@ -134,10 +135,25 @@ def unit_affected(path, migration=False):
 
 # Only explicitly mapped shared declarations can narrow the scope. Compare complete
 # top-level declaration bodies (including annotations and signatures), not diff hunk
-# headings. Imports, new/removed declarations, parsing ambiguity and unknown callers
-# invalidate all groups. Transitive dependencies are discovered in both revisions.
+# headings. New and removed unambiguous declarations are traced in both
+# revisions. Unclassified imports, overloads and unknown callers remain conservative.
 SHARED_UI = {"FreshCutComponents.kt", "AppSheet.kt", "AppDropdownMenu.kt"}
-TOP_LEVEL = re.compile(r"(?m)^(?:(?:internal|private|public|protected|inline|suspend|tailrec|operator|infix|data|sealed|abstract|open|final|value|enum|annotation|const|lateinit|actual|expect)\s+)*(?:fun|class|object|interface|typealias|val|var)\s+([A-Za-z_]\w*)\b")
+TOP_LEVEL = re.compile(r"(?m)^(?:(?:internal|private|public|protected|inline|suspend|tailrec|operator|infix|data|sealed|abstract|open|final|value|enum|annotation|const|lateinit|actual|expect)\s+)*(?:fun\s+(?:<[^>\n]+>\s*)?|(?:class|object|interface|typealias|val|var)\s+)([A-Za-z_]\w*)\b")
+# Only known, explicitly named, non-operator Compose symbols may be localized.
+# Never treat arbitrary extension, alias or star imports as harmless.
+SCOPED_IMPORTS = {
+    "androidx.compose.material3.HorizontalDivider",
+    "androidx.compose.material3.Icon",
+    "androidx.compose.material3.Text",
+    "androidx.compose.material3.TextButton",
+    "androidx.compose.material3.Checkbox",
+    "androidx.compose.material3.Switch",
+    "androidx.compose.foundation.shape.CircleShape",
+    "androidx.compose.foundation.shape.RoundedCornerShape",
+    "androidx.compose.ui.text.style.TextOverflow",
+}
+IMPORT_LINE = re.compile(r"(?m)^import[ \t]+([^\n]+)\n?")
+
 
 
 def declarations(source):
@@ -145,6 +161,12 @@ def declarations(source):
     # Include intervening comments/annotations in the following declaration.
     matches = list(TOP_LEVEL.finditer(source))
     if not matches or len({m.group(1) for m in matches}) != len(matches):
+        return None
+    # Receiver/extension functions and operators may have non-textual callers.
+    # They must never be reduced to a grep of a guessed declaration name.
+    if any(re.search(r"\bfun\s+", m.group(0)) and
+           (not source[m.end():].lstrip().startswith("(") or
+            re.search(r"\boperator\b", m.group(0))) for m in matches):
         return None
     starts = []
     for m in matches:
@@ -159,20 +181,45 @@ def declarations(source):
                 break
         starts.append(pos)
     prefix = source[:starts[0]]
-    bodies = {m.group(1): source[starts[i]:starts[i+1] if i+1 < len(starts) else len(source)]
+    bodies = {m.group(1): source[starts[i]:starts[i+1] if i+1 < len(starts) else len(source)].rstrip()
               for i, m in enumerate(matches)}
     return prefix, bodies
+
+
+def changed_declarations(old, new):
+    """Return affected symbols, or None when a file cannot be safely classified."""
+    if not old or not new:
+        return None
+    old_prefix, before = old
+    new_prefix, after = new
+    changed = {name for name in before.keys() | after.keys()
+               if before.get(name) != after.get(name)}
+    if old_prefix != new_prefix:
+        # Only import changes are eligible. Package, file annotations, and
+        # other prefix changes can alter resolution throughout the file.
+        if IMPORT_LINE.sub("", old_prefix).strip() != IMPORT_LINE.sub("", new_prefix).strip():
+            return None
+        old_imports = set(IMPORT_LINE.findall(old_prefix))
+        new_imports = set(IMPORT_LINE.findall(new_prefix))
+        imports = old_imports ^ new_imports
+        if not imports <= SCOPED_IMPORTS:
+            return None
+        for item in imports:
+            pattern = r"\b" + re.escape(item.rsplit(".", 1)[1]) + r"\b"
+            # An import may affect a declaration even when its text is unchanged.
+            affected = {name for bodies in (before, after) for name, body in bodies.items()
+                        if re.search(pattern, body)}
+            changed.update(affected)
+    return changed or None
 
 
 def shared_ui_affected(path, base, current):
     try:
         old = declarations(git("show", base + ":" + path))
         new = declarations(git("show", current + ":" + path))
-        if not old or not new or old[0] != new[0] or old[1].keys() != new[1].keys():
+        changed = changed_declarations(old, new)
+        if changed is None:
             return set(UI)
-        changed = {name for name in old[1] if old[1][name] != new[1][name]}
-        if not changed:
-            return set(UI)  # git reports a change not explained by declarations
         groups = set()
         # Search references in both trees, including references from shared helpers.
         for revision in (base, current):
