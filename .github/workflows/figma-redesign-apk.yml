@@ -72,6 +72,7 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.code }}
       channel: ${{ steps.version.outputs.channel }}
     steps:
       - uses: actions/checkout@v5
@@ -95,8 +96,7 @@ jobs:
             channel=beta
             version="$base-beta.$code"
           fi
-          echo "BUYLIST_VERSION_CODE=$code" >> "$GITHUB_ENV"
-          echo "BUYLIST_VERSION_NAME=$version" >> "$GITHUB_ENV"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "tag=$channel-v$base-$code" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
@@ -161,6 +161,8 @@ jobs:
         if: env.RELEASE_BUILD == 'true'
         shell: bash
         env:
+          BUYLIST_VERSION_CODE: ${{ steps.version.outputs.code }}
+          BUYLIST_VERSION_NAME: ${{ steps.version.outputs.version }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           BUYLIST_KEYSTORE_BASE64: ${{ secrets.BUYLIST_KEYSTORE_BASE64 }}
@@ -185,6 +187,10 @@ jobs:
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then tasks+=(:app:lintRelease); fi
           ./gradlew "${tasks[@]}" --stacktrace --build-cache
           "${ANDROID_HOME}/build-tools/37.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          # Reject stale version metadata even when Gradle restores cached tasks.
+          badging="$("${ANDROID_HOME}/build-tools/37.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk)"
+          grep -F "versionCode='$BUYLIST_VERSION_CODE'" <<< "$badging"
+          grep -F "versionName='$BUYLIST_VERSION_NAME'" <<< "$badging"
           test -s app/build/outputs/mapping/release/mapping.txt
           bytes="$(stat -c %s app/build/outputs/apk/release/app-release.apk)"
           echo "Signed optimized Release APK: $bytes bytes" >> "$GITHUB_STEP_SUMMARY"

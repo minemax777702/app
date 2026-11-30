@@ -30,8 +30,9 @@ android {
         applicationId = "com.mok.buylist"
         minSdk = 29
         targetSdk = 37
-        versionCode = appVersionCode.get()
-        versionName = appVersionName.get()
+        // Stable inputs for debug, JVM tests and isolated UI captures.
+        versionCode = 3
+        versionName = "$appVersion-beta.local"
 
         buildConfigField("boolean", "UI_CAPTURE", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -102,6 +103,17 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+    }
+}
+
+// AGP Variant API: version providers belong to release outputs only. Do not
+// resolve the per-run CI version during configuration of debug/capture tasks.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionCode.set(appVersionCode)
+            output.versionName.set(appVersionName)
+        }
     }
 }
 

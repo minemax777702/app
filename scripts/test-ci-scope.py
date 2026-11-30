@@ -76,6 +76,51 @@ class ScopeTests(unittest.TestCase):
         with patch.object(scope, "git", side_effect=git):
             self.assertEqual(scope.shared_ui_affected(shared, BASE, HEAD), {"profile"})
 
+    def test_admin_dashboard_only_its_groups(self):
+        path = scope.BASE + "ui/AdminDashboard.kt"
+        self.assertEqual(scope.ui_affected(path), {"groups"})
+        self.assertEqual(scope.unit_affected(path), {"cloud", "ui"})
+
+    def test_new_generic_declaration_and_explicit_compose_import(self):
+        old = "package ui\n\nfun Existing() {}\n"
+        new = ("package ui\nimport androidx.compose.material3.HorizontalDivider\n\n"
+               "fun Existing() {}\n\nfun <T> NewRow(value: T) { HorizontalDivider() }\n")
+        self.assertEqual(scope.changed_declarations(scope.declarations(old), scope.declarations(new)),
+                         {"NewRow"})
+
+    def test_import_affects_unchanged_declaration(self):
+        old = "package ui\n\nfun Existing() { Text() }\n"
+        new = old.replace("package ui\n", "package ui\nimport androidx.compose.material3.Text\n")
+        self.assertEqual(scope.changed_declarations(scope.declarations(old), scope.declarations(new)),
+                         {"Existing"})
+
+    def test_new_shared_generic_helper_follows_callers(self):
+        shared = scope.BASE + "ui/FreshCutComponents.kt"
+        old = "package ui\n\nfun Existing() {}\n"
+        new = ("package ui\nimport androidx.compose.material3.HorizontalDivider\n\n"
+               "fun Existing() {}\n\nfun <T> NewRow(value: T) { HorizontalDivider() }\n")
+        def git(*args):
+            if args[0] == "show":
+                return old if args[1].startswith(BASE) else new
+            if args[0] == "grep":
+                if args[4] == BASE:
+                    raise subprocess.CalledProcessError(1, "git grep")
+                return HEAD + ":" + shared + "\n" + HEAD + ":" + scope.BASE + "ui/AdminDashboard.kt"
+            raise AssertionError(args)
+        with patch.object(scope, "git", side_effect=git):
+            self.assertEqual(scope.shared_ui_affected(shared, BASE, HEAD), {"groups"})
+
+    def test_removed_shared_helper_is_traced(self):
+        old = "package ui\n\nfun Existing() {}\n\nfun Removed() {}\n"
+        new = "package ui\n\nfun Existing() {}\n"
+        self.assertEqual(scope.changed_declarations(scope.declarations(old), scope.declarations(new)),
+                         {"Removed"})
+
+    def test_overloads_remain_conservative(self):
+        old = "package ui\n\nfun Existing() {}\n"
+        new = old + "\nfun Existing(value: Int) {}\n"
+        self.assertIsNone(scope.changed_declarations(scope.declarations(old), scope.declarations(new)))
+
     def test_shared_unknown_import_change_invalidates_all(self):
         shared = scope.BASE + "ui/FreshCutComponents.kt"
         old = "package ui\n\nfun Progress() {}\n"
