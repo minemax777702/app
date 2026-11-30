@@ -156,50 +156,32 @@ fun AddItemSheet(
             SheetHeader(stringResource(R.string.add_title))
 
 
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .clip(RoundedCornerShape(UiMetrics.controlRadius))
-                    .background(p.card).border(1.dp, p.controlOutline, RoundedCornerShape(UiMetrics.controlRadius))
-                    .padding(start = 12.dp, end = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(painterResource(R.drawable.ic_search), null, Modifier.size(24.dp), tint = p.textSecondary)
-                BasicTextField(
-                    value = text,
-                    onValueChange = {
-                        text = it
-                        scannedCode = null
-                        onQueryChange(it)
-                    },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    textStyle = TextStyle(color = p.text, fontFamily = Manrope, fontSize = 15.sp, fontWeight = FontWeight.Medium),
-                    cursorBrush = SolidColor(p.accent),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Search,
-                    ),
-                    keyboardActions = KeyboardActions(onSearch = { dismissKeyboard() }),
-                    decorationBox = { inner ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (text.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.add_hint),
-                                    color = p.textSecondary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            }
-                            inner()
-                        }
-                    },
-                )
-                IconButton(onClick = { dismissKeyboard(); voice.toggle() }, enabled = voice.available, modifier = Modifier.size(UiMetrics.touchTarget)) {
-                    Icon(painterResource(if (voice.listening) R.drawable.ic_close else R.drawable.ic_mic),
-                        if (voice.listening) "Остановить запись" else "Голосовой поиск", Modifier.size(24.dp), tint = p.text)
+            ProductSearch(
+                value = text,
+                onValueChange = {
+                    text = it
+                    scannedCode = null
+                    onQueryChange(it)
+                },
+                hint = stringResource(R.string.add_hint),
+                compactActions = true,
+                capitalization = KeyboardCapitalization.Sentences,
+                onSearch = { dismissKeyboard() },
+                trailing = {
+                    IconButton(onClick = { dismissKeyboard(); voice.toggle() }, enabled = voice.available,
+                        modifier = Modifier.size(UiMetrics.touchTarget)) {
+                        Icon(painterResource(if (voice.listening) R.drawable.ic_close else R.drawable.ic_mic),
+                            if (voice.listening) "Остановить запись" else "Голосовой поиск",
+                            Modifier.size(24.dp), tint = p.text)
+                    }
+                    IconButton(onClick = { dismissKeyboard(); scanning = true },
+                        modifier = Modifier.size(UiMetrics.touchTarget)) {
+                        Icon(painterResource(R.drawable.ic_scan_barcode), "Сканировать штрихкод",
+                            Modifier.size(24.dp), tint = p.text)
+                    }
+                },
+            )
+            if (voice.listening) "Остановить запись" else "Голосовой поиск", Modifier.size(24.dp), tint = p.text)
                 }
                 IconButton(onClick = { dismissKeyboard(); scanning = true }, modifier = Modifier.size(UiMetrics.touchTarget)) {
                     Icon(painterResource(R.drawable.ic_scan_barcode), "Сканировать штрихкод", Modifier.size(24.dp), tint = p.text)

@@ -51,10 +51,11 @@ internal fun ArchiveProductPicker(
             .padding(horizontal = 20.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SheetHeader("Выбрать товар")
-            SheetTextField(query, { query = it.take(200) }, "Название или штрихкод",
-                trailingAction = { FreshCutToolbarAction(R.drawable.ic_camera, "Сканировать штрихкод", {
+            ProductSearch(query, { query = it.take(200) }, hint = "Название или штрихкод",
+                compactActions = true, onSearch = { hideKeyboard() },
+                trailing = { FreshCutToolbarAction(R.drawable.ic_scan_barcode, "Сканировать штрихкод", {
                     hideKeyboard(); scanner = true
-                }, quiet = true) }, showLabel = false, placeholder = "Название или штрихкод")
+                }, quiet = true) })
             if (query.trim().length < 2) {
                 Text("Введите название или штрихкод", color = p.textSecondary, fontSize = 13.sp)
                 Spacer(Modifier.weight(1f))

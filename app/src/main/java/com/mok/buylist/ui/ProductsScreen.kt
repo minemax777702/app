@@ -326,30 +326,3 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         )
     }
 }
-
-@Composable
-internal fun ProductSearch(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null) {
-    val p = LocalPalette.current
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        singleLine = true,
-        textStyle = TextStyle(color = p.text, fontFamily = Manrope, fontSize = 15.sp, fontWeight = FontWeight.Medium),
-        cursorBrush = SolidColor(p.accent),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Search),
-        decorationBox = { inner ->
-            Row(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(UiMetrics.controlRadius))
-                .background(p.card).border(1.dp, p.controlOutline, RoundedCornerShape(UiMetrics.controlRadius)).padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(painterResource(R.drawable.ic_search), null, Modifier.size(24.dp), tint = p.textSecondary)
-                Box(Modifier.weight(1f)) {
-                    if (value.isEmpty()) Text(stringResource(R.string.products_search), color = p.textSecondary, fontSize = 15.sp)
-                    inner()
-                }
-                trailing?.invoke()
-            }
-        },
-    )
-}
