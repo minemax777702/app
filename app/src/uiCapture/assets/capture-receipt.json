@@ -1,0 +1,30 @@
+{
+  "code": 1,
+  "data": {
+    "json": {
+      "fiscalDriveNumber": "9990000000000002",
+      "fiscalDocumentNumber": "988",
+      "fiscalSign": "123456790",
+      "operationType": 1,
+      "dateTime": "2026-11-29T12:00:00",
+      "user": "Красное и Белое",
+      "totalSum": 19998,
+      "items": [
+        {
+          "name": "Молоко 1,4 л",
+          "itemsQuantityMeasure": 0,
+          "quantity": 1,
+          "price": 12999,
+          "sum": 12999
+        },
+        {
+          "name": "Хлеб ржаной",
+          "itemsQuantityMeasure": 0,
+          "quantity": 1,
+          "price": 6999,
+          "sum": 6999
+        }
+      ]
+    }
+  }
+}

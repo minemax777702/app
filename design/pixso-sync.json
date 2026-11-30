@@ -4433,6 +4433,74 @@
       "target_key": "archive-barcodes",
       "theme_mode": "24:7544",
       "last_verified": null
+    },
+    {
+      "key": "light/receipt-import",
+      "frame_id": "51:3481",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 1412,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "receipt-import",
+      "theme": "light",
+      "target_key": "receipt-import",
+      "theme_mode": "2:0",
+      "last_verified": null
+    },
+    {
+      "key": "dark/receipt-import",
+      "frame_id": "51:3481",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 1412,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "receipt-import",
+      "theme": "dark",
+      "target_key": "receipt-import",
+      "theme_mode": "24:7544",
+      "last_verified": null
+    },
+    {
+      "key": "light/receipt-create-preview",
+      "frame_id": "54:3558",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 3712,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "receipt-create-preview",
+      "theme": "light",
+      "target_key": "receipt-create-preview",
+      "theme_mode": "2:0",
+      "last_verified": null
+    },
+    {
+      "key": "dark/receipt-create-preview",
+      "frame_id": "54:3558",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 3712,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "receipt-create-preview",
+      "theme": "dark",
+      "target_key": "receipt-create-preview",
+      "theme_mode": "24:7544",
+      "last_verified": null
     }
   ],
   "structure_status": "shared_theme_modes_and_state_aliases",
@@ -5109,6 +5177,30 @@
       "section_id": "3:7292",
       "position": {
         "x": 4172,
+        "y": 92
+      },
+      "status": "draft"
+    },
+    {
+      "key": "receipt-import",
+      "frame_id": "51:3481",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 1412,
+        "y": 92
+      },
+      "status": "draft"
+    },
+    {
+      "key": "receipt-create-preview",
+      "frame_id": "54:3558",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 3712,
         "y": 92
       },
       "status": "draft"

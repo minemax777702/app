@@ -520,9 +520,23 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         } }
     }
 
-    internal suspend fun hasReceiptApiToken(): Boolean = app.cloud.receiptApiConfigured()
+    internal suspend fun hasReceiptApiToken(): Boolean =
+        if (com.mok.buylist.BuildConfig.UI_CAPTURE &&
+            com.mok.buylist.BuildConfig.APPLICATION_ID.endsWith(".capture") &&
+            com.mok.buylist.BuildConfig.SUPABASE_URL == "http://10.0.2.2:54321" &&
+            app.filesDir.resolve("capture-receipt-api.enabled").isFile) true
+        else app.cloud.receiptApiConfigured()
+
     internal suspend fun fetchReceipt(qr: com.mok.buylist.data.FiscalQr): com.mok.buylist.data.ReceiptDocument =
-        app.cloud.fetchSharedReceipt(qr)
+        if (com.mok.buylist.BuildConfig.UI_CAPTURE &&
+            com.mok.buylist.BuildConfig.APPLICATION_ID.endsWith(".capture") &&
+            com.mok.buylist.BuildConfig.SUPABASE_URL == "http://10.0.2.2:54321" &&
+            app.filesDir.resolve("capture-receipt-api.enabled").isFile) {
+            // Asset exists only in uiCapture. Exercise the normal parser and QR
+            // validation; never fall back to a live fiscal API in fixture mode.
+            com.mok.buylist.data.parseReceiptApiResponse(
+                app.assets.open("capture-receipt.json").bufferedReader().use { it.readText() }, qr)
+        } else app.cloud.fetchSharedReceipt(qr)
 
     internal suspend fun createArchiveFromReceipt(receipt: com.mok.buylist.data.ReceiptDocument, store: String, units: Map<Int, Int>) =
         actionMutex.withLock { repository.createArchiveFromReceipt(receipt, store, units).also { app.cloud.signal() } }

@@ -204,7 +204,9 @@
         "receipt-list",
         "receipt-review",
         "receipt-missing",
-        "archive-barcodes"
+        "archive-barcodes",
+        "receipt-import",
+        "receipt-create-preview"
       ],
       "ArchiveCard": [
         "archive-expanded",
@@ -212,7 +214,8 @@
         "receipt-print",
         "receipt-review",
         "receipt-missing",
-        "archive-barcodes"
+        "archive-barcodes",
+        "receipt-import"
       ],
       "ArchiveItemRow": [
         "archive-expanded"
@@ -316,13 +319,15 @@
         "catalog-populated",
         "statistics-populated",
         "store-product-picker",
-        "receipt-missing"
+        "receipt-missing",
+        "receipt-create-preview"
       ],
       "FreshCutTabs": [
         "statistics-populated",
         "receipt-list",
         "archive-edit",
-        "archive-barcodes"
+        "archive-barcodes",
+        "receipt-import"
       ]
     },
     "SyncScreen.kt": {
@@ -402,7 +407,9 @@
         "receipt-create",
         "receipt-review",
         "receipt-missing",
-        "archive-barcodes"
+        "archive-barcodes",
+        "receipt-import",
+        "receipt-create-preview"
       ],
       "unit": [
         "data",
@@ -414,7 +421,9 @@
       "ui": [
         "receipt-create",
         "receipt-list",
-        "profile-admin-receipt-api"
+        "profile-admin-receipt-api",
+        "receipt-import",
+        "receipt-create-preview"
       ],
       "unit": [
         "data",
@@ -429,7 +438,9 @@
         "receipt-list",
         "archive-product-picker",
         "receipt-review",
-        "receipt-missing"
+        "receipt-missing",
+        "receipt-import",
+        "receipt-create-preview"
       ],
       "unit": [
         "data",
@@ -531,6 +542,7 @@
     "app/src/main/java/com/mok/buylist/ui/ReceiptMissingProductSheet.kt": "archive_picker",
     "app/src/main/java/com/mok/buylist/ui/LentaSearchController.kt": "search",
     "supabase/functions/receipt-api/index.ts": "receipt_api",
-    "supabase/migrations/20261130110434_shared_receipt_api_config.sql": "receipt_api"
+    "supabase/migrations/20261130110434_shared_receipt_api_config.sql": "receipt_api",
+    "app/src/uiCapture/assets/capture-receipt.json": "receipt_api"
   }
 }

@@ -20,7 +20,7 @@ group-create-user administration admin-user admin-groups security shopping-popul
 notifications-populated catalog-populated product-detail store-detail store-product-picker
 store-product-price store-product-picker-no-results store-custom-product store-remove-product
 archive-populated archive-expanded archive-edit archive-product-picker receipt-create
-receipt-print receipt-list receipt-review receipt-missing archive-barcodes profile-admin-receipt-api statistics-populated
+receipt-print receipt-list receipt-review receipt-missing archive-barcodes receipt-import receipt-create-preview profile-admin-receipt-api statistics-populated
 stats-stores-populated stats-products-populated stats-trend-populated
 """.split())
 

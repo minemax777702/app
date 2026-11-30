@@ -20,7 +20,7 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("group-list-edit", scope.UI["groups"])
 
     def test_new_receipt_scenarios_are_registered_and_auth_required(self):
-        new = {"receipt-review", "receipt-missing", "archive-barcodes"}
+        new = {"receipt-review", "receipt-missing", "archive-barcodes", "receipt-import", "receipt-create-preview"}
         self.assertTrue(new <= scope.SCENARIOS)
         self.assertTrue(new <= scope.AUTH)
         self.assertTrue(new <= set(scope.NEW_SCENARIOS))
@@ -162,7 +162,7 @@ class ScopeTests(unittest.TestCase):
         old = "package ui\n\nprivate fun ArchiveCard() { old() }\n"
         new = old.replace("old()", "new()")
         with patch.object(scope, "git", side_effect=[old, new]):
-            self.assertEqual(scope.scenario_affected(path, BASE, HEAD), {"archive-expanded", "archive-edit", "receipt-print", "receipt-review", "receipt-missing", "archive-barcodes"})
+            self.assertEqual(scope.scenario_affected(path, BASE, HEAD), {"archive-expanded", "archive-edit", "receipt-print", "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import"})
 
     def test_shared_root_header_checks_representative_states(self):
         path = scope.BASE + "ui/FreshCutComponents.kt"
@@ -183,8 +183,8 @@ class ScopeTests(unittest.TestCase):
         with patch.object(scope, "git", side_effect=git):
             selected, reused = scope.selected({n: BASE for n in scope.SCENARIOS},
                                               scope.SCENARIOS, scope.scenario_affected, HEAD)
-        self.assertEqual(set(selected), {"archive-expanded", "archive-edit", "receipt-print", "receipt-review", "receipt-missing", "archive-barcodes"})
-        self.assertEqual(len(reused), len(scope.SCENARIOS) - 6)
+        self.assertEqual(set(selected), {"archive-expanded", "archive-edit", "receipt-print", "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import"})
+        self.assertEqual(len(reused), len(scope.SCENARIOS) - 7)
 
     def test_stable_still_selects_every_scenario(self):
         selected, reused = scope.selected({n: BASE for n in scope.SCENARIOS},
@@ -260,7 +260,7 @@ class ScopeTests(unittest.TestCase):
         for path in ("supabase/functions/receipt-api/index.ts",
                      "supabase/migrations/20261130110434_shared_receipt_api_config.sql"):
             self.assertEqual(scope.scenario_affected(path, BASE, HEAD),
-                             {"receipt-create", "receipt-list", "profile-admin-receipt-api"})
+                             {"receipt-create", "receipt-list", "profile-admin-receipt-api", "receipt-import", "receipt-create-preview"})
             self.assertEqual(scope.unit_scenario_affected(path, BASE, HEAD), {"data", "cloud", "ui"})
 
     def test_reviewed_tooling_transition_requires_both_exact_blobs(self):
@@ -272,6 +272,18 @@ class ScopeTests(unittest.TestCase):
             self.assertEqual(scope.reviewed_transition(path, BASE, HEAD, "ui"), set(rule["ui"]))
         with patch.object(scope, "git", side_effect=[tree_entry(rule["before"]), tree_entry("c" * 40)]):
             self.assertIsNone(scope.reviewed_transition(path, BASE, HEAD, "ui"))
+
+    def test_reviewed_transition_accepts_only_known_alternative_blob(self):
+        path = "scripts/capture-ui.py"
+        rule = {"before": "1"*40, "after": "2"*40, "ui": ["archive-edit"],
+                "unit": [], "alternatives": {"3"*40: {"ui": ["receipt-missing"], "unit": []}}}
+        def tree_entry(sha):
+            return "100644 blob " + sha + "\t" + path
+        with patch.dict(scope.TRANSITIONS, {path: rule}):
+            with patch.object(scope, "git", side_effect=[tree_entry("3"*40), tree_entry("2"*40)]):
+                self.assertEqual(scope.reviewed_transition(path, BASE, HEAD, "ui"), {"receipt-missing"})
+            with patch.object(scope, "git", side_effect=[tree_entry("4"*40), tree_entry("2"*40)]):
+                self.assertIsNone(scope.reviewed_transition(path, BASE, HEAD, "ui"))
 
     def test_beta_light_evidence_and_old_both_theme_evidence_are_reusable(self):
         evidence = {"schema": 2, "passed": {"shopping": BASE}}

@@ -23,6 +23,12 @@ class CaptureTests(unittest.TestCase):
             self.assertFalse(capture.wants("archive-expanded"))
             self.assertFalse(capture.wants("store-product-picker", "store-product-price"))
 
+    def test_receipt_api_fixture_never_runs_on_regular_device(self):
+        with patch.object(capture, "SELECTED", {"receipt-import"}), patch.object(capture, "FIXTURE", False), patch.object(capture, "shell") as shell:
+            with self.assertRaisesRegex(RuntimeError, "disposable"):
+                capture.capture_receipt_api_scenarios()
+            shell.assert_not_called()
+
     def test_receipt_capture_requires_all_context_markers(self):
         root = ET.Element("hierarchy")
         ET.SubElement(root, "node", {"package": capture.PKG, "text": "Сверка чека"})

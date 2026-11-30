@@ -1,9 +1,15 @@
 {
   "scripts/ci-scope.py": {
     "before": "6cb848a8d738a07fdab579aea893399f1fb687b4",
-    "after": "5087822bc1f9709be6fc2ba295bb19d63f6d4565",
+    "after": "e8794b24d3a6420d5a828e3b4b009562afdcb12f",
     "ui": [],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "5087822bc1f9709be6fc2ba295bb19d63f6d4565": {
+        "ui": [],
+        "unit": []
+      }
+    }
   },
   "scripts/ci-member-scope.py": {
     "before": null,
@@ -13,13 +19,19 @@
   },
   "scripts/test-ci-scope.py": {
     "before": "dfbdb5ea9ef6d2e8b9d164bb40a22e9890a2ca0a",
-    "after": "6dac719c8ed1ada63a5b85bcc3b94bc125f019fd",
+    "after": "2753e43b75c3be98597d37ac13c0e17287d7efd7",
     "ui": [],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "6dac719c8ed1ada63a5b85bcc3b94bc125f019fd": {
+        "ui": [],
+        "unit": []
+      }
+    }
   },
   "scripts/ci-ui-dependencies.json": {
     "before": "bc65bf80b0b23623e81b71579be2239b21451e6c",
-    "after": "cd2a3558e3be1aff20bed7ade66457ba27ba9c4b",
+    "after": "1f641b45db96b3115ffeedbd46f86b441a0ba501",
     "ui": [
       "archive-populated",
       "archive-expanded",
@@ -38,13 +50,24 @@
       "catalog-populated",
       "store-detail",
       "shopping-populated",
-      "notifications-populated"
+      "notifications-populated",
+      "receipt-import",
+      "receipt-create-preview"
     ],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "cd2a3558e3be1aff20bed7ade66457ba27ba9c4b": {
+        "ui": [
+          "receipt-import",
+          "receipt-create-preview"
+        ],
+        "unit": []
+      }
+    }
   },
   "scripts/capture-ui.py": {
     "before": "6e9890c43b60dca01f44309d7b2111697047388a",
-    "after": "d0ff10a4f22207bfab0f01e7b9b6e98e2da07e2a",
+    "after": "b1fb00278075af860266ff5bc5a5337e008d6178",
     "ui": [
       "archive-populated",
       "archive-expanded",
@@ -63,19 +86,45 @@
       "catalog-populated",
       "store-detail",
       "shopping-populated",
-      "notifications-populated"
+      "notifications-populated",
+      "receipt-import",
+      "receipt-create-preview"
     ],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "d0ff10a4f22207bfab0f01e7b9b6e98e2da07e2a": {
+        "ui": [
+          "archive-edit",
+          "archive-product-picker",
+          "archive-barcodes",
+          "receipt-missing",
+          "receipt-import",
+          "receipt-create-preview"
+        ],
+        "unit": []
+      }
+    }
   },
   "design/pixso-sync.json": {
     "before": "7da180b7c2d99892948c532df4e7ada04abd81e9",
-    "after": "3e31ec8a5e32a0c2eccdb5e6e637dd95be75093d",
+    "after": "0b079d0297e26e78a32abadcb7a9cda3f3cc2490",
     "ui": [
       "receipt-review",
       "receipt-missing",
-      "archive-barcodes"
+      "archive-barcodes",
+      "receipt-import",
+      "receipt-create-preview"
     ],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "3e31ec8a5e32a0c2eccdb5e6e637dd95be75093d": {
+        "ui": [
+          "receipt-import",
+          "receipt-create-preview"
+        ],
+        "unit": []
+      }
+    }
   },
   ".github/workflows/figma-redesign-apk.yml": {
     "before": "f2ff9aad329d1748f72ca79a77d2ce9a7d20c2ad",
@@ -138,14 +187,52 @@
   },
   "scripts/test-capture-ui.py": {
     "before": "0cb677f9280019bf6a2c4c426aa91e79fe51828b",
-    "after": "033ccfd7ec55f0dd824a516d66c74aa4ae80de02",
+    "after": "4223a0fec51412fd99e3e23ba83392047cbb0092",
     "ui": [],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "033ccfd7ec55f0dd824a516d66c74aa4ae80de02": {
+        "ui": [],
+        "unit": []
+      }
+    }
   },
   "scripts/capture-supabase.py": {
     "before": "80ccaa0e991c8de6c194031473c5c458493dc99f",
-    "after": "6c94d1782ade7a2c6f1bbf3dbfe33a3ce5ab38b2",
+    "after": "b9d6a85e367cf0e0b01acf057c10fbde3db81b15",
     "ui": [],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "6c94d1782ade7a2c6f1bbf3dbfe33a3ce5ab38b2": {
+        "ui": [],
+        "unit": []
+      }
+    }
+  },
+  "app/src/main/java/com/mok/buylist/ui/ShoppingViewModel.kt": {
+    "before": "a021bb50c2294bb22dfbb6fabba8b6376232065d",
+    "after": "55ac7c693487152b16b5dc10a66980dd0ef9ed32",
+    "ui": [
+      "receipt-import",
+      "receipt-create-preview"
+    ],
+    "unit": [
+      "data",
+      "cloud",
+      "ui"
+    ]
+  },
+  "app/src/uiCapture/assets/capture-receipt.json": {
+    "before": null,
+    "after": "71ea33b9dd9559690555b6d19d4d304520c43f0d",
+    "ui": [
+      "receipt-import",
+      "receipt-create-preview"
+    ],
+    "unit": [
+      "data",
+      "cloud",
+      "ui"
+    ]
   }
 }
