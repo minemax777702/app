@@ -107,6 +107,8 @@
     "ReceiptCreateScreen.kt": [
       "archive"
     ],
+    "ArchiveProductPicker.kt": ["archive"],
+    "ReceiptMissingProductSheet.kt": ["archive"],
     "ReceiptQrActions.kt": [
       "archive"
     ],

@@ -111,10 +111,10 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
     }
     if (adding || editing != null) {
         val event = editing
-        ArchivePurchaseEditor(event, stores, defaultStore = events.mapNotNull { purchaseStoreName(it, stores) }.distinct().singleOrNull().orEmpty(),
+        ArchivePurchaseEditor(event, viewModel, stores, defaultStore = events.mapNotNull { purchaseStoreName(it, stores) }.distinct().singleOrNull().orEmpty(),
             onDismiss = { editing = null; adding = false },
-            onSave = { name, code, store, price, quantity, grams ->
-                val result = viewModel.editArchivePurchase(archive, event?.id, name, code, store, price, quantity, grams)
+            onSave = { name, code, store, price, quantity, grams, product, customId ->
+                val result = viewModel.editArchivePurchase(archive, event?.id, name, code, store, price, quantity, grams, product, customId)
                 if (result == null) { editing = null; adding = false }
                 result
             })
@@ -134,10 +134,14 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
 }
 
 @Composable
-private fun ArchivePurchaseEditor(event: PurchaseEvent?, stores: List<ShoppingStore>, defaultStore: String, onDismiss: () -> Unit,
-    onSave: suspend (String, String, String, Long?, Int, Int?) -> String?) {
+private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingViewModel, stores: List<ShoppingStore>, defaultStore: String, onDismiss: () -> Unit,
+    onSave: suspend (String, String, String, Long?, Int, Int?, LentaProduct?, String?) -> String?) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
+    var picker by remember { mutableStateOf(event == null) }
+    var pickedLenta by remember { mutableStateOf<LentaProduct?>(null) }
+    var pickedCustom by remember { mutableStateOf<CustomProduct?>(null) }
+    var createNew by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(event?.name.orEmpty()) }
     var code by remember { mutableStateOf("") }
     var store by remember { mutableStateOf(purchaseStoreName(event, stores) ?: defaultStore) }
@@ -151,15 +155,36 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, stores: List<ShoppingSt
     val parsed = if (price.isBlank()) null else parsePriceKopecks(price)
     val grams = if (weighted && weight.isNotBlank()) parseWeightGrams(weight) else null
     val count = if (weighted) 1 else quantity.toIntOrNull()?.takeIf { it in 1..999 }
-    val valid = name.isNotBlank() && store.isNotBlank() && (price.isBlank() || parsed != null) &&
+    val valid = (event != null || createNew || pickedLenta != null || pickedCustom != null) && name.isNotBlank() && store.isNotBlank() && (price.isBlank() || parsed != null) &&
         count != null && (!weighted || grams != null) && (code.isBlank() || validProductBarcode(code))
-    AppSheet(onDismissRequest = { if (!busy) onDismiss() }, containerColor = p.sheet,
+    if (picker) {
+        ArchiveProductPicker(viewModel, code.ifBlank { name }, initialName = name,
+            onLenta = { product ->
+                pickedLenta = product; pickedCustom = null; createNew = false
+                name = product.name; code = ""; weighted = product.isWeighted == true; picker = false
+                if (store.isBlank()) store = stores.firstOrNull { it.name.equals("Лента", true) }?.name ?: "Лента"
+            },
+            onCustom = { product ->
+                pickedLenta = null; pickedCustom = product; createNew = false
+                name = product.name; code = ""; weighted = product.isWeighted; picker = false
+            },
+            onNew = { newName, newCode ->
+                pickedLenta = null; pickedCustom = null; createNew = true
+                name = newName; code = newCode; picker = false
+            },
+            onDismiss = { if (name.isBlank()) onDismiss() else picker = false })
+        return
+    }
+    AppSheet(onDismissRequest = { if (!busy) onDismiss() }, required = busy, containerColor = p.sheet,
         title = { SheetHeader(if (event == null) "Добавить покупку" else "Редактировать покупку") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (event == null) {
-                SheetTextField(name, { name = it.take(200) }, "Название")
-                SheetTextField(code, { code = it.take(14) }, "Штрихкод (необязательно)")
-                FreshCutSecondaryButton("Сканировать штрихкод", { scanner = true })
+                if (createNew) {
+                    SheetTextField(name, { name = it.take(200) }, "Название")
+                    SheetTextField(code, { code = it.take(14) }, "Штрихкод (необязательно)",
+                        trailingAction = { FreshCutToolbarAction(R.drawable.ic_camera, "Сканировать штрихкод", { scanner = true }, quiet = true) })
+                } else Text(name, color = p.text, fontWeight = FontWeight.SemiBold)
+                FreshCutSecondaryButton("Выбрать другой товар", { picker = true }, enabled = !busy)
             } else Text(event.name, color = p.text, fontWeight = FontWeight.SemiBold)
             SheetTextField(store, { store = it.take(100) }, "Магазин")
             if (stores.isNotEmpty()) FreshCutSegments(stores.map { it.name }, stores.indexOfFirst { it.name == store }, { store = stores[it].name })
@@ -172,7 +197,7 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, stores: List<ShoppingSt
         confirmButton = { SheetActionButton(enabled = valid && !busy, onClick = {
             scope.launch {
                 busy = true
-                try { issue = onSave(name, code, store, parsed, checkNotNull(count), grams) }
+                try { issue = onSave(name, code, store, parsed, checkNotNull(count), grams, pickedLenta, pickedCustom?.id) }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { issue = e.message?.take(200) ?: "Не удалось сохранить покупку" }
                 finally { busy = false }

@@ -328,7 +328,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     adding?.let { index ->
         val receipt = document
         val line = lines.getOrNull(index)
-        if (receipt != null && line != null) ReceiptMissingProductSheet(line, viewModel, onDismiss = { adding = null }, onAdd = { product, customId, name, code, weighted ->
+        if (receipt != null && line != null) ReceiptMissingProductSheet(line, viewModel, onDismiss = { adding = null }, storeName = stores.firstOrNull { it.id == selectedReceipt?.storeId }?.name.orEmpty(), onAdd = { product, customId, name, code, weighted ->
             val error = viewModel.addReceiptPurchase(archive.uid, receipt, index, product, customId, name, code, weighted)
             if (error == null) { adding = null; message = "Позиция добавлена в архив" }
             error

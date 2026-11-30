@@ -71,6 +71,8 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     leadingResults: LazyListScope.() -> Unit = {}, footer: (@Composable () -> Unit)? = null,
     onUserScroll: () -> Unit = {},
     customResults: List<ProductSearchRow> = emptyList(),
+    preferLocal: Boolean = false,
+    emptyFooter: (@Composable () -> Unit)? = null,
     customContent: @Composable (ProductSearchRow) -> Unit = {}) {
     val catalog = LocalContext.current.lentaCatalog
     val address by catalog.address.collectAsStateWithLifecycle()
@@ -96,8 +98,9 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
         } else rows
         sortProductRows(ranked, sort)
     }
-    LaunchedEffect(trimmed, address, saved, barcodeRows, onlineOnly, ready) {
-        if (ready) controller.update(trimmed, address, saved, onlineOnly, fullSearch = sort != ProductSort.DEFAULT)
+    val otherLocalMatches = preferLocal && customResults.isNotEmpty()
+    LaunchedEffect(trimmed, address, saved, barcodeRows, onlineOnly, ready, otherLocalMatches) {
+        if (ready) controller.update(trimmed, address, saved, onlineOnly, fullSearch = sort != ProductSort.DEFAULT, otherLocalMatches = otherLocalMatches)
     }
     LaunchedEffect(sort, ready) {
         if (ready) controller.setFullSearch(sort != ProductSort.DEFAULT)
@@ -131,6 +134,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                     description = stringResource(R.string.empty_search_description),
                     modifier = Modifier.weight(1f),
                 )
+                emptyFooter?.invoke()
                 footer?.invoke()
             } else LazyColumn(
                 Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) {
@@ -168,7 +172,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                     if (product != null) LentaResult(product, row, onClick = { onAdd(product) })
                     else customContent(row)
                 }
-                if (!fullSort && !onlineOnly && state.local.isNotEmpty() && !state.started && !searching && !state.paused && address.isNotBlank()) {
+                if (!fullSort && !onlineOnly && (state.local.isNotEmpty() || otherLocalMatches) && !state.started && !searching && !state.paused && address.isNotBlank()) {
                     item { FreshCutSecondaryButton("Найти в Ленте", { controller.searchOnline() }) }
                 }
                 if (!searching && !state.complete && !state.failed && (state.stalled || state.paused)) item(key = "search-paused") {

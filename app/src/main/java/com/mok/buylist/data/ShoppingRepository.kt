@@ -939,18 +939,27 @@ class ShoppingRepository(
     }
 
     internal suspend fun editArchivePurchase(expected: ArchivedList, eventId: String?, name: String, barcode: String,
-        storeName: String, price: Long?, quantity: Int, grams: Int?): String? = db.withTransaction {
+        storeName: String, price: Long?, quantity: Int, grams: Int?, selectedLentaId: Long? = null, selectedCustomId: String? = null): String? = db.withTransaction {
         if (quantity !in 1..999 || (grams != null && (grams !in 1..999000 || quantity != 1)) || (price != null && price < 0))
             return@withTransaction "Проверьте цену и количество"
         val current = dao.getArchives().firstOrNull { it.uid == expected.uid } ?: return@withTransaction "Поход не найден"
         if (current.purchaseEvents != expected.purchaseEvents || current.items != expected.items)
             return@withTransaction "Архив изменился. Откройте редактор заново"
+        if (selectedLentaId != null && selectedCustomId != null) return@withTransaction "Выберите один товар"
+        val chosenLenta = if (eventId == null) selectedLentaId?.let { dao.findLentaProduct(it) } else null
+        val chosenCustom = if (eventId == null) selectedCustomId?.let { id -> dao.getCustomProducts().firstOrNull { it.id == id && !it.deleted } } else null
+        if (eventId == null && ((selectedLentaId != null && chosenLenta == null) || (selectedCustomId != null && chosenCustom == null)))
+            return@withTransaction "Товар не найден"
         val store = receiptStore(storeName)
         val now = com.mok.buylist.sync.MutationClock.next()
         if (eventId == null) {
             val id = UUID.randomUUID().toString()
-            val (productId, ownId) = archiveCatalogProduct(name, barcode, grams != null, store.id, "manual-archive:$id")
-            val event = PurchaseEvent(id, productId, normalizeName(name), price, "manual", quantity, current.completedAt,
+            val (productId, ownId) = when {
+                chosenLenta != null -> chosenLenta.id to ""
+                chosenCustom != null -> null to chosenCustom.id
+                else -> archiveCatalogProduct(name, barcode, grams != null, store.id, "manual-archive:$id")
+            }
+            val event = PurchaseEvent(id, productId, chosenLenta?.name ?: chosenCustom?.name ?: normalizeName(name), price, "manual", quantity, current.completedAt,
                 profile.id, "", "", 0, weightGrams = grams, customProductId = ownId, storeId = store.id, revisedAt = now)
             attachBoughtProductToStore(store.id, productId?.let { "lenta:$it" } ?: customKey(ownId), now)
             dao.updateArchived(current.copy(items = (current.names + event.name).joinToString("\n"), itemCount = current.names.size + 1,
