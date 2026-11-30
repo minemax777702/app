@@ -25,6 +25,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     var editor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<StoreAliasEntry?>(null) }
     var merge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
+    var productMerge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
     suspend fun reload() {
         directory = cloud.adminCatalogDirectory()
     }
@@ -78,7 +79,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                 Text(if (candidate.kind == "store") "Магазины" else "Товары", color = p.textSecondary, style = UiTextStyles.caption)
                 candidate.names.forEach { Text(it, color = p.text, style = UiTextStyles.body) }
                 if (candidate.kind == "store") FreshCutSecondaryButton("Объединить магазины", { merge = candidate }, enabled = !busy)
-                else Text("Проверьте штрихкоды и фасовку перед объединением", color = p.textSecondary, style = UiTextStyles.caption)
+                else FreshCutSecondaryButton("Объединить товары", { productMerge = candidate }, enabled = !busy)
             }
         }
         if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_package, "Дубликаты не найдены", fillAvailable = false, compact = true)
@@ -120,6 +121,40 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                             val plan = cloud.adminMergeStores(from, to, checked == null)
                             preview = plan
                             if (checked != null && plan.conflictNames.isEmpty()) { reload(); merge = null }
+                        }
+                    })
+            })
+    }
+    productMerge?.let { candidate ->
+        val choices = candidate.keys.zip(candidate.names)
+        // Show a short identifier even when names are identical.
+        val labels = choices.map { (key, name) -> "$name · ${key.takeLast(8)}" }
+        var source by remember(candidate) { mutableStateOf(choices.first().first) }
+        var target by remember(candidate) { mutableStateOf(choices[1].first) }
+        var preview by remember(source, target) { mutableStateOf<ProductMergePlan?>(null) }
+        AppSheet(onDismissRequest = { productMerge = null }, containerColor = p.sheet, required = busy,
+            title = { SheetHeader("Объединить товары") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                    FilterSelect("Перенести из", labels[choices.indexOfFirst { it.first == source }], labels) { source = choices[it].first }
+                    FilterSelect("Основной товар", labels[choices.indexOfFirst { it.first == target }], labels) { target = choices[it].first }
+                    Text("Подтвердите, что это один товар и одна фасовка. Архивные покупки не будут изменены.", color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    preview?.let { plan ->
+                        Text("Связей магазинов: ${plan.movedProducts} · Штрихкодов: ${plan.movedBarcodes}", color = p.text)
+                        plan.conflictNames.forEach { Text(it, color = p.error) }
+                    }
+                    SheetFormError(issue)
+                }
+            },
+            confirmButton = {
+                val checked = preview
+                SheetSaveAction(valid = source != target && (checked == null || checked.conflictNames.isEmpty()), busy = busy,
+                    label = if (checked == null) "Проверить" else "Объединить", onSave = {
+                        val from = source; val to = target
+                        perform {
+                            val plan = cloud.adminMergeProducts(from, to, checked == null)
+                            preview = plan
+                            if (checked != null && plan.conflictNames.isEmpty()) { reload(); productMerge = null }
                         }
                     })
             })

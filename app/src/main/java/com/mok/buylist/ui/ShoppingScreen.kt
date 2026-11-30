@@ -145,9 +145,10 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     val lentaAddress by viewModel.lenta.address.collectAsStateWithLifecycle()
     val lentaById = remember(lentaProducts) { lentaProducts.associateBy { it.id } }
     val lentaBarcodes by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
-    val sharedIdentities = remember(lentaProducts, customProducts, lentaBarcodes, customBarcodes) {
+    val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
+    val sharedIdentities = remember(lentaProducts, customProducts, lentaBarcodes, customBarcodes, catalogRedirects) {
         com.mok.buylist.data.sharedCatalogIdentities(
-            lentaProducts, customProducts, lentaBarcodes, customBarcodes)
+            lentaProducts, customProducts, lentaBarcodes, customBarcodes, catalogRedirects)
     }
     val recordedPurchases = remember(archive, bought) { expensePurchases(archive, bought) }
     val priceIndex = remember(stores, storeLinks, recordedPurchases, sharedIdentities, lentaProducts, lentaAddress) {

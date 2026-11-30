@@ -85,7 +85,8 @@ internal fun StoresScreen(
                     receipt.copy(storeId = lentaStoreId()) else receipt
             }, custom, lenta, lentaCodes, customCodes)
     }
-    val identities = remember(lenta, custom, lentaCodes, customCodes) { com.mok.buylist.data.sharedCatalogIdentities(lenta, custom, lentaCodes, customCodes) }
+    val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
+    val identities = remember(lenta, custom, lentaCodes, customCodes, catalogRedirects) { com.mok.buylist.data.sharedCatalogIdentities(lenta, custom, lentaCodes, customCodes, catalogRedirects) }
     var openedStore by rememberSaveable { mutableStateOf<String?>(null) }
     var productQuery by rememberSaveable(openedStore) { mutableStateOf("") }
     var shown by rememberSaveable(openedStore, productQuery.trim()) { mutableIntStateOf(8) }

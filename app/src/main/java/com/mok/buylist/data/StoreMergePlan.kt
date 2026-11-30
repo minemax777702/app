@@ -11,7 +11,7 @@ internal fun planStoreMerge(snapshot: Snapshot, sourceId: String, targetId: Stri
         ?: error("Исходный магазин не найден")
     require(snapshot.stores.any { it.id == targetId && !it.deleted }) { "Магазин назначения не найден" }
     val identities = sharedCatalogIdentities(snapshot.products.map { it.toProduct() }, snapshot.customProducts,
-        snapshot.productBarcodes, snapshot.customProductBarcodes)
+        snapshot.productBarcodes, snapshot.customProductBarcodes, catalogRedirects(snapshot.tombs))
     fun key(link: StoreProduct) = identities[link.productKey] ?: link.productKey
     val sourceGroups = snapshot.storeProducts.filter { it.storeId == sourceId && !it.deleted }.groupBy(::key)
     val targetGroups = snapshot.storeProducts.filter { it.storeId == targetId && !it.deleted }.groupBy(::key)

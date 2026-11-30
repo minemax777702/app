@@ -431,6 +431,33 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
     }
 
+    suspend fun adminMergeProducts(sourceKey: String, targetKey: String, previewOnly: Boolean): com.mok.buylist.data.ProductMergePlan {
+        val uid = requireCatalogAdmin()
+        if (!previewOnly) {
+            refresh()
+            check(_status.value == null) { "Сначала синхронизируйте каталог" }
+        }
+        return refreshMutex.withLock {
+            check(requireCatalogAdmin() == uid)
+            val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
+            val revision = row.getValue("revision").jsonPrimitive.long
+            val snapshot = com.mok.buylist.data.enforceCatalogRedirects(SharedCatalog.only(decodeSnapshot(row.string("payload").orEmpty())))
+            MutationClock.observe(snapshot)
+            val plan = com.mok.buylist.data.planProductMerge(snapshot, sourceKey, targetKey, MutationClock.next())
+            if (!previewOnly && plan.conflictNames.isEmpty()) {
+                val data = Base64.encodeToString(SyncCodec.encode(plan.snapshot), Base64.NO_WRAP)
+                check(requireCatalogAdmin() == uid)
+                val saved = api().from("shared_catalog").update(body = buildJsonObject {
+                    put("revision", revision + 1); put("payload", data)
+                }) { select(); filter { eq("id", 1); eq("revision", revision) } }.rows()
+                check(saved.size == 1) { "Каталог изменился. Повторите объединение." }
+                check(requireCatalogAdmin() == uid)
+                signal()
+            }
+            plan
+        }
+    }
+
     private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {}): String = withContext(Dispatchers.IO) {
         val token = requireNotNull(api().auth.currentAccessTokenOrNull())
         val connection = java.net.URL(BuildConfig.SUPABASE_URL + "/rest/v1/rpc/" + method).openConnection() as java.net.HttpURLConnection

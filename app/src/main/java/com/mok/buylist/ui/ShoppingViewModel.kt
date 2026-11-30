@@ -152,8 +152,13 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     val bought: StateFlow<List<ShoppingItem>> = repository.observeBought()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val priceInputs = combine(lenta.products, lenta.address, customProducts, customBarcodes, lenta.barcodeRows) { products, address, custom, customCodes, lentaCodes ->
-        Triple(products, address, com.mok.buylist.data.sharedCatalogIdentities(products, custom, lentaCodes, customCodes))
+    internal val catalogRedirects = repository.observeCatalogRedirects()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    private val catalogIdentityInputs = combine(lenta.products, customProducts, customBarcodes, lenta.barcodeRows, catalogRedirects) { products, custom, customCodes, lentaCodes, redirects ->
+        products to com.mok.buylist.data.sharedCatalogIdentities(products, custom, lentaCodes, customCodes, redirects)
+    }
+    private val priceInputs = combine(catalogIdentityInputs, lenta.address) { input, address ->
+        Triple(input.first, address, input.second)
     }
     // Re-evaluate undo availability on journal, item, tombstone or catalog identity changes.
     internal val availableUndoIds: StateFlow<Set<String>> =
@@ -379,7 +384,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
 
     fun addCustomProduct(product: CustomProduct, onResult: (Boolean) -> Unit) {
         val aliases = com.mok.buylist.data.sharedCatalogIdentities(lenta.products.value, customProducts.value,
-            lenta.barcodeRows.value, customBarcodes.value)
+            lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value)
         val prices = productShopPrices("custom:${product.id}", stores.value, storeProducts.value,
             expensePurchases(archive.value, bought.value), aliases, lenta.products.value, lenta.address.value)
             .filter { price -> stores.value.any { it.id == price.storeId && !it.deleted } }

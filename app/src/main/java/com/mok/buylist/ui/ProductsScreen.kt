@@ -106,9 +106,10 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             catalog.barcodeAliases(it.id).any { alias -> com.mok.buylist.sync.barcodeSearchMatches(alias, key) } }
             .sortedWith(compareBy<LentaProduct> { nameKeyOf(it.name) }.thenBy { it.id })
     }
-    val identities = remember(products, customProducts, barcodeRows, customBarcodeRows) {
+    val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
+    val identities = remember(products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects) {
         com.mok.buylist.data.sharedCatalogIdentities(
-            products, customProducts, barcodeRows, customBarcodeRows)
+            products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects)
     }
     val localIndex = remember(customProducts, customBarcodeRows) {
         LocalProductSearchIndex(customProducts, customBarcodeRows)

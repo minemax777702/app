@@ -131,10 +131,11 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val storeLinks by viewModel.storeProducts.collectAsStateWithLifecycle()
     val customBarcodeRows by viewModel.customBarcodes.collectAsStateWithLifecycle()
-    val ownProduct = customProducts.firstOrNull { "custom:${it.id}" == productKey }
-    val identities = remember(products, customProducts, barcodeRows, customBarcodeRows) {
+    val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
+    val ownProduct = customProducts.firstOrNull { "custom:${it.id}" == (catalogRedirects[productKey] ?: productKey) }
+    val identities = remember(products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects) {
         com.mok.buylist.data.sharedCatalogIdentities(
-            products, customProducts, barcodeRows, customBarcodeRows)
+            products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects)
     }
     val sharedKey = identities[productKey] ?: productKey
     val rows = remember(purchases, sharedKey, identities) {
