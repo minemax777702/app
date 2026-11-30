@@ -144,6 +144,54 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(scope.ui_affected("scripts/capture-ui.py", True), {"groups", "stores"})
         self.assertEqual(scope.ui_affected("scripts/capture-ui.py", False), set(scope.UI))
 
+    def test_scenario_evidence_migrates_without_claiming_other_screens(self):
+        old = scope.expand_ui_evidence({"schema": 1, "passed": {"archive": BASE}})
+        self.assertEqual(old, {name: BASE for name in scope.UI["archive"]})
+        self.assertEqual(scope.expand_ui_evidence({"schema": 2, "passed": {"archive-expanded": HEAD}}),
+                         {"archive-expanded": HEAD})
+
+    def test_local_archive_card_checks_one_scenario(self):
+        path = scope.BASE + "ui/ArchiveScreen.kt"
+        old = "package ui\n\nprivate fun ArchiveCard() { old() }\n"
+        new = old.replace("old()", "new()")
+        with patch.object(scope, "git", side_effect=[old, new]):
+            self.assertEqual(scope.scenario_affected(path, BASE, HEAD), {"archive-expanded"})
+
+    def test_shared_root_header_checks_representative_states(self):
+        path = scope.BASE + "ui/FreshCutComponents.kt"
+        old = "package ui\n\nfun FreshCutRootHeader() { old() }\n"
+        new = old.replace("old()", "new()")
+        with patch.object(scope, "git", side_effect=[old, new]):
+            self.assertEqual(scope.scenario_affected(path, BASE, HEAD),
+                             {"profile", "catalog-populated", "archive-populated"})
+
+    def test_one_scenario_change_reuses_other_evidence(self):
+        path = scope.BASE + "ui/ArchiveScreen.kt"
+        def git(*args):
+            if args[0] == "diff":
+                return path
+            if args[0] == "show":
+                return "package ui\nprivate fun ArchiveCard() { " + ("old()" if args[1].startswith(BASE) else "new()") + " }"
+            return ""
+        with patch.object(scope, "git", side_effect=git):
+            selected, reused = scope.selected({n: BASE for n in scope.SCENARIOS},
+                                              scope.SCENARIOS, scope.scenario_affected, HEAD)
+        self.assertEqual(selected, ["archive-expanded"])
+        self.assertEqual(len(reused), len(scope.SCENARIOS) - 1)
+
+    def test_stable_still_selects_every_scenario(self):
+        selected, reused = scope.selected({n: BASE for n in scope.SCENARIOS},
+                                          scope.SCENARIOS, scope.scenario_affected, HEAD, True)
+        self.assertEqual(set(selected), scope.SCENARIOS)
+        self.assertFalse(reused)
+
+    def test_unknown_shared_header_change_is_conservative(self):
+        path = scope.BASE + "ui/ArchiveScreen.kt"
+        old = "package ui\nfun HeaderButton() {}"
+        new = "package ui\nimport unknown.Extension\nfun HeaderButton() {}"
+        with patch.object(scope, "git", side_effect=[old, new]):
+            self.assertEqual(scope.scenario_affected(path, BASE, HEAD), scope.SCENARIOS)
+
     def test_failed_group_does_not_reuse(self):
         rows = [{"theme": t, "screen": n, "status": "captured"}
                 for t in ("light", "dark") for names in scope.UI.values() for n in names]

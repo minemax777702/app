@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Incremental beta test selection. Stable always runs the complete suite.
 
-Evidence is carried per group and source commit, never from a failed group.
+JVM evidence is per group; UI evidence is per scenario and source commit.
 A missing baseline, unknown dependency or non-ancestor commit invalidates reuse.
 """
 import argparse
@@ -34,50 +34,14 @@ LEGACY_SHA = "4da8b606fb75aebf0b2bded0514d74a08e1c0702"
 # The migration changes scheduling and the two failed journeys, not the other
 # legacy screenshot assertions. A later edit to the capture script invalidates all.
 MIGRATION_CAPTURE_BLOB = "e70040792c55e0bd67cba378436362d00f0a7f85"
-UI_FILES = {
-    "SupabasePanel.kt": {"groups"},
-    "AdminDashboard.kt": {"groups"},
-    "McpDiagnosticPanel.kt": {"groups"},
-    "PasskeySheet.kt": {"profile", "onboarding", "groups"},
-    "ProfileDialog.kt": {"profile", "onboarding", "groups"},
-    "SyncScreen.kt": {"profile", "onboarding", "groups"},
-    "AppUpdateSheet.kt": {"profile"},
-    "ThemeSheet.kt": {"profile"},
-    "ShoppingScreen.kt": {"shopping", "catalog", "archive", "stats", "profile", "groups", "stores", "onboarding"},
-    "AddItemSheet.kt": {"shopping", "catalog"},
-    "ItemDetailsSheet.kt": {"shopping", "catalog"},
-    "CustomProductCreationSheet.kt": {"shopping", "catalog", "stores"},
-    "CustomProductPreviews.kt": {"shopping", "catalog", "stores", "archive", "stats"},
-    "ProductsScreen.kt": {"catalog", "stores"},
-    "ProductHistoryScreen.kt": {"catalog", "archive", "stats"},
-    "StoresScreen.kt": {"stores", "catalog"},
-    "StoreSelectField.kt": {"stores", "shopping", "catalog"},
-    "StoreCatalogMembership.kt": {"stores", "catalog"},
-    "ProductStorePriceSummary.kt": {"stores", "shopping", "catalog", "stats"},
-    "ArchiveScreen.kt": {"archive", "stats"},
-    "ArchiveEditScreen.kt": {"archive"},
-    "ArchiveBarcodeScreen.kt": {"archive"},
-    "ReceiptPrintScreen.kt": {"archive"},
-    "ReceiptReviewScreen.kt": {"archive"},
-    "ReceiptCreateScreen.kt": {"archive"},
-    "ReceiptQrActions.kt": {"archive"},
-    "ReceiptApiSettingsSheet.kt": {"profile"},
-    "ArchiveBuyers.kt": {"archive", "stats"},
-    "ArchiveFormat.kt": {"archive", "stats"},
-    "StatsScreen.kt": {"stats"},
-    "Stats.kt": {"stats"},
-    "UserStats.kt": {"stats"},
-    "ExpenseStats.kt": {"stats"},
-    "ExpenseStatsPanel.kt": {"stats"},
-    "ExtendedPurchaseStats.kt": {"stats"},
-    "LentaUi.kt": {"shopping", "catalog", "stores"},
-    "LentaSearchController.kt": {"shopping", "catalog", "stores"},
-    "ProductSearchSort.kt": {"shopping", "catalog"},
-    "SwipeCommit.kt": {"shopping"},
-    "NotificationsScreen.kt": {"shopping"},
-    "BarcodeScannerSheet.kt": {"shopping", "catalog", "stores"},
-    "VoiceInput.kt": {"shopping"},
-}
+CONFIG_PATH = "scripts/ci-ui-dependencies.json"
+CONFIG = json.loads(Path(__file__).with_name("ci-ui-dependencies.json").read_text(encoding="utf-8"))
+UI_FILES = {name: set(groups) for name, groups in CONFIG["groups"].items()}
+SCENARIOS = {name for names in UI.values() for name in names}
+for values in list(CONFIG["files"].values()) + [
+        values for entries in CONFIG["declarations"].values() for values in entries.values()]:
+    if not values or not set(values) <= SCENARIOS:
+        raise RuntimeError("Unknown representative UI scenario: " + repr(values))
 AUTH = set(UI["groups"] + ["login-form", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "archive-populated", "archive-expanded", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated", "store-detail", "store-product-picker", "store-product-picker-no-results", "store-product-price", "store-custom-product", "store-remove-product"])
 
 
@@ -262,6 +226,67 @@ def shared_ui_affected(path, base, current):
         return set(UI)
 
 
+def scenarios_for_groups(groups):
+    return {name for group in groups for name in UI[group]}
+
+
+def scenario_affected(path, base, current, migration=False):
+    name = path.removeprefix(BASE + "ui/")
+    if path == CONFIG_PATH:
+        # Changes to the dependency contract affect only entries whose rules
+        # changed. Use both old and new coverage; unknown schema fails closed.
+        try:
+            before = json.loads(git("show", base + ":" + path))
+            after = json.loads(git("show", current + ":" + path))
+            if set(before) != set(after) or set(after) != {"groups", "files", "declarations"}:
+                return set(SCENARIOS)
+            result = set()
+            for section in ("groups", "files", "declarations"):
+                a, b = before[section], after[section]
+                for key in a.keys() | b.keys():
+                    if a.get(key) == b.get(key):
+                        continue
+                    for val in (a.get(key), b.get(key)):
+                        if val is None:
+                            continue
+                        if section == "groups":
+                            result.update(scenarios_for_groups(val))
+                        elif section == "files":
+                            result.update(val)
+                        else:
+                            result.update(n for names in val.values() for n in names)
+            return result if result <= SCENARIOS else set(SCENARIOS)
+        except (subprocess.SubprocessError, OSError, ValueError, TypeError, KeyError):
+            return set(SCENARIOS)
+    if name in CONFIG["declarations"]:
+        try:
+            old = declarations(git("show", base + ":" + path))
+            new = declarations(git("show", current + ":" + path))
+            changed = changed_declarations(old, new)
+            mapped = CONFIG["declarations"][name]
+            if changed and changed <= mapped.keys():
+                return {screen for symbol in changed for screen in mapped[symbol]}
+        except (subprocess.SubprocessError, OSError, ValueError):
+            pass
+        # Files containing exported shared helpers must not fall back to only
+        # their owning screen when a change cannot be classified.
+        if name in {"ArchiveScreen.kt", "ProductsScreen.kt", "ShoppingScreen.kt", "FreshCutComponents.kt"}:
+            return set(SCENARIOS)
+    if name in SHARED_UI:
+        return scenarios_for_groups(shared_ui_affected(path, base, current))
+    if name in CONFIG["files"]:
+        return set(CONFIG["files"][name])
+    return scenarios_for_groups(ui_affected(path, migration))
+
+
+def expand_ui_evidence(data):
+    if data.get("schema") == 2:
+        return {name: sha for name, sha in data["passed"].items() if name in SCENARIOS}
+    if data.get("schema") == 1:
+        return {name: sha for group, sha in data["passed"].items() if group in UI for name in UI[group]}
+    return None
+
+
 def selected(evidence, all_groups, affected, current, full=False):
     keep = {}
     impacts = {}
@@ -276,13 +301,18 @@ def selected(evidence, all_groups, affected, current, full=False):
                 def impact(path):
                     key = (base, path)
                     if key not in impacts:
-                        if affected is ui_affected and path.removeprefix(BASE + "ui/") in SHARED_UI:
+                        if affected is scenario_affected:
+                            impacts[key] = scenario_affected(path, base, current, migration)
+                        elif affected is ui_affected and path.removeprefix(BASE + "ui/") in SHARED_UI:
                             impacts[key] = shared_ui_affected(path, base, current)
                         else:
                             impacts[key] = affected(path, migration)
                     return impacts[key]
-                if not any(group in impact(path) for path in paths):
+                reasons = [path for path in paths if group in impact(path)]
+                if not reasons:
                     keep[group] = base
+                elif affected is scenario_affected:
+                    print("UI scenario", group, "changed:", ", ".join(reasons))
             except (subprocess.SubprocessError, OSError):
                 pass
     return sorted(set(all_groups) - keep.keys()), keep
@@ -318,8 +348,10 @@ def previous(repo, branch):
                     with tempfile.TemporaryDirectory() as tmp:
                         run("gh", "run", "download", str(rid), "--repo", repo, "--name", name, "--dir", tmp)
                         data = json.loads((Path(tmp) / (kind + "-evidence.json")).read_text())
-                        if data.get("schema") == 1:
-                            target.update(data["passed"])
+                        evidence = expand_ui_evidence(data) if kind == "ui" else (
+                            data["passed"] if data.get("schema") == 1 else None)
+                        if evidence is not None:
+                            target.update(evidence)
                             found.add(kind)
             if rid == LEGACY_RUN:
                 jobs = gh(f"repos/{repo}/actions/runs/{rid}/jobs")["jobs"]
@@ -330,7 +362,7 @@ def previous(repo, branch):
                     with tempfile.TemporaryDirectory() as tmp:
                         run("gh", "run", "download", str(rid), "--repo", repo, "--name", "fresh-cut-ui-handoff", "--dir", tmp)
                         manifest = json.loads((Path(tmp) / "manifest.json").read_text())
-                        ui.update(groups_from_manifest(manifest, LEGACY_SHA))
+                        ui.update(expand_ui_evidence({"schema": 1, "passed": groups_from_manifest(manifest, LEGACY_SHA)}))
                         found.add("ui")
             if found == {"unit", "ui"}:
                 break
@@ -358,8 +390,8 @@ def plan():
     except (subprocess.SubprocessError, OSError, ValueError, KeyError):
         old_unit, old_ui = {}, {}
     units, unit_keep = selected(old_unit, UNIT, unit_affected, current, full)
-    groups, ui_keep = selected(old_ui, UI, ui_affected, current, full)
-    screens = sorted(name for group in groups for name in UI[group])
+    screens, ui_keep = selected(old_ui, SCENARIOS, scenario_affected, current, full)
+    groups = sorted(group for group, names in UI.items() if set(names) & set(screens))
     result = {"commit": current, "full": full, "unit": units, "ui": groups, "screens": screens,
               "unit_keep": unit_keep, "ui_keep": ui_keep}
     write("ci-plan.json", result)
@@ -438,7 +470,7 @@ def verify_ui(plan):
     if not manifest_path.is_file():
         # No new UI evidence exists when setup/build/capture failed.
         # Preserve only previously proven groups and fail the release gate.
-        write("ui-evidence.json", {"schema": 1, "passed": dict(plan["ui_keep"])})
+        write("ui-evidence.json", {"schema": 2, "passed": dict(plan["ui_keep"])})
         root.mkdir(parents=True, exist_ok=True)
         report = {"commit": plan["commit"], "selected": len(plan["screens"]) * 2,
                   "reused_groups": plan["ui_keep"], "passed_groups": plan["ui_keep"],
@@ -453,28 +485,30 @@ def verify_ui(plan):
     spec = importlib.util.spec_from_file_location("gate", Path(__file__).with_name("ui-release-gate.py"))
     gate = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gate)
-    # Preserve only groups with their complete, validated evidence. Failure in
-    # one group does not invalidate unrelated successes from this same run.
+    # Each scenario earns its own evidence; a representative component state
+    # never stamps other scenarios as freshly captured.
     passed = dict(plan["ui_keep"])
     errors = []
-    for group in plan["ui"]:
-        names = set(UI[group])
+    for screen in plan["screens"]:
+        names = {screen}
         subset = {"screens": [row for row in registry["screens"] if row["screen"] in names]}
         records = [row for row in manifest["screens"] if row["screen"] in names]
         auth = not bool(names & AUTH) or manifest.get("auth_complete") is True
         local = {**manifest, "screens": records, "coverage_complete": True, "auth_complete": auth}
         report = gate.check(subset, local, root, plan["commit"], len(names)*2)
         if report["passed"]:
-            passed[group] = plan["commit"]
+            passed[screen] = plan["commit"]
         else:
             errors.extend(report["errors"])
-    write("ui-evidence.json", {"schema": 1, "passed": passed})
+    write("ui-evidence.json", {"schema": 2, "passed": passed})
     scope_ok = manifest.get("scope_complete") is True and manifest.get("selected_screens") == plan["screens"]
     if plan["full"]:
         complete = gate.check(registry, manifest, root, plan["commit"])
         errors.extend(complete["errors"])
     if not scope_ok:
         errors.append("Selected capture scope did not complete")
+    if set(passed) != SCENARIOS:
+        errors.append("Incomplete current/reusable scenario evidence")
     report = {"commit": plan["commit"], "selected": len(plan["screens"])*2,
               "reused_groups": plan["ui_keep"], "passed_groups": passed,
               "visual_parity_verified": False, "errors": errors, "passed": not errors}
