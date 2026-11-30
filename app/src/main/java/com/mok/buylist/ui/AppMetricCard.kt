@@ -18,9 +18,10 @@ internal fun AppMetricText(
     value: String,
     valueStyle: TextStyle = UiTextStyles.metricValue,
     labelStyle: TextStyle = UiTextStyles.metricLabel,
+    valueMaxLines: Int = 1,
 ) {
     val p = LocalPalette.current
-    Text(value, color = p.text, style = valueStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(value, color = p.text, style = valueStyle, maxLines = valueMaxLines, overflow = TextOverflow.Ellipsis)
     Text(label, color = p.textSecondary, style = labelStyle)
 }
 
@@ -33,9 +34,10 @@ internal fun AppMetricCard(
     valueStyle: TextStyle = UiTextStyles.metricValue,
     gap: Dp = UiMetrics.compactGap,
     centerVertically: Boolean = false,
+    valueMaxLines: Int = 1,
 ) {
     AppCard(modifier = modifier.heightIn(min = minHeight), radius = UiMetrics.compactCardRadius,
         inset = UiMetrics.metricInset, gap = gap, centerVertically = centerVertically) {
-        AppMetricText(label, value, valueStyle)
+        AppMetricText(label, value, valueStyle, valueMaxLines = valueMaxLines)
     }
 }

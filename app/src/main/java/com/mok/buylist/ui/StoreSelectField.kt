@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.mok.buylist.R
 import com.mok.buylist.data.ShoppingStore
 import com.mok.buylist.ui.theme.LocalPalette
+import com.mok.buylist.ui.theme.UiTextStyles
 
 /** Отдельная панель выбора и создания магазина: Figma select-store/create-store. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,7 +43,7 @@ internal fun StoreSelectField(
     fun choose(store: ShoppingStore?) { close(); onSelected(store) }
     AppFieldFrame("Магазин", rowModifier = Modifier.clickable(enabled = !saving) { expanded = true },
         horizontalPadding = UiMetrics.cardInset) {
-        Text(selectedStore?.name ?: "Без магазина", Modifier.weight(1f), color = p.text, fontSize = 15.sp)
+        Text(selectedStore?.name ?: "Без магазина", Modifier.weight(1f), color = p.text, style = UiTextStyles.fieldValue)
         Icon(painterResource(R.drawable.ic_chevron_down), "Выбрать магазин", Modifier.size(20.dp), tint = p.textSecondary)
     }
     if (expanded && !adding) AppModalSheet(onDismissRequest = { close() }, containerColor = p.sheet) {

@@ -702,7 +702,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Походов" to closedTripCount(rows).toString(), "Интервал" to (interval?.let { "$it дн." } ?: "—")).forEach { (label, value) ->
                         AppMetricCard(label, value, modifier = Modifier.weight(1f),
-                            valueStyle = UiTextStyles.summaryValue, gap = UiMetrics.tightGap)
+                            valueStyle = UiTextStyles.summaryValue, gap = UiMetrics.tightGap, valueMaxLines = Int.MAX_VALUE)
                     }
                 }
             }

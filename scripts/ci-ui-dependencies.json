@@ -247,6 +247,11 @@
       "shopping",
       "catalog",
       "archive"
+    ],
+    "AppMetricCard.kt": [
+      "catalog",
+      "archive",
+      "stats"
     ]
   },
   "files": {
@@ -274,7 +279,9 @@
       "admin-groups",
       "store-product-picker",
       "store-product-picker-no-results",
-      "catalog-populated"
+      "catalog-populated",
+      "group-add-member",
+      "group-detail"
     ],
     "AppQuantityControl.kt": [
       "shopping-populated"
@@ -309,6 +316,10 @@
     ],
     "ShoppingItemRow.kt": [
       "shopping-populated"
+    ],
+    "AppMetricCard.kt": [
+      "product-detail",
+      "statistics-populated"
     ]
   },
   "declarations": {

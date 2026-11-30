@@ -43,7 +43,7 @@ internal fun AppSelectionOption(
         .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         contentAlignment = Alignment.Center) {
         Text(label, color = if (active) activeText else inactiveText,
-            style = UiTextStyles.bodySmall.copy(fontWeight = if (active && emphasizeSelected) FontWeight.SemiBold else FontWeight.Medium),
+            style = if (active && emphasizeSelected) UiTextStyles.smallStrong else UiTextStyles.smallMedium,
             maxLines = maxLines, textAlign = TextAlign.Center)
     }
 }
@@ -82,7 +82,7 @@ internal fun AppSwitchField(
     description: String = label,
 ) {
     AppFieldFrame(label) {
-        Text(valueLabel, Modifier.weight(1f), color = LocalPalette.current.text, fontSize = 14.sp)
+        Text(valueLabel, Modifier.weight(1f), color = LocalPalette.current.text, style = UiTextStyles.body)
         Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled,
             modifier = Modifier.semantics { contentDescription = description })
     }
