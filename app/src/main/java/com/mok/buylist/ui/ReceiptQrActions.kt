@@ -14,7 +14,7 @@ internal fun ReceiptQrActions(configured: Boolean?, busy: Boolean, hasQr: Boolea
     val p = LocalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (configured == false) {
-            Text("Для получения чеков настройте API в разделе «Профиль → API проверки чека».",
+            Text("Для получения чеков войдите в аккаунт. Если API ещё не подключён, обратитесь к администратору.",
                 color = p.textSecondary, fontSize = 14.sp)
         }
         SheetActionButton(enabled = configured == true && !busy, onClick = onScan) {

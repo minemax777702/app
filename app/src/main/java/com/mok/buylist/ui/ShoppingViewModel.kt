@@ -520,27 +520,13 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         } }
     }
 
-    private val receiptToken by lazy {
-        com.mok.buylist.data.ReceiptApiToken(app, workspace?.userId ?: "local")
-    }
-    internal suspend fun hasReceiptApiToken(): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        receiptToken.read()?.isNotBlank() == true
-    }
-    internal suspend fun saveReceiptApiToken(token: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        receiptToken.save(token.trim())
-    }
-    internal suspend fun removeReceiptApiToken() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        receiptToken.remove()
-    }
-    internal suspend fun fetchReceipt(qr: com.mok.buylist.data.FiscalQr): com.mok.buylist.data.ReceiptDocument {
-        val token = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { receiptToken.read() }
-            ?: throw com.mok.buylist.data.ReceiptApiException("Укажите API-токен")
-        return com.mok.buylist.data.ReceiptApi.fetch(qr, token)
-    }
+    internal suspend fun hasReceiptApiToken(): Boolean = app.cloud.receiptApiConfigured()
+    internal suspend fun fetchReceipt(qr: com.mok.buylist.data.FiscalQr): com.mok.buylist.data.ReceiptDocument =
+        app.cloud.fetchSharedReceipt(qr)
 
     internal suspend fun createArchiveFromReceipt(receipt: com.mok.buylist.data.ReceiptDocument, store: String, units: Map<Int, Int>) =
         actionMutex.withLock { repository.createArchiveFromReceipt(receipt, store, units).also { app.cloud.signal() } }
-    internal suspend fun editArchivePurchase(list: ArchivedList, eventId: String?, name: String, barcode: String, store: String, price: Long?, quantity: Int, grams: Int?, product: LentaProduct? = null, customId: String? = null) =
+    internal suspend fun editArchivePurchase(list: ArchivedList, eventId: String?, name: String, barcode: String, store: String, price: Long?, quantity: Int, grams: Int?, product: com.mok.buylist.data.LentaProduct? = null, customId: String? = null) =
         actionMutex.withLock {
             if (eventId == null && product != null) lenta.save(product)
             repository.editArchivePurchase(list, eventId, name, barcode, store, price, quantity, grams, product?.id, customId)

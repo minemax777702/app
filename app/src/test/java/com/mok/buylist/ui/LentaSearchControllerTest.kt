@@ -10,6 +10,18 @@ import org.junit.Test
 class LentaSearchControllerTest {
     private fun product(id: Long, name: String) = LentaProduct(id, name, "", "", "1", "card", "", "address", storeId = 7)
 
+    @Test fun ownLocalMatchesDeferOnlineSearchUntilRequested() = runBlocking {
+        var requests = 0
+        val controller = LentaSearchController({ _, _, _, _ -> requests++; emptyList() }, this)
+        controller.update("молоко", "address", emptyList(), false, otherLocalMatches = true)
+        delay(600)
+        assertEquals(0, requests)
+        controller.searchOnline()
+        delay(150)
+        assertEquals(1, requests)
+        assertEquals(true, controller.state.value.complete)
+    }
+
     @Test fun serverMatchIsNotLostWhenProductWasAlreadySavedUnderAnotherName() = runBlocking {
         val saved = product(7, "Армянская лепешка")
         val result = saved.copy(name = "Лаваш армянский 155г", ean = "4670004693827")

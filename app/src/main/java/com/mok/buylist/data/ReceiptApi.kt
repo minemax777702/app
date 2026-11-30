@@ -45,10 +45,10 @@ internal fun parseReceiptApiResponse(raw: String, qr: FiscalQr): ReceiptDocument
     if (code != "1") throw ReceiptApiException(when (code) {
         "401", "403" -> "Проверьте API-токен"
         "429" -> "Лимит запросов исчерпан. Повторите позже"
-        else -> "Чек пока не получен. Повторите позже или импортируйте JSON"
+        else -> "Чек пока не получен. Повторите позже"
     })
     val document = runCatching { parseReceiptJson(raw) }.getOrElse {
-        throw ReceiptApiException("Не удалось разобрать данные чека. Попробуйте импорт JSON")
+        throw ReceiptApiException("Не удалось разобрать данные чека")
     }
     if (!qr.matches(document)) throw ReceiptApiException("Реквизиты ответа не совпадают с QR-кодом")
     return document

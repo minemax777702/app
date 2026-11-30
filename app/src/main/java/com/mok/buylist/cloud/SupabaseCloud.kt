@@ -248,6 +248,61 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         const val PERSONAL_LIST_NAME = "Личный список"
     }
 
+    private suspend fun receiptApiCall(args: JsonObject): String = withContext(Dispatchers.IO) {
+        val token = api().auth.currentAccessTokenOrNull()
+            ?: throw com.mok.buylist.data.ReceiptApiException("Войдите в аккаунт для получения чеков")
+        val connection = java.net.URL(BuildConfig.SUPABASE_URL + "/functions/v1/receipt-api").openConnection() as java.net.HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10000
+            connection.readTimeout = 45000
+            connection.doOutput = true
+            connection.useCaches = false
+            connection.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Content-Type", "application/json")
+            val payload = args.toString().toByteArray(Charsets.UTF_8)
+            connection.setFixedLengthStreamingMode(payload.size)
+            connection.outputStream.use { it.write(payload) }
+            val status = connection.responseCode
+            if (status !in 200..299) throw com.mok.buylist.data.ReceiptApiException(when (status) {
+                401 -> "Войдите в аккаунт для получения чеков"
+                403 -> "Недостаточно прав"
+                409 -> "Администратор ещё не настроил API проверки чека"
+                429 -> "Лимит запросов исчерпан. Повторите позже"
+                else -> "Сервис проверки чеков недоступен"
+            })
+            connection.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (output.size() + n > 2_000_000) throw com.mok.buylist.data.ReceiptApiException("Ответ слишком большой")
+                    output.write(buffer, 0, n)
+                }
+                output.toString("UTF-8")
+            }
+        } finally { connection.disconnect() }
+    }
+
+    suspend fun receiptApiConfigured(): Boolean {
+        if (!configured || api().auth.currentAccessTokenOrNull() == null) return false
+        return Json.parseToJsonElement(receiptApiCall(buildJsonObject { put("action", "status") })).jsonObject.flag("configured")
+    }
+
+    suspend fun setReceiptApiToken(token: String?) {
+        check(directory.value.me?.let { it.admin && it.active } == true)
+        receiptApiCall(buildJsonObject {
+            put("action", if (token == null) "remove" else "save")
+            if (token != null) put("token", token.trim())
+        })
+    }
+
+    suspend fun fetchSharedReceipt(qr: com.mok.buylist.data.FiscalQr): com.mok.buylist.data.ReceiptDocument =
+        com.mok.buylist.data.parseReceiptApiResponse(receiptApiCall(buildJsonObject { put("action", "fetch"); put("qr", qr.raw) }), qr)
+
     private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {}): String = withContext(Dispatchers.IO) {
         val token = requireNotNull(api().auth.currentAccessTokenOrNull())
         val connection = java.net.URL(BuildConfig.SUPABASE_URL + "/rest/v1/rpc/" + method).openConnection() as java.net.HttpURLConnection

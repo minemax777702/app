@@ -24,7 +24,7 @@ internal fun ReceiptApiSettingsSheet(configured: Boolean, onDismiss: () -> Unit,
         title = { SheetHeader("API проверки чека") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (configured) "Токен сохранён на устройстве." else "Получите личный API-токен в разделе «Справка» личного кабинета ProverkaCheka.",
+                Text(if (configured) "API настроен для всех пользователей." else "Укажите общий API-токен ProverkaCheka. Он хранится на сервере и доступен только сервису проверки чеков.",
                     color = p.textSecondary, fontSize = 13.sp)
                 FreshCutSecondaryButton("Открыть сервис", onOpenService, enabled = !busy)
                 SheetTextField(token, { token = it.take(1024); error = false }, if (configured) "Новый API-токен" else "API-токен",

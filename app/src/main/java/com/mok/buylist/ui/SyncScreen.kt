@@ -115,8 +115,9 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
     var showBackup by rememberSaveable { mutableStateOf(false) }
     var showReceiptApi by remember(receiptViewModel) { mutableStateOf(false) }
     var receiptApiConfigured by remember(receiptViewModel) { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(receiptViewModel) {
-        receiptApiConfigured = try { receiptViewModel?.hasReceiptApiToken() }
+    LaunchedEffect(isAdmin, receiptViewModel) {
+        if (!isAdmin) { showReceiptApi = false; receiptApiConfigured = null; return@LaunchedEffect }
+        receiptApiConfigured = try { app.cloud.receiptApiConfigured() }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { null }
     }
@@ -210,7 +211,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
                         if (address.isBlank()) "Адрес не выбран" else address, { showAddress = true })
                     ProfileMenuRow(R.drawable.ic_download_update, "Обновления приложения",
                         "Версия ${installedVersion.name}", { activity?.openUpdates() })
-                    if (receiptViewModel != null) ProfileMenuRow(R.drawable.ic_receipt, "API проверки чека",
+                    if (isAdmin) ProfileMenuRow(R.drawable.ic_receipt, "API проверки чека",
                         if (receiptApiConfigured == true) "Подключено" else if (receiptApiConfigured == false) "Не настроено" else "Настройки подключения",
                         { showReceiptApi = true })
                     FreshCutSectionTitle("Данные", Modifier.padding(top = 8.dp))
@@ -262,11 +263,11 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
         confirmButton = null,
     )
 
-    if (showReceiptApi && receiptViewModel != null) ReceiptApiSettingsSheet(receiptApiConfigured == true,
+    if (showReceiptApi && isAdmin) ReceiptApiSettingsSheet(receiptApiConfigured == true,
         onDismiss = { showReceiptApi = false },
         onOpenService = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://proverkacheka.com/"))) } },
-        onSave = { token -> receiptViewModel.saveReceiptApiToken(token); receiptApiConfigured = true },
-        onRemove = { receiptViewModel.removeReceiptApiToken(); receiptApiConfigured = false })
+        onSave = { token -> app.cloud.setReceiptApiToken(token); receiptApiConfigured = true },
+        onRemove = { app.cloud.setReceiptApiToken(null); receiptApiConfigured = false })
     if (showAddress) LentaSettings { showAddress = false }
     if (state.pendingCloudRestore && restoreAvailable) AppSheet(
         onDismissRequest = controller::cancelRestore, containerColor = p.sheet,
