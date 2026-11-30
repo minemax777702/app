@@ -263,8 +263,7 @@ internal fun AppUpdateSheet(onClose: () -> Unit) {
                         AppUpdater.selectChannel(context, channel)
                     }
                 })
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.cardRadius)).background(p.card).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppCard(inset = UiMetrics.sectionGap) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -324,12 +323,12 @@ internal fun AppUpdateSheet(onClose: () -> Unit) {
                     } else if (checking || installing) FreshCutProgress(null)
                     if (downloadCancelled && !downloading) Text("Обновление можно скачать повторно.",
                         color = p.textSecondary, fontSize = 14.sp)
-                    error?.let { UpdateInlineNotice(it, warning = true) }
+                    error?.let { AppInlineNotice(it, warning = true) }
                     if (!busy && error != null && update == null && ready == null)
                         FreshCutSecondaryButton("Повторить проверку", { checking = true; attempt++ })
                 }
                 if (notificationsEnabled && !notificationsAllowed)
-                    UpdateInlineNotice("Разрешите уведомления в настройках Android", warning = false)
+                    AppInlineNotice("Разрешите уведомления в настройках Android", warning = false)
                 if (changelogOpen && notes != null) {
                     FreshCutSectionTitle("Что нового")
                     ReleaseChangelog(notes.changelog)
@@ -353,7 +352,7 @@ internal fun AppUpdateSheet(onClose: () -> Unit) {
                             onClick = { expandedHistory = if (expandedHistory == entry.version.code) null else entry.version.code })
                         if (expandedHistory == entry.version.code) ReleaseChangelog(entry.changelog)
                     }
-                    historyError?.let { UpdateInlineNotice(it, warning = true) }
+                    historyError?.let { AppInlineNotice(it, warning = true) }
                     if (historyLoading) FreshCutProgress(null)
                     else if (historyMore) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                         FreshCutToolbarAction(if (historyError != null) R.drawable.ic_sync else R.drawable.ic_chevron_down,
@@ -369,27 +368,11 @@ internal fun AppUpdateSheet(onClose: () -> Unit) {
     )
 }
 
-/** Solid rounded track and fill; no Material stop dot or gap. */
-@Composable
-private fun UpdateInlineNotice(message: String, warning: Boolean) {
-    val p = LocalPalette.current
-    val tint = if (warning) p.error else p.textSecondary
-    val shape = RoundedCornerShape(UiMetrics.nestedRadius)
-    Row(Modifier.fillMaxWidth().clip(shape).background(tint.copy(alpha = 0.08f))
-        .border(1.dp, tint.copy(alpha = 0.16f), shape).padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(painterResource(R.drawable.ic_info), null, Modifier.size(18.dp), tint = tint)
-        Text(message, Modifier.weight(1f), color = if (warning) tint else p.text,
-            fontSize = 13.sp, lineHeight = 18.sp)
-    }
-}
-
 @Composable
 private fun ReleaseChangelog(raw: String) {
     val p = LocalPalette.current
     val lines = remember(raw) { com.mok.buylist.update.releaseChangelogLines(raw) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.compactCardRadius)).background(p.card).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    AppCard(radius = UiMetrics.compactCardRadius, inset = UiMetrics.sectionGap, gap = UiMetrics.compactGap) {
         if (lines.isEmpty()) Text("Описание изменений отсутствует.", color = p.textSecondary, fontSize = 13.sp)
         else lines.forEach { line ->
             Text(line, color = p.text, fontSize = 13.sp, lineHeight = 19.sp)

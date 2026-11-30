@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,8 +79,21 @@ internal fun FreshCutEmptyState(
     modifier: Modifier = Modifier,
     description: String? = null,
     fillAvailable: Boolean = true,
+    compact: Boolean = false,
 ) {
     val p = LocalPalette.current
+    if (compact) {
+        Column(modifier.fillMaxWidth().padding(vertical = UiMetrics.gap),
+            verticalArrangement = Arrangement.spacedBy(UiMetrics.tightGap),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(painterResource(icon), null, Modifier.size(24.dp), tint = p.textSecondary)
+            Text(title, color = p.textSecondary, style = UiTextStyles.bodySmall,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            if (!description.isNullOrBlank()) Text(description, color = p.textSecondary,
+                style = UiTextStyles.caption, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        return
+    }
     val bounds = if (fillAvailable) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
     BoxWithConstraints(modifier.then(bounds)) {
         val viewport = if (fillAvailable && constraints.hasBoundedHeight) {
@@ -469,10 +483,11 @@ internal fun FreshCutStatusCard(
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.cardRadius))
             .background(p.card).border(1.dp, p.line, RoundedCornerShape(UiMetrics.cardRadius))
-            .padding(16.dp),
+            .padding(UiMetrics.cardInset),
         verticalArrangement = Arrangement.spacedBy(UiMetrics.gap),
     ) {
-        Text(title, color = if (warning) p.error else p.text, style = UiTextStyles.sectionTitle)
+        Text(title, color = if (warning) p.error else p.text, style = UiTextStyles.sectionTitle,
+            modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
         Text(description, color = p.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
         FreshCutSecondaryButton(actionLabel, onAction, enabled = enabled)
     }
@@ -492,11 +507,11 @@ internal fun FreshCutLoading(
     Box(modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
         if (compact) Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-            androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), color = p.textSecondary, strokeWidth = 2.dp)
+            AppSpinner(20.dp)
             Text(message, color = p.textSecondary, fontSize = 13.sp)
         } else Column(horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(UiMetrics.sectionGap)) {
-            androidx.compose.material3.CircularProgressIndicator(Modifier.size(32.dp), color = p.textSecondary, strokeWidth = 3.dp)
+            AppSpinner(32.dp, strokeWidth = 3.dp)
             Text(message, color = p.textSecondary, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
@@ -519,7 +534,7 @@ internal fun FreshCutSyncStatus(pending: Int, status: String?, syncing: Boolean,
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = onRetry, enabled = !syncing && status != "Доступ отключён",
             modifier = Modifier.heightIn(min = UiMetrics.touchTarget)) {
-            if (syncing) androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = p.textSecondary, strokeWidth = 2.dp)
+            if (syncing) AppSpinner(16.dp)
             else Icon(painterResource(if (status == null) R.drawable.ic_sync else R.drawable.ic_info), null,
                 Modifier.size(18.dp), tint = p.textSecondary)
             Spacer(Modifier.width(6.dp))

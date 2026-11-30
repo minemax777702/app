@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -91,7 +92,8 @@ internal fun SheetSaveAction(
 
 @Composable
 internal fun SheetFormError(message: String?) {
-    if (!message.isNullOrBlank()) Text(message, color = LocalPalette.current.error, style = UiTextStyles.bodySmall)
+    if (!message.isNullOrBlank()) Text(message, color = LocalPalette.current.error, style = UiTextStyles.bodySmall,
+        modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
 }
 
 /** Единая нижняя панель редактирования: равные колонки и размеры касания. */

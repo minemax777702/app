@@ -60,8 +60,8 @@ fun LentaSettings(onDismiss: () -> Unit) {
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SheetTextField(address, { address = it.take(500) }, "Город, улица и дом")
         } },
-        confirmButton = { SheetActionButton(enabled = address.trim() != selection.address, onClick = { app.lentaAddressSettings.save(selection.account,address); app.cloud.signal(); onDismiss() }) { Text("Сохранить", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold) } },
-        dismissButton = { SheetActionButton(onClick = onDismiss) { Text("Отмена", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold) } })
+        confirmButton = { SheetSaveAction(valid = address.trim() != selection.address, busy = false,
+            onSave = { app.lentaAddressSettings.save(selection.account,address); app.cloud.signal(); onDismiss() }) })
 }
 
 @Composable

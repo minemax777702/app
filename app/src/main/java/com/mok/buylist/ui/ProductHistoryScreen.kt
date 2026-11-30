@@ -503,9 +503,9 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                 }
             },
             confirmButton = {
-                SheetActionButton(
-                    enabled = !savingPurchase && validAmount && (purchasePrice.isBlank() || parsed != null),
-                    onClick = {
+                SheetSaveAction(
+                    valid = validAmount && (purchasePrice.isBlank() || parsed != null),
+                    busy = savingPurchase, label = "Сохранить изменения", onSave = {
                         savingPurchase = true
                         viewModel.amendPurchase(row.id, parsed,
                             if (fixedLenta) "Лента" else purchaseStore?.name.orEmpty(),
@@ -516,7 +516,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                             else purchaseError = error
                         }
                     },
-                ) { Text("Сохранить изменения") }
+                )
             },
         )
     }

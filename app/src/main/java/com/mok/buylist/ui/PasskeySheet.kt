@@ -98,16 +98,9 @@ internal fun PasskeySettingsSheet(api: CloudPasskeys, activity: Activity, onClos
                 }
             }
             if(error!=null) {
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.cardRadius))
-                        .background(p.card).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(stringResource(R.string.passkey_error_title), color = p.error, fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    Text(error.orEmpty(), color = p.text, fontSize = 14.sp)
-                    FreshCutSecondaryButton(stringResource(R.string.passkey_retry), { scope.launch { refresh() } }, enabled = !busy)
-                }
+                FreshCutStatusCard(stringResource(R.string.passkey_error_title), error.orEmpty(),
+                    stringResource(R.string.passkey_retry), { scope.launch { refresh() } },
+                    warning = true, enabled = !busy)
             } else {
                 PasskeyAction(stage,true,enabled=!busy) {
                     stage=PasskeyStage.PREPARING

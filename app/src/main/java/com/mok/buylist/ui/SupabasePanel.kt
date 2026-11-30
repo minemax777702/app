@@ -195,7 +195,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                         if(row.group!=null) "Группа · ${group.orEmpty()}" else "Личный · ${owner.orEmpty()}",
                         onClick={editingList=row;newListGroup=null;listSheet=true}, grouped = true)
                 }
-                if(rows.isEmpty()) Text("Списки не найдены",color=p.textSecondary,fontSize=13.sp)
+                if(rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_list_check, "Списки не найдены", fillAvailable = false, compact = true)
                 if(rows.size>adminLimit) FreshCutSecondaryButton("Показать ещё · ${rows.size-adminLimit}",{adminLimit+=20})
             }
             !adminOnly && selectedTab == 0 -> {
@@ -219,7 +219,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 }
                 if (adminOnly) FreshCutEntityList(rows.take(adminLimit), groupRow)
                 else rows.forEach { groupRow(it) }
-                if(adminOnly && rows.isEmpty()) Text("Группы не найдены",color=p.textSecondary,fontSize=13.sp)
+                if(adminOnly && rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_group, "Группы не найдены", fillAvailable = false, compact = true)
                 if(adminOnly && rows.size>adminLimit) FreshCutSecondaryButton("Показать ещё · ${rows.size-adminLimit}",{adminLimit+=20})
                 if(!adminOnly) FreshCutCreateAction("Создать группу",{editingGroup=null;addingMembers=false;groupSheet=true},enabled=!busy)
             }
@@ -231,7 +231,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 FreshCutEntityList(rows.take(adminLimit)) { row ->
                     AdminUserRow(row, onClick = if (me.id != row.id) {{ person = row }} else null)
                 }
-                if(rows.isEmpty()) Text("Пользователи не найдены",color=p.textSecondary,fontSize=13.sp)
+                if(rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_user_round, "Пользователи не найдены", fillAvailable = false, compact = true)
                 if(rows.size>adminLimit) FreshCutSecondaryButton("Показать ещё · ${rows.size-adminLimit}",{adminLimit+=20})
             }
         }
@@ -248,7 +248,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         var title by remember { mutableStateOf(me.name) }
         AppSheet(onDismissRequest={editName=false},hasUnsavedChanges=title.trim()!=me.name,required=busy,containerColor=p.sheet,title={SheetHeader("Профиль")},text={
             SheetTextField(title,{title=it.take(50)},"Имя")
-        },confirmButton={SheetActionButton(onClick={ perform{cloud.renameSelf(title);notify("Имя профиля изменено");editName=false} },enabled=!busy && title.isNotBlank() && title.trim()!=me.name){Text("Сохранить")}})
+        },confirmButton={SheetSaveAction(onSave={ perform{cloud.renameSelf(title);notify("Имя профиля изменено");editName=false} },valid=title.isNotBlank() && title.trim()!=me.name,busy=busy)})
     }
     if(listSheet) {
         val row=editingList
@@ -529,7 +529,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                         "Показать ещё · ${availableGroups.size - groupLimit}", { groupLimit += 10 }, enabled = !busy)
                 }
             }
-        },confirmButton={SheetActionButton(onClick={perform{if (profileChanged) cloud.updatePerson(row.id,personName,admin,active); if (groupsChanged) cloud.savePersonGroups(row.id, initialGroups, chosenGroups);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},enabled=!busy && personChanged && personName.isNotBlank()){Text("Сохранить")}})
+        },confirmButton={SheetSaveAction(onSave={perform{if (profileChanged) cloud.updatePerson(row.id,personName,admin,active); if (groupsChanged) cloud.savePersonGroups(row.id, initialGroups, chosenGroups);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},valid=personChanged && personName.isNotBlank(),busy=busy)})
     }
     revokePerson?.let { target ->
         AppSheet(onDismissRequest={if(!busy) revokePerson=null},required=busy,containerColor=p.sheet,
