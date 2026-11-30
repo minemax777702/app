@@ -86,6 +86,7 @@
       "stores",
       "shopping",
       "catalog",
+      "archive",
       "stats"
     ],
     "ArchiveScreen.kt": [
@@ -182,11 +183,14 @@
       "profile"
     ],
     "AppCard.kt": [
-      "stats",
-      "catalog",
-      "archive",
       "shopping",
-      "profile"
+      "catalog",
+      "stores",
+      "archive",
+      "stats",
+      "profile",
+      "groups",
+      "onboarding"
     ],
     "ProductSearchField.kt": [
       "shopping",
@@ -206,9 +210,11 @@
       "shopping",
       "catalog",
       "stores",
-      "groups",
+      "archive",
+      "stats",
       "profile",
-      "archive"
+      "groups",
+      "onboarding"
     ],
     "AppQuantityControl.kt": [
       "shopping"
@@ -220,7 +226,8 @@
       "archive",
       "stats",
       "profile",
-      "groups"
+      "groups",
+      "onboarding"
     ],
     "AppStates.kt": [
       "shopping",
@@ -252,6 +259,16 @@
       "catalog",
       "archive",
       "stats"
+    ],
+    "UiFormat.kt": [
+      "shopping",
+      "catalog",
+      "stores",
+      "archive",
+      "stats",
+      "profile",
+      "groups",
+      "onboarding"
     ]
   },
   "files": {
@@ -264,50 +281,6 @@
     "NotificationsScreen.kt": [
       "notifications-populated"
     ],
-    "AppRowText.kt": [
-      "notifications-populated",
-      "administration",
-      "admin-user",
-      "admin-groups"
-    ],
-    "ProductSearchField.kt": [
-      "add",
-      "archive-product-picker",
-      "receipt-missing",
-      "administration",
-      "admin-user",
-      "admin-groups",
-      "store-product-picker",
-      "store-product-picker-no-results",
-      "catalog-populated",
-      "group-add-member",
-      "group-detail"
-    ],
-    "AppQuantityControl.kt": [
-      "shopping-populated"
-    ],
-    "AppSelectionControls.kt": [
-      "receipt-missing",
-      "receipt-create-preview",
-      "admin-user",
-      "updates",
-      "custom-product",
-      "archive-edit",
-      "stats-filters"
-    ],
-    "AppStates.kt": [
-      "security",
-      "updates",
-      "administration",
-      "admin-user",
-      "admin-groups",
-      "profile-admin-receipt-api"
-    ],
-    "ProductPickerSheet.kt": [
-      "add",
-      "archive-product-picker",
-      "receipt-missing"
-    ],
     "PriceChart.kt": [
       "product-detail"
     ],
@@ -316,10 +289,6 @@
     ],
     "ShoppingItemRow.kt": [
       "shopping-populated"
-    ],
-    "AppMetricCard.kt": [
-      "product-detail",
-      "statistics-populated"
     ]
   },
   "declarations": {
@@ -649,9 +618,6 @@
     "app/src/main/java/com/mok/buylist/ui/LentaSearchController.kt": "search",
     "supabase/functions/receipt-api/index.ts": "receipt_api",
     "supabase/migrations/20261130110434_shared_receipt_api_config.sql": "receipt_api",
-    "app/src/uiCapture/assets/capture-receipt.json": "receipt_api",
-    "app/src/main/java/com/mok/buylist/ui/ProductSearchField.kt": "search",
-    "app/src/main/java/com/mok/buylist/ui/LocalProductSearchIndex.kt": "search",
-    "app/src/main/java/com/mok/buylist/ui/AppCard.kt": "receipt_ui"
+    "app/src/uiCapture/assets/capture-receipt.json": "receipt_api"
   }
 }

@@ -118,7 +118,10 @@ def unit_affected(path, migration=False):
 # top-level declaration bodies (including annotations and signatures), not diff hunk
 # headings. New and removed unambiguous declarations are traced in both
 # revisions. Unclassified imports, overloads and unknown callers remain conservative.
-SHARED_UI = {"FreshCutComponents.kt", "AppSheet.kt", "AppDropdownMenu.kt"}
+SHARED_UI = {"FreshCutComponents.kt", "AppSheet.kt", "AppDropdownMenu.kt",
+             "AppCard.kt", "AppRowText.kt", "AppSelectionControls.kt", "AppStates.kt",
+             "ProductSearchField.kt", "ProductPickerSheet.kt", "AppMetricCard.kt",
+             "AppQuantityControl.kt", "LocalProductSearchIndex.kt", "UiFormat.kt"}
 TOP_LEVEL = re.compile(r"(?m)^(?:(?:internal|private|public|protected|inline|suspend|tailrec|operator|infix|data|sealed|abstract|open|final|value|enum|annotation|const|lateinit|actual|expect)\s+)*(?:fun\s+(?:<[^>\n]+>\s*)?|(?:class|object|interface|typealias|val|var)\s+)([A-Za-z_]\w*)\b")
 # Only known, explicitly named, non-operator Compose symbols may be localized.
 # Never treat arbitrary extension, alias or star imports as harmless.

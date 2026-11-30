@@ -164,7 +164,7 @@ internal fun StoresScreen(
             FreshCutCreateAction("Добавить магазин", { shopName = ""; error = null; creating = true },
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         } else {
-            val entries = remember(store.id, currentProducts, products, lenta, custom, storeLinks, address, identities, stores) {
+            val entries = remember(store.id, currentProducts, products, lenta, custom, storeLinks, address, identities, stores, priceIndex) {
                 val history = products.filter { it.storeId == store.id }
                     .groupBy { identities[it.productKey] ?: it.productKey }
                 val catalogByKey = lenta.associateBy { "lenta:${it.id}" }

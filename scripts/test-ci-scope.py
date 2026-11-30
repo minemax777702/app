@@ -19,6 +19,18 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("notifications-populated", scope.UI["shopping"])
         self.assertIn("group-list-edit", scope.UI["groups"])
 
+    def test_shared_refactor_components_not_narrowed_by_stale_registry(self):
+        names = {"AppCard.kt", "AppRowText.kt", "AppSelectionControls.kt", "AppStates.kt",
+                 "ProductSearchField.kt", "ProductPickerSheet.kt", "AppMetricCard.kt",
+                 "AppQuantityControl.kt", "LocalProductSearchIndex.kt", "UiFormat.kt"}
+        for name in names:
+            self.assertIn(name, scope.SHARED_UI)
+            self.assertNotIn(name, scope.CONFIG["files"])
+            self.assertNotIn(scope.BASE + "ui/" + name, scope.CONFIG["path_domains"])
+        with patch.object(scope, "shared_ui_affected", return_value={"shopping", "groups"}):
+            self.assertEqual(scope.scenario_affected(scope.BASE + "ui/AppCard.kt", BASE, HEAD),
+                             set(scope.UI["shopping"] + scope.UI["groups"]))
+
     def test_new_receipt_scenarios_are_registered_and_auth_required(self):
         new = {"receipt-review", "receipt-missing", "archive-barcodes", "receipt-import", "receipt-create-preview"}
         self.assertTrue(new <= scope.SCENARIOS)

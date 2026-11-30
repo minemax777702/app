@@ -4,6 +4,11 @@ on:
   push:
     branches: [refactor/ui-unification]
   workflow_dispatch:
+    inputs:
+      verify:
+        description: Run focused refactor regression tests after APK upload
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,7 +19,7 @@ jobs:
     if: github.ref == 'refs/heads/refactor/ui-unification' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apk]'))
     concurrency:
       group: ui-refactor-apk-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -104,13 +109,6 @@ jobs:
           test -s app/build/outputs/mapping/release/mapping.txt
           bytes="$(stat -c %s app/build/outputs/apk/release/app-release.apk)"
           echo "Signed optimized Release APK: $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload R8 mapping
-        uses: actions/upload-artifact@v6
-        with:
-          name: ui-refactor-r8-mapping
-          path: app/build/outputs/mapping/release/mapping.txt
-          if-no-files-found: error
-          retention-days: 90
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
@@ -118,4 +116,31 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
-
+      - name: Upload R8 mapping
+        uses: actions/upload-artifact@v6
+        with:
+          name: ui-refactor-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 90
+      - name: Focused UI refactor regression tests
+        if: inputs.verify == true || contains(github.event.head_commit.message, '[verify]')
+        shell: bash
+        run: |
+          python3 scripts/test-ci-scope.py
+          ./gradlew :app:testDebugUnitTest --build-cache --stacktrace \
+            --tests com.mok.buylist.UiFormatTest \
+            --tests com.mok.buylist.ui.LocalProductSearchIndexTest \
+            --tests com.mok.buylist.ui.ProductStorePriceSummaryTest \
+            --tests com.mok.buylist.ui.StoreCatalogMembershipTest \
+            --tests com.mok.buylist.ui.SwipeCommitTest \
+            --tests com.mok.buylist.data.MultiReceiptTest \
+            --tests com.mok.buylist.data.ReceiptRegressionTest
+      - name: Upload focused test results
+        if: always() && (inputs.verify == true || contains(github.event.head_commit.message, '[verify]'))
+        uses: actions/upload-artifact@v6
+        with:
+          name: ui-refactor-test-results
+          path: app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+          retention-days: 14
