@@ -1,0 +1,343 @@
+{
+  "groups": {
+    "SupabasePanel.kt": [
+      "groups"
+    ],
+    "AdminDashboard.kt": [
+      "groups"
+    ],
+    "McpDiagnosticPanel.kt": [
+      "groups"
+    ],
+    "PasskeySheet.kt": [
+      "profile",
+      "onboarding",
+      "groups"
+    ],
+    "ProfileDialog.kt": [
+      "profile",
+      "onboarding",
+      "groups"
+    ],
+    "SyncScreen.kt": [
+      "profile",
+      "onboarding",
+      "groups"
+    ],
+    "AppUpdateSheet.kt": [
+      "profile"
+    ],
+    "ThemeSheet.kt": [
+      "profile"
+    ],
+    "ShoppingScreen.kt": [
+      "shopping",
+      "catalog",
+      "archive",
+      "stats",
+      "profile",
+      "groups",
+      "stores",
+      "onboarding"
+    ],
+    "AddItemSheet.kt": [
+      "shopping",
+      "catalog"
+    ],
+    "ItemDetailsSheet.kt": [
+      "shopping",
+      "catalog"
+    ],
+    "CustomProductCreationSheet.kt": [
+      "shopping",
+      "catalog",
+      "stores"
+    ],
+    "CustomProductPreviews.kt": [
+      "shopping",
+      "catalog",
+      "stores",
+      "archive",
+      "stats"
+    ],
+    "ProductsScreen.kt": [
+      "catalog",
+      "stores"
+    ],
+    "ProductHistoryScreen.kt": [
+      "catalog",
+      "archive",
+      "stats"
+    ],
+    "StoresScreen.kt": [
+      "stores",
+      "catalog"
+    ],
+    "StoreSelectField.kt": [
+      "stores",
+      "shopping",
+      "catalog"
+    ],
+    "StoreCatalogMembership.kt": [
+      "stores",
+      "catalog"
+    ],
+    "ProductStorePriceSummary.kt": [
+      "stores",
+      "shopping",
+      "catalog",
+      "stats"
+    ],
+    "ArchiveScreen.kt": [
+      "archive",
+      "stats"
+    ],
+    "ArchiveEditScreen.kt": [
+      "archive"
+    ],
+    "ArchiveBarcodeScreen.kt": [
+      "archive"
+    ],
+    "ReceiptPrintScreen.kt": [
+      "archive"
+    ],
+    "ReceiptReviewScreen.kt": [
+      "archive"
+    ],
+    "ReceiptCreateScreen.kt": [
+      "archive"
+    ],
+    "ReceiptQrActions.kt": [
+      "archive"
+    ],
+    "ReceiptApiSettingsSheet.kt": [
+      "profile"
+    ],
+    "ArchiveBuyers.kt": [
+      "archive",
+      "stats"
+    ],
+    "ArchiveFormat.kt": [
+      "archive",
+      "stats"
+    ],
+    "StatsScreen.kt": [
+      "stats"
+    ],
+    "Stats.kt": [
+      "stats"
+    ],
+    "UserStats.kt": [
+      "stats"
+    ],
+    "ExpenseStats.kt": [
+      "stats"
+    ],
+    "ExpenseStatsPanel.kt": [
+      "stats"
+    ],
+    "ExtendedPurchaseStats.kt": [
+      "stats"
+    ],
+    "LentaUi.kt": [
+      "shopping",
+      "catalog",
+      "stores"
+    ],
+    "LentaSearchController.kt": [
+      "shopping",
+      "catalog",
+      "stores"
+    ],
+    "ProductSearchSort.kt": [
+      "shopping",
+      "catalog"
+    ],
+    "SwipeCommit.kt": [
+      "shopping"
+    ],
+    "NotificationsScreen.kt": [
+      "shopping"
+    ],
+    "BarcodeScannerSheet.kt": [
+      "shopping",
+      "catalog",
+      "stores"
+    ],
+    "VoiceInput.kt": [
+      "shopping"
+    ],
+    "SettingsScreen.kt": [
+      "catalog",
+      "stores",
+      "profile"
+    ]
+  },
+  "files": {
+    "AppUpdateSheet.kt": [
+      "updates"
+    ],
+    "ThemeSheet.kt": [
+      "theme"
+    ],
+    "NotificationsScreen.kt": [
+      "notifications-populated"
+    ]
+  },
+  "declarations": {
+    "ArchiveScreen.kt": {
+      "ArchiveScreen": [
+        "archive-populated"
+      ],
+      "ArchiveCard": [
+        "archive-expanded"
+      ],
+      "ArchiveItemRow": [
+        "archive-expanded"
+      ],
+      "ArchiveProductDetails": [
+        "archive-expanded",
+        "product-detail"
+      ],
+      "EmptyArchive": [
+        "archive"
+      ],
+      "PREVIEW_ITEMS": [
+        "archive-populated"
+      ],
+      "SubScreenHeader": [
+        "product-detail",
+        "group-detail",
+        "store-detail"
+      ],
+      "HeaderButton": [
+        "profile",
+        "archive-populated",
+        "product-detail",
+        "group-detail",
+        "store-detail"
+      ],
+      "durationText": [
+        "archive-expanded",
+        "statistics-populated"
+      ]
+    },
+    "ProductsScreen.kt": {
+      "ProductsScreen": [
+        "catalog-populated"
+      ],
+      "ProductSearch": [
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results"
+      ]
+    },
+    "ShoppingScreen.kt": {
+      "ShoppingQuickActions": [
+        "shopping-populated"
+      ],
+      "Header": [
+        "shopping-populated"
+      ],
+      "ProgressRow": [
+        "shopping-populated"
+      ],
+      "ThemeToggle": [
+        "shopping-populated"
+      ],
+      "ToggleIcon": [
+        "shopping-populated"
+      ],
+      "ItemRow": [
+        "shopping-populated"
+      ],
+      "SwipeToRemove": [
+        "shopping-populated"
+      ],
+      "SwipeBackground": [
+        "shopping-populated"
+      ],
+      "RowShape": [
+        "shopping-populated"
+      ],
+      "ItemRowContent": [
+        "shopping-populated"
+      ],
+      "ShoppingRowActions": [
+        "shopping-populated"
+      ],
+      "FreshCutQuantityButton": [
+        "shopping-populated"
+      ],
+      "EmptyState": [
+        "shopping"
+      ],
+      "AddButton": [
+        "shopping-populated"
+      ],
+      "FreshCutTab": [
+        "shopping-populated",
+        "catalog-populated",
+        "archive-populated",
+        "statistics-populated",
+        "profile"
+      ]
+    },
+    "FreshCutComponents.kt": {
+      "FreshCutRootHeader": [
+        "profile",
+        "catalog-populated",
+        "archive-populated"
+      ],
+      "FreshCutSegments": [
+        "catalog-populated",
+        "statistics-populated",
+        "store-product-picker"
+      ]
+    },
+    "SyncScreen.kt": {
+      "SyncScreen": [
+        "profile",
+        "authenticated",
+        "administration",
+        "account"
+      ],
+      "ProfileMenuRow": [
+        "profile",
+        "backup"
+      ],
+      "SyncAction": [
+        "profile"
+      ]
+    },
+    "StatsScreen.kt": {
+      "StatsScreen": [
+        "statistics-populated"
+      ],
+      "EmptyStats": [
+        "statistics"
+      ],
+      "HistoryButton": [
+        "statistics-populated"
+      ],
+      "UserChip": [
+        "statistics-populated"
+      ],
+      "Card": [
+        "statistics-populated"
+      ],
+      "NumberCard": [
+        "statistics-populated"
+      ],
+      "TripCard": [
+        "statistics-populated"
+      ],
+      "WeeksCard": [
+        "stats-trend-populated"
+      ],
+      "PeriodChip": [
+        "statistics-populated"
+      ]
+    }
+  }
+}

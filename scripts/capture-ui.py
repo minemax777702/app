@@ -329,24 +329,28 @@ def capture_authenticated():
     if not capture("authenticated", ("Группы",)):
         return
     AUTHENTICATED.add(theme)
-    if wants("authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups"):
+    if wants("cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user"):
         if route("cloud-groups", ("Группы",), ("Семья","Дача","Пустая группа")):
-            if route("group-detail", ("Семья",), ("Участники · 2","Мария")):
-                if route("group-remove-member-confirm", ("Исключить из группы",), ("Исключить участника?",)):
+            if wants("group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user") and route("group-detail", ("Семья",), ("Участники · 2","Мария")):
+                if wants("group-remove-member-confirm") and route("group-remove-member-confirm", ("Исключить из группы",), ("Исключить участника?",)):
                     # Closing confirmation must return to the still-open group editor.
                     close_sheet()
                     wait_visible("Добавить участников")
-                if route("group-add-member", ("Добавить участников",), ("Добавить участников",)):
-                    child("group-create-user", ("Создать пользователя",), ("Новый пользователь",))
+                if wants("group-add-member", "group-create-user") and route("group-add-member", ("Добавить участников",), ("Добавить участников",)):
+                    if wants("group-create-user"):
+                        child("group-create-user", ("Создать пользователя",), ("Новый пользователь",))
                     close_sheet()
                 if wants("group-list-edit"):
                     route("group-list-edit", ("Покупки на неделю",), ("Видимость участников", "Сохранить"))
                 back()
+    if wants("administration", "admin-user", "admin-groups"):
         start()
         tap("Профиль")
         if route("administration", ("Администрирование",), ("Пользователи","Группы")):
-            child("admin-user", ("Мария",), ("Роль","Доступ","Группы"))
-            route("admin-groups", ("Группы",), ("Семья","Дача"))
+            if wants("admin-user"):
+                child("admin-user", ("Мария",), ("Роль","Доступ","Группы"))
+            if wants("admin-groups"):
+                route("admin-groups", ("Группы",), ("Семья","Дача"))
     if wants("security"):
         start()
         tap("Профиль")
@@ -372,45 +376,51 @@ def capture_authenticated():
     if wants("catalog-populated", "product-detail"):
         start()
         if route("catalog-populated", ("Товары",), ("Молоко 1,4 л","Хлеб ржаной","Яблоки")):
-            child("product-detail", ("Молоко 1,4 л",), ("Молоко 1,4 л",))
+            if wants("product-detail"):
+                child("product-detail", ("Молоко 1,4 л",), ("Молоко 1,4 л",))
     if wants("store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product"):
         start()
         if tap("Товары") and tap("Магазины"):
             if route("store-detail", ("Магнит",), ("Молоко 1,4 л", "Хлеб ржаной")):
-                if route("store-product-picker", ("Добавить товар",), ("Товар магазина",)):
-                    if route("store-product-price", ("Молоко 1,4 л",), ("Цена в магазине",)):
-                        close_sheet()
-                    else:
-                        close_sheet()
-                if tap("Добавить товар"):
+                if wants("store-product-picker", "store-product-price") and route("store-product-picker", ("Добавить товар",), ("Товар магазина",)):
+                    if wants("store-product-price"):
+                        route("store-product-price", ("Молоко 1,4 л",), ("Цена в магазине",))
+                    close_sheet()
+                if wants("store-product-picker-no-results", "store-custom-product") and tap("Добавить товар"):
                     if fill_field(0, "zzzznotfound"):
                         ime = shell("dumpsys", "input_method")
                         if re.search(r"mInputShown=true|mIsInputViewShown=true|isInputViewShown=true", ime):
                             back()
                         capture("store-product-picker-no-results", ("Товары не найдены",))
-                    if tap("Создать свой товар"):
+                    if wants("store-custom-product") and tap("Создать свой товар"):
                         capture("store-custom-product", ("Свой товар",))
                         # Cancel returns to the picker, not the store detail.
                         close_sheet()
                         wait_visible("Товар магазина")
                     close_sheet()
                 # Always record the actual removal confirmation, or a failed route.
-                if wait_visible("Действия с ценой") and tap("Действия с ценой"):
-                    child("store-remove-product", ("Убрать из магазина",), ("Убрать товар из магазина?",))
-                else:
-                    records.append(dict(theme=theme, screen="store-remove-product", status="not_reached",
-                                        reason="Store detail price actions unavailable after closing picker"))
+                if wants("store-remove-product"):
+                    if wait_visible("Действия с ценой") and tap("Действия с ценой"):
+                        child("store-remove-product", ("Убрать из магазина",), ("Убрать товар из магазина?",))
+                    else:
+                        records.append(dict(theme=theme, screen="store-remove-product", status="not_reached",
+                                            reason="Store detail price actions unavailable after closing picker"))
     if wants("archive-populated", "archive-expanded"):
         start()
         # Collapsed archive rows only expose date and summary, not product names.
         if route("archive-populated", ("Архив",), ("Личный список · 3 похода",)):
-            route("archive-expanded", ("Развернуть",), ("Молоко 1,4 л", "Хлеб ржаной"))
+            if wants("archive-expanded"):
+                route("archive-expanded", ("Развернуть",), ("Молоко 1,4 л", "Хлеб ржаной"))
     if wants("statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"):
         start()
         if route("statistics-populated", ("Статистика",), ("Что купили","Расходы за выбранный период")):
-            route("stats-stores-populated", ("Магазины",), ("По магазинам",))
-            route("stats-products-populated", ("Товары",), ("Чаще всего покупаю",))
-            route("stats-trend-populated", ("Динамика",), ("Динамика расходов",))
+            for name, tab, expected in (
+                ("stats-stores-populated", "Магазины", "По магазинам"),
+                ("stats-products-populated", "Товары", "Чаще всего покупаю"),
+                ("stats-trend-populated", "Динамика", "Динамика расходов"),
+            ):
+                if wants(name):
+                    route(name, (tab,), (expected,))
 
 
 def main():
