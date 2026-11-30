@@ -12,6 +12,8 @@ on:
       - "scripts/ci-ui-dependencies.json"
       - "scripts/capture-ui.py"
       - "scripts/test-capture-ui.py"
+      - "scripts/capture-supabase*"
+      - "scripts/prepare-capture-supabase.sh"
       - ".github/workflows/figma-redesign-apk.yml"
       - "docs/MULTI_CATALOG_IMPLEMENTATION.md"
       - ".github/workflows/multi-catalog-checks.yml"
@@ -37,6 +39,8 @@ jobs:
           python3 scripts/test-ci-scope.py
           python3 scripts/test-capture-ui.py
           python3 scripts/test-ui-release-gate.py
+          python3 scripts/capture-supabase.py --self-test
+          bash -n scripts/prepare-capture-supabase.sh
       - name: Detect Android source changes
         id: android_scope
         env:

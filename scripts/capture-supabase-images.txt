@@ -1,0 +1,14 @@
+# CLI 2.39.2 images observed in successful run 46412506453.
+# mode image (full-only services are excluded in slim mode)
+core ghcr.io/supabase/postgres:17.4.1.074
+core ghcr.io/supabase/realtime:v2.43.0
+core ghcr.io/supabase/storage-api:v1.26.4
+core ghcr.io/supabase/gotrue:v2.178.0
+core ghcr.io/supabase/kong:2.8.1
+core ghcr.io/supabase/mailpit:v1.22.3
+core ghcr.io/supabase/postgrest:v13.0.4
+core ghcr.io/supabase/edge-runtime:v1.69.1
+full ghcr.io/supabase/logflare:1.18.4
+full ghcr.io/supabase/vector:0.28.1-alpine
+full ghcr.io/supabase/postgres-meta:v0.91.5
+full ghcr.io/supabase/studio:2025.08.18-sha-c153df2
