@@ -68,7 +68,7 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap),
                         verticalAlignment = Alignment.CenterVertically) {
                         FreshCutToolbarAction(R.drawable.ic_edit, "Изменить покупку", { editing = event }, enabled = !busy)
-                        FreshCutToolbarAction(R.drawable.ic_scan_barcode, "Добавить штрихкод", { scanEvent = event },
+                        FreshCutToolbarAction(R.drawable.ic_camera, "Добавить штрихкод", { scanEvent = event },
                             enabled = !busy && hasProduct(event))
                         Spacer(Modifier.weight(1f))
                         FreshCutToolbarAction(R.drawable.ic_trash, "Удалить покупку", { deleting = event },

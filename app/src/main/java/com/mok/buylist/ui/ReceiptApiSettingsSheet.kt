@@ -20,7 +20,7 @@ internal fun ReceiptApiSettingsSheet(configured: Boolean, onDismiss: () -> Unit,
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
-    AppSheet(onDismissRequest = { if (!busy) onDismiss() }, containerColor = p.sheet,
+    AppSheet(onDismissRequest = { if (!busy) onDismiss() }, required = busy, containerColor = p.sheet,
         title = { SheetHeader("API проверки чека") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -30,7 +30,7 @@ internal fun ReceiptApiSettingsSheet(configured: Boolean, onDismiss: () -> Unit,
                 SheetTextField(token, { token = it.take(1024); error = false }, if (configured) "Новый API-токен" else "API-токен",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = PasswordVisualTransformation(), isError = error)
-                if (error) Text("Не удалось сохранить настройки", color = p.error, fontSize = 13.sp)
+                if (error) Text("Не удалось изменить настройки", color = p.error, fontSize = 13.sp)
                 if (configured) FreshCutSecondaryButton("Удалить токен", {
                     scope.launch {
                         busy = true

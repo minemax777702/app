@@ -1,6 +1,8 @@
 package com.mok.buylist.ui
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -81,11 +83,12 @@ import com.mok.buylist.ui.theme.LocalPalette
 import java.time.LocalDate
 import kotlin.math.floor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onActiveChange: (Boolean) -> Unit, onOpenTheme: () -> Unit = {}, profilePage: androidx.compose.runtime.MutableState<String>? = null) {
+fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onActiveChange: (Boolean) -> Unit, onOpenTheme: () -> Unit = {}, profilePage: androidx.compose.runtime.MutableState<String>? = null, receiptViewModel: ShoppingViewModel? = null) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -110,6 +113,13 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
     val localPage = rememberSaveable { mutableStateOf("profile") }
     var page by (profilePage ?: localPage)
     var showBackup by rememberSaveable { mutableStateOf(false) }
+    var showReceiptApi by remember(receiptViewModel) { mutableStateOf(false) }
+    var receiptApiConfigured by remember(receiptViewModel) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(receiptViewModel) {
+        receiptApiConfigured = try { receiptViewModel?.hasReceiptApiToken() }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
+    }
     val installedVersion = remember { com.mok.buylist.update.AppUpdater.installedVersion(context) }
     val themeMode by context.themeSettings.app.collectAsStateWithLifecycle()
     LaunchedEffect(page, isAdmin) {
@@ -200,6 +210,9 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
                         if (address.isBlank()) "Адрес не выбран" else address, { showAddress = true })
                     ProfileMenuRow(R.drawable.ic_download_update, "Обновления приложения",
                         "Версия ${installedVersion.name}", { activity?.openUpdates() })
+                    if (receiptViewModel != null) ProfileMenuRow(R.drawable.ic_receipt, "API проверки чека",
+                        if (receiptApiConfigured == true) "Подключено" else if (receiptApiConfigured == false) "Не настроено" else "Настройки подключения",
+                        { showReceiptApi = true })
                     FreshCutSectionTitle("Данные", Modifier.padding(top = 8.dp))
                     if (isAdmin) ProfileMenuRow(R.drawable.ic_shield, "Администрирование", "", { page = "admin" })
                     ProfileMenuRow(R.drawable.ic_archive, "Резервная копия", if (restoreAvailable) "Сохранить или восстановить" else "Экспорт локальных данных", { showBackup = true })
@@ -249,6 +262,11 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
         confirmButton = null,
     )
 
+    if (showReceiptApi && receiptViewModel != null) ReceiptApiSettingsSheet(receiptApiConfigured == true,
+        onDismiss = { showReceiptApi = false },
+        onOpenService = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://proverkacheka.com/"))) } },
+        onSave = { token -> receiptViewModel.saveReceiptApiToken(token); receiptApiConfigured = true },
+        onRemove = { receiptViewModel.removeReceiptApiToken(); receiptApiConfigured = false })
     if (showAddress) LentaSettings { showAddress = false }
     if (state.pendingCloudRestore && restoreAvailable) AppSheet(
         onDismissRequest = controller::cancelRestore, containerColor = p.sheet,

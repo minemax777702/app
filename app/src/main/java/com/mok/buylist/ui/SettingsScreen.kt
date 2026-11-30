@@ -70,7 +70,7 @@ fun SettingsScreen(
         } else {
             Box(Modifier.weight(1f)) {
                 SyncScreen(profile, onRename, addressRequest, onActiveChange = { syncActive = it },
-                    onOpenTheme = onOpenTheme, profilePage = profilePage)
+                    onOpenTheme = onOpenTheme, profilePage = profilePage, receiptViewModel = viewModel)
             }
             navigation()
         }

@@ -60,6 +60,8 @@ UI_FILES = {
     "ReceiptPrintScreen.kt": {"archive"},
     "ReceiptReviewScreen.kt": {"archive"},
     "ReceiptCreateScreen.kt": {"archive"},
+    "ReceiptQrActions.kt": {"archive"},
+    "ReceiptApiSettingsSheet.kt": {"profile"},
     "ArchiveBuyers.kt": {"archive", "stats"},
     "ArchiveFormat.kt": {"archive", "stats"},
     "StatsScreen.kt": {"stats"},

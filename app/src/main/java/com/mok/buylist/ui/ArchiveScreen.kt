@@ -148,7 +148,7 @@ fun ArchiveScreen(
             FreshCutRootHeader("ИСТОРИЯ", stringResource(R.string.archive_title),
                 listOf(listContext, count).filter { it.isNotBlank() }.joinToString(" · ")) {
                 listPicker()
-                HeaderButton(R.drawable.ic_scan_barcode, "Импортировать чек", { importingReceipt = true })
+                HeaderButton(R.drawable.ic_receipt, "Импортировать чек", { importingReceipt = true })
                 if (archive.isNotEmpty() && onOpenStats != null) {
                     HeaderButton(R.drawable.ic_chart, stringResource(R.string.stats_open), onOpenStats)
                 }

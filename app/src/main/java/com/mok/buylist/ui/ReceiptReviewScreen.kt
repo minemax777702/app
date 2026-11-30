@@ -1,13 +1,6 @@
 package com.mok.buylist.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,7 +14,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,16 +21,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mok.buylist.data.*
 import com.mok.buylist.ui.theme.LocalPalette
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: ShoppingViewModel, onBack: () -> Unit) {
     val liveArchive by viewModel.archive.collectAsStateWithLifecycle()
     val archive = liveArchive.firstOrNull { it.uid == initialArchive.uid } ?: initialArchive
     val p = LocalPalette.current
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val allReceipts by viewModel.archiveReceipts.collectAsStateWithLifecycle(initialValue = emptyList())
     val allLinks by viewModel.archiveReceiptLinks.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -65,8 +54,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     var detach by remember { mutableStateOf(false) }
     var scanner by remember { mutableStateOf(false) }
     var qr by remember { mutableStateOf("") }
-    var tokenAvailable by remember { mutableStateOf(false) }
-    var tokenSettings by remember { mutableStateOf(false) }
+    var tokenAvailable by remember { mutableStateOf<Boolean?>(null) }
     val lentaCodes by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
     val ownCodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val codes = remember(lentaCodes, ownCodes) {
@@ -79,31 +67,8 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
             tokenAvailable = viewModel.hasReceiptApiToken()
         }
         catch (e: CancellationException) { throw e }
-        catch (_: Exception) { message = "Не удалось прочитать чек или настройки API" }
+        catch (_: Exception) { tokenAvailable = false; message = "Не удалось прочитать чек или настройки API" }
         finally { busy = false }
-    }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && !busy) scope.launch {
-            busy = true; message = null
-            try {
-                pending = withContext(Dispatchers.IO) {
-                    val stream = context.contentResolver.openInputStream(uri) ?: error("Файл недоступен")
-                    stream.use { input ->
-                        val bytes = java.io.ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        while (true) {
-                            val size = input.read(buffer)
-                            if (size < 0) break
-                            require(bytes.size() + size <= 2_000_000) { "Слишком большой файл" }
-                            bytes.write(buffer, 0, size)
-                        }
-                        parseReceiptJson(bytes.toString("UTF-8").removePrefix("\uFEFF"))
-                    }
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { message = e.message?.take(200) ?: "Не удалось импортировать чек" }
-            finally { busy = false }
-        }
     }
     val lines = remember(document) { document?.let(::receiptLines).orEmpty() }
     val candidates = remember(archive, codes, selectedReceipt, allReceipts, allLinks) {
@@ -139,20 +104,10 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
             } else message = "Не удалось сохранить соответствие"
         }
     }
-    fun openService(url: String) {
-        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-        catch (_: Exception) { message = "Не удалось открыть браузер" }
-    }
-    fun copyQr() {
-        if (qr.isNotBlank()) {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("QR чека", qr))
-        }
-    }
-
-    fun fetchOnline() {
-        val fiscal = parseFiscalQr(qr) ?: return
-        if (!tokenAvailable) { tokenSettings = true; return }
+    fun fetchOnline(code: String = qr) {
+        qr = code
+        val fiscal = parseFiscalQr(code) ?: run { message = "Некорректный QR-код чека"; return }
+        if (tokenAvailable != true || busy) return
         scope.launch {
             busy = true; message = null
             try { pending = viewModel.fetchReceipt(fiscal) }
@@ -217,19 +172,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FreshCutSectionTitle("Добавить чек")
-                        Text("Сканируйте QR-код и получите чек через API или импортируйте JSON.", color = p.textSecondary, fontSize = 14.sp)
-                        SheetActionButton(enabled = !busy, onClick = { scanner = true }) {
-                            Text(if (qr.isBlank()) "Сканировать QR чека" else "Сканировать другой чек")
-                        }
-                        if (qr.isNotBlank()) {
-                            Text("QR распознан", color = p.textSecondary, fontSize = 13.sp)
-                            SheetActionButton(enabled = !busy, onClick = ::fetchOnline) { Text("Получить чек") }
-                        }
-                        FreshCutSecondaryButton(if (tokenAvailable) "Настройки API" else "Подключить API", { tokenSettings = true }, enabled = !busy)
-                        FreshCutSectionTitle("Другие способы")
-                        FreshCutSecondaryButton("Проверка чека в браузере", { copyQr(); openService("https://proverkacheka.com/") }, enabled = !busy)
-                        FreshCutSecondaryButton("Импортировать JSON", { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !busy)
-                        FreshCutSecondaryButton("Такском", { openService("https://receipt.taxcom.ru/") }, enabled = !busy)
+                        ReceiptQrActions(tokenAvailable, busy, qr.isNotBlank(), { scanner = true }, { fetchOnline() })
                     }
                 }
             } else {
@@ -337,11 +280,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                     catch (e: CancellationException) { throw e } catch (_: Exception) { message = "Не удалось разделить покупку" } finally { busy = false } }
             }) { Text("Разделить") } })
     }
-    if (scanner) ReceiptQrSheet(onDismiss = { scanner = false }, onCode = { code -> qr = code; scanner = false })
-    if (tokenSettings) ReceiptApiSettingsSheet(tokenAvailable, onDismiss = { tokenSettings = false },
-        onOpenService = { openService("https://proverkacheka.com/") },
-        onSave = { token -> viewModel.saveReceiptApiToken(token); tokenAvailable = true },
-        onRemove = { viewModel.removeReceiptApiToken(); tokenAvailable = false })
+    if (scanner) ReceiptQrSheet(onDismiss = { scanner = false }, onCode = { code -> scanner = false; fetchOnline(code) })
     pending?.let { receipt ->
         LaunchedEffect(receipt.key) { pendingStore = receipt.seller.take(100) }
         AppSheet(onDismissRequest = { pending = null }, containerColor = p.sheet,
