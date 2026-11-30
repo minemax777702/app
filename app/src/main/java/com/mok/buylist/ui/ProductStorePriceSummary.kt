@@ -40,17 +40,19 @@ internal class ProductShopPriceIndex(
     private val address: String = "",
 ) {
     private fun canonical(key: String) = aliases[key] ?: key
+    private fun canonicalStore(id: String) = aliases["store:$id"]?.removePrefix("store:") ?: id
     private val storesById = stores.distinctBy { it.id }.associateBy { it.id }
     private fun isAvailable(storeId: String) = storesById[storeId]?.deleted != true
     private val linksByKey = links.asSequence().filter { !it.deleted && isAvailable(it.storeId) }.groupBy { canonical(it.productKey) }
-    private val purchasesByKey = purchases.asSequence().filter { it.storeId.isNotBlank() && isAvailable(it.storeId) }.groupBy { canonical(it.productKey) }
+    private val purchasesByKey = purchases.asSequence()
+        .filter { it.storeId.isNotBlank() && isAvailable(canonicalStore(it.storeId)) }.groupBy { canonical(it.productKey) }
     private val lentaByKey = catalog.distinctBy { canonical("lenta:${it.id}") }.associateBy { canonical("lenta:${it.id}") }
 
     fun prices(productKey: String): List<ProductShopPrice> {
         val key = canonical(productKey)
         val linked = linksByKey[key].orEmpty().groupBy { it.storeId }
             .mapValues { (_, rows) -> rows.maxWith(compareBy<StoreProduct> { it.updatedAt }.thenBy { it.productKey }) }
-        val paid = purchasesByKey[key].orEmpty().groupBy { it.storeId }
+        val paid = purchasesByKey[key].orEmpty().groupBy { canonicalStore(it.storeId) }
             .mapValues { (_, rows) ->
                 rows.filter { it.unitPrice != null }
                     .maxWithOrNull(compareBy<ExpensePurchase> { it.at }.thenBy { it.id })?.unitPrice

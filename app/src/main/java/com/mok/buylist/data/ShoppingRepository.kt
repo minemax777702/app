@@ -87,10 +87,21 @@ class ShoppingRepository(
         if (name.isBlank() || name.length > 100) return@withTransaction null
         if (nameKeyOf(name) == nameKeyOf("Лента"))
             return@withTransaction ShoppingStore(lentaStoreId(), "Лента", updatedAt = 0L)
-        dao.getStores().firstOrNull { !it.deleted && it.nameKey == nameKeyOf(name) }
-            ?.let { return@withTransaction it }
-        val now = com.mok.buylist.sync.MutationClock.next()
-        ShoppingStore(stableStoreId(name), name, updatedAt = now).also { dao.upsertStore(it) }
+        resolveOrCreateStore(name, com.mok.buylist.sync.MutationClock.next())
+    }
+
+    /** A merged store name resolves to its surviving ID, never resurrecting the old row. */
+    private suspend fun resolveOrCreateStore(name: String, at: Long): ShoppingStore? {
+        val stores = dao.getStores()
+        val key = nameKeyOf(name)
+        val redirects = currentCatalogRedirects()
+        val known = stores.firstOrNull { !it.deleted && it.nameKey == key }
+            ?: stores.firstOrNull { it.nameKey == key && "store:${it.id}" in redirects }
+        val id = known?.id ?: stableStoreId(name)
+        val redirected = redirects["store:$id"]?.removePrefix("store:")
+        if (redirected != null) return stores.firstOrNull { it.id == redirected && !it.deleted }
+        if (known != null && !known.deleted) return known
+        return ShoppingStore(id, name, updatedAt = at).also { dao.upsertStore(it) }
     }
 
     /** Read from live purchases and archived receipts; no catalog or estimated prices. */
@@ -114,7 +125,7 @@ class ShoppingRepository(
         }
         val receipts = dao.getBought().mapNotNull { decodePurchaseEvent(it.purchaseEvent) } +
             dao.getArchives().flatMap { archive -> archive.events.mapNotNull(::decodePurchaseEvent) }
-        return lastStorePurchasePrice(receipts, productKey, storeId, aliases, excludedEventId)
+        return lastStorePurchasePrice(receipts, productKey, storeId, aliases, excludedEventId, currentCatalogRedirects())
     }
 
 
@@ -195,10 +206,16 @@ class ShoppingRepository(
         storeId: String, productKey: String, at: Long,
     ) {
         if (storeId.isBlank() || productKey.isBlank()) return
+        val redirects = currentCatalogRedirects()
+        val targetStore = redirects["store:$storeId"]?.removePrefix("store:") ?: storeId
+        val targetProduct = redirects[productKey] ?: productKey
+        if (targetStore != lentaStoreId() && dao.getStores().none { it.id == targetStore && !it.deleted }) return
+        if (targetProduct.startsWith("custom:") &&
+            dao.getCustomProducts().none { customKey(it.id) == targetProduct && !it.deleted }) return
         val existing = dao.getStoreProducts().firstOrNull {
-            it.storeId == storeId && it.productKey == productKey
+            it.storeId == targetStore && it.productKey == targetProduct
         }
-        linkForConfirmedPurchase(storeId, productKey, at, existing)
+        linkForConfirmedPurchase(targetStore, targetProduct, at, existing)
             ?.let { dao.upsertStoreProduct(it) }
     }
 
@@ -543,10 +560,7 @@ class ShoppingRepository(
         val result = db.withTransaction {
             val now = com.mok.buylist.sync.MutationClock.next()
             val storeId = if (normalizedStore.isBlank()) "" else {
-                val store = dao.getStores().firstOrNull { !it.deleted && it.nameKey == nameKeyOf(normalizedStore) }
-                    ?: ShoppingStore(stableStoreId(normalizedStore), normalizedStore, updatedAt = now)
-                        .also { dao.upsertStore(it) }
-                store.id
+                resolveOrCreateStore(normalizedStore, now)?.id ?: return@withTransaction null
             }
             attachBoughtProductToStore(storeId, customKey(product.id), now)
             val planned = findActiveIdentity(customKey(product.id))
@@ -627,10 +641,7 @@ class ShoppingRepository(
                 ensureLentaStore(now)
                 lentaStoreId()
             } else if (normalizedStore.isEmpty()) "" else {
-                val store = dao.getStores().firstOrNull { !it.deleted && it.nameKey == nameKeyOf(normalizedStore) }
-                    ?: ShoppingStore(stableStoreId(normalizedStore), normalizedStore, updatedAt = now)
-                        .also { dao.upsertStore(it) }
-                store.id
+                resolveOrCreateStore(normalizedStore, now)?.id ?: return@withTransaction
             }
             val productKey = when {
                 item.customProductId.isNotBlank() -> customKey(item.customProductId)
@@ -668,11 +679,7 @@ class ShoppingRepository(
             if (bought == null && archive == null) return@withTransaction "Покупка не найдена"
             val now = com.mok.buylist.sync.MutationClock.next()
             val storeId = if (normalizedStore.isEmpty()) "" else {
-                val store = dao.getStores().firstOrNull { !it.deleted &&
-                    it.nameKey == nameKeyOf(normalizedStore) }
-                    ?: ShoppingStore(stableStoreId(normalizedStore), normalizedStore, updatedAt = now)
-                        .also { dao.upsertStore(it) }
-                store.id
+                resolveOrCreateStore(normalizedStore, now)?.id ?: return@withTransaction "Магазин не найден"
             }
             if (bought != null) {
                 val amended = amendPurchaseEvent(bought.purchaseEvent, unitPrice, storeId, now, quantity, weightGrams)
@@ -1291,7 +1298,7 @@ class ShoppingRepository(
         com.mok.buylist.sync.MutationClock.observe(local)
         com.mok.buylist.sync.MutationClock.observe(cleanRemote)
         val merged = SharedCatalog.merge(local, cleanRemote)
-        if (merged != SharedCatalog.merge(local, local)) {
+        if (merged != SharedCatalog.merge(local, local) || enforceCatalogRedirects(local) != local) {
             writeCatalog(SharedCatalog.withLocalPrices(merged, local))
             dao.clearTombstonesByKind(TombKind.PRODUCT.code)
             dao.upsertTombstones(merged.tombs.map { Tombstone(it.kind.code, it.key, it.at) })

@@ -427,7 +427,8 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
             })
     }
     pendingPurchase?.let { item ->
-        val ownProduct = customProducts.firstOrNull { it.id == item.customProductId }
+        val key = "custom:${item.customProductId}"
+        val ownProduct = customProducts.firstOrNull { "custom:${it.id}" == (catalogRedirects[key] ?: key) }
         val preferred = displayShopPrice(
             if (item.productId > 0) "lenta:${item.productId}" else "custom:${item.customProductId}",
             shopPricesByKey[item.id].orEmpty(), plannedStores[item.id])

@@ -176,7 +176,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             val key = if (item.customProductId.isNotBlank()) "custom:${item.customProductId}" else "lenta:${item.productId}"
             val price = if (item.deleted) decodePurchaseEvent(item.purchaseEvent)?.unitPrice else
                 displayShopPrice(key, productShopPrices(key, emptyList(), links, purchases, aliases, products, address), planned[item.id])?.priceKopecks
-                    ?: custom.firstOrNull { it.id == item.customProductId }?.estimatedPriceKopecks
+                    ?: custom.firstOrNull { "custom:${it.id}" == (aliases[key] ?: key) }?.estimatedPriceKopecks
             PricedLine(item.quantity, item.deleted, price, if (item.deleted) decodePurchaseEvent(item.purchaseEvent)?.weightGrams else item.weightGrams)
         }
         calculateShoppingTotals(lines)

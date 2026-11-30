@@ -76,6 +76,5 @@ internal fun sharedCatalogIdentities(
         related.filter { it.startsWith("lenta:") }.minOrNull()
             ?: related.minOrNull() ?: node
     }
-    return identities + redirects.filterKeys { it.startsWith("custom:") }
-        .mapValues { (_, target) -> identities[target] ?: target }
+    return identities + redirects.mapValues { (_, target) -> identities[target] ?: target }
 }

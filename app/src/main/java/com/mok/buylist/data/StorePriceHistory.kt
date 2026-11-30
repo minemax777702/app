@@ -13,14 +13,16 @@ internal fun lastStorePurchasePrice(
     storeId: String,
     aliases: Map<String, String> = emptyMap(),
     excludedEventId: String? = null,
+    redirects: Map<String, String> = emptyMap(),
 ): Long? {
     if (storeId.isBlank()) return null
     val target = aliases[productKey] ?: productKey
+    fun canonicalStore(id: String) = redirects["store:$id"]?.removePrefix("store:") ?: id
     return events.asSequence()
         .filter {
             val legacyLenta = storeId == lentaStoreId() && it.storeId.isBlank() &&
                 it.productId != null && it.customProductId.isBlank()
-            (it.storeId == storeId || legacyLenta) &&
+            (canonicalStore(it.storeId) == canonicalStore(storeId) || legacyLenta) &&
                 it.id != excludedEventId && it.unitPrice != null
         }
         .filter { event ->
