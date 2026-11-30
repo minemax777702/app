@@ -473,7 +473,7 @@ def verify_ui(plan):
         write("ui-evidence.json", {"schema": 2, "passed": dict(plan["ui_keep"])})
         root.mkdir(parents=True, exist_ok=True)
         report = {"commit": plan["commit"], "selected": len(plan["screens"]) * 2,
-                  "reused_groups": plan["ui_keep"], "passed_groups": plan["ui_keep"],
+                  "reused_scenarios": plan["ui_keep"], "passed_scenarios": plan["ui_keep"],
                   "visual_parity_verified": False,
                   "errors": ["UI capture manifest missing: setup, build or capture did not finish"],
                   "passed": False}
@@ -510,7 +510,7 @@ def verify_ui(plan):
     if set(passed) != SCENARIOS:
         errors.append("Incomplete current/reusable scenario evidence")
     report = {"commit": plan["commit"], "selected": len(plan["screens"])*2,
-              "reused_groups": plan["ui_keep"], "passed_groups": passed,
+              "reused_scenarios": plan["ui_keep"], "passed_scenarios": passed,
               "visual_parity_verified": False, "errors": errors, "passed": not errors}
     write(root / "release-gate.json", report)
     print(json.dumps(report, ensure_ascii=False))

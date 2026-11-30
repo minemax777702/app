@@ -6,6 +6,9 @@ on:
       - "app/**"
       - "scripts/ci-scope.py"
       - "scripts/test-ci-scope.py"
+      - "scripts/ci-ui-dependencies.json"
+      - "scripts/capture-ui.py"
+      - "scripts/test-capture-ui.py"
       - ".github/workflows/figma-redesign-apk.yml"
       - "docs/MULTI_CATALOG_IMPLEMENTATION.md"
       - ".github/workflows/multi-catalog-checks.yml"
@@ -25,7 +28,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Regression tests for incremental CI planner
-        run: python3 scripts/test-ci-scope.py
+        run: |
+          python3 scripts/test-ci-scope.py
+          python3 scripts/test-capture-ui.py
+          python3 scripts/test-ui-release-gate.py
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

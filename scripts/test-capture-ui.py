@@ -17,6 +17,12 @@ def dialog(title, button_id="android:id/aerr_close", package="android"):
     return root
 
 class CaptureTests(unittest.TestCase):
+    def test_selected_scenario_does_not_request_unrelated_routes(self):
+        with patch.object(capture, "SELECTED", {"archive-populated"}):
+            self.assertTrue(capture.wants("archive-populated", "archive-expanded"))
+            self.assertFalse(capture.wants("archive-expanded"))
+            self.assertFalse(capture.wants("store-product-picker", "store-product-price"))
+
     def test_recognize_launcher_anr(self):
         self.assertEqual(capture.launcher_close_target(dialog("Pixel Launcher isn't responding")), (540, 1233))
 
