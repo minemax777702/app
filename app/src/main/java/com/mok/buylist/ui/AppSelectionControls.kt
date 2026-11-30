@@ -55,14 +55,20 @@ internal fun ProductUnitSelector(selectedIndex: Int, onSelect: (Int) -> Unit, mo
 }
 
 @Composable
-internal fun AppFieldFrame(label: String, content: @Composable RowScope.() -> Unit) {
+internal fun AppFieldFrame(
+    label: String,
+    rowModifier: Modifier = Modifier,
+    verticalPadding: Dp = 0.dp,
+    content: @Composable RowScope.() -> Unit,
+) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(UiMetrics.controlRadius)
     Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
         Text(label, color = p.textSecondary, style = UiTextStyles.fieldLabel)
         Row(Modifier.fillMaxWidth().heightIn(min = UiMetrics.fieldHeight).clip(shape)
             .background(p.card).border(1.dp, p.controlOutline, shape)
-            .padding(horizontal = UiMetrics.sectionGap),
+            .then(rowModifier)
+            .padding(horizontal = UiMetrics.sectionGap, vertical = verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap), content = content)
     }

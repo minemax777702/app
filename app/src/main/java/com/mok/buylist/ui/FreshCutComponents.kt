@@ -446,23 +446,22 @@ internal fun FreshCutCount(count: Int, modifier: Modifier = Modifier) {
 internal fun FilterSelect(label: String, value: String, options: List<String>, onSelect: (Int) -> Unit) {
     val p = LocalPalette.current
     var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-        Text(label, color = p.textSecondary, style = UiTextStyles.fieldLabel)
-        Box(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().heightIn(min = UiMetrics.fieldHeight).clip(RoundedCornerShape(UiMetrics.controlRadius))
-                .background(p.card).border(1.dp,p.controlOutline,RoundedCornerShape(UiMetrics.controlRadius))
-                .clickable(enabled = options.size > 1, role = Role.Button, onClickLabel = "Выбрать $label") { expanded = true }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(value, Modifier.weight(1f), color = p.text, fontSize = 14.sp)
-                if (options.size > 1) Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(20.dp).rotate(if (expanded) 180f else 0f), tint = p.textSecondary)
-            }
-            AppDropdownMenu(expanded, { expanded = false }) {
-                options.forEachIndexed { index, title ->
-                    AppDropdownMenuItem(
-                        text = { Text(title, fontWeight = if (title == value) FontWeight.SemiBold else FontWeight.Normal) },
-                        onClick = { expanded = false; onSelect(index) },
-                        trailingIcon = if (title == value) { { Icon(painterResource(R.drawable.ic_check), "Выбрано", Modifier.size(20.dp)) } } else null,
-                    )
-                }
+    Box(Modifier.fillMaxWidth()) {
+        AppFieldFrame(label,
+            rowModifier = Modifier.clickable(enabled = options.size > 1, role = Role.Button,
+                onClickLabel = "Выбрать $label") { expanded = true },
+            verticalPadding = UiMetrics.sectionGap) {
+            Text(value, Modifier.weight(1f), color = p.text, fontSize = 14.sp)
+            if (options.size > 1) Icon(painterResource(R.drawable.ic_chevron_down), null,
+                Modifier.size(20.dp).rotate(if (expanded) 180f else 0f), tint = p.textSecondary)
+        }
+        AppDropdownMenu(expanded, { expanded = false }) {
+            options.forEachIndexed { index, title ->
+                AppDropdownMenuItem(
+                    text = { Text(title, fontWeight = if (title == value) FontWeight.SemiBold else FontWeight.Normal) },
+                    onClick = { expanded = false; onSelect(index) },
+                    trailingIcon = if (title == value) { { Icon(painterResource(R.drawable.ic_check), "Выбрано", Modifier.size(20.dp)) } } else null,
+                )
             }
         }
     }

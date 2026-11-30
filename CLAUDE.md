@@ -209,3 +209,6 @@ graph TD
 - `ui/AppRowText.kt` — общая текстовая часть строк с вариантами стилей.
 - `ui/AppQuantityControl.kt` — панель количества/веса, без бизнес-логики товара.
 - `ui/AppSheet.kt` — SheetSaveAction, SheetFormError для форм; SheetCloseButton делегирует FreshCutToolbarAction.
+
+- `ui/AppSelectionControls.kt` — поверхность вкладок/сегментов, ProductUnitSelector и переключатель поля.
+- `ui/AppStates.kt` — общий индикатор загрузки и встроенные статусные сообщения.

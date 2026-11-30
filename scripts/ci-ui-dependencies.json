@@ -185,7 +185,8 @@
       "stats",
       "catalog",
       "archive",
-      "shopping"
+      "shopping",
+      "profile"
     ],
     "ProductSearchField.kt": [
       "shopping",
@@ -211,6 +212,25 @@
     ],
     "AppQuantityControl.kt": [
       "shopping"
+    ],
+    "AppSelectionControls.kt": [
+      "shopping",
+      "catalog",
+      "stores",
+      "archive",
+      "stats",
+      "profile",
+      "groups"
+    ],
+    "AppStates.kt": [
+      "shopping",
+      "catalog",
+      "stores",
+      "archive",
+      "stats",
+      "profile",
+      "groups",
+      "onboarding"
     ]
   },
   "files": {
@@ -242,6 +262,23 @@
     ],
     "AppQuantityControl.kt": [
       "shopping-populated"
+    ],
+    "AppSelectionControls.kt": [
+      "receipt-missing",
+      "receipt-create-preview",
+      "admin-user",
+      "updates",
+      "custom-product",
+      "archive-edit",
+      "stats-filters"
+    ],
+    "AppStates.kt": [
+      "security",
+      "updates",
+      "administration",
+      "admin-user",
+      "admin-groups",
+      "profile-admin-receipt-api"
     ]
   },
   "declarations": {
@@ -336,9 +373,6 @@
         "shopping-populated"
       ],
       "ShoppingRowActions": [
-        "shopping-populated"
-      ],
-      "FreshCutQuantityButton": [
         "shopping-populated"
       ],
       "EmptyState": [
