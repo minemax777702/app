@@ -65,7 +65,7 @@ assert sql("select count(*) from public.shopping_lists where is_primary and not 
 # Exercise the server invariant in rolled-back transactions. Never mutate the
 # seeded fixtures used by the capture emulator.
 sql(f"""begin;
-do $ declare primary_id uuid; test_group uuid; child uuid;
+do $primary_list_test$ declare primary_id uuid; test_group uuid; child uuid;
 begin
   select id into strict primary_id from public.shopping_lists where owner_id='{admin}' and is_primary;
   update public.shopping_lists set name='Переименован' where id=primary_id;
@@ -77,13 +77,14 @@ begin
     raise exception 'Primary archive unexpectedly allowed' using errcode='P0002';
   exception when raise_exception or check_violation then null;
   end;
+  if not exists(select 1 from public.shopping_lists where id=primary_id and is_primary and not archived) then raise exception 'Primary list lost'; end if;
   insert into public.shopping_lists(owner_id,name) values('{admin}','Дополнительный');
   insert into public.groups(owner_id,name) values('{admin}','Temporary') returning id into test_group;
   insert into public.shopping_lists(group_id,name) values(test_group,'Temporary list') returning id into child;
   update public.groups set archived=true where id=test_group;
   if not exists(select 1 from public.shopping_lists where id=child and archived) then raise exception 'Group cascade failed'; end if;
   if not exists(select 1 from public.list_states where list_id=child) then raise exception 'Group history lost'; end if;
-end $;
+end $primary_list_test$;
 rollback;""")
 # Prove the same anon key and confirmed credentials used by Android work
 # through Auth and the RLS-protected REST API before launching the emulator.

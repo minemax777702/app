@@ -267,7 +267,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 val list = visibleRows
                 val empty = list?.isEmpty()
                 when {
-                    empty == null || list == null -> FreshCutLoading("Загружаем список…", Modifier.fillMaxSize())
+                    empty == null -> FreshCutLoading("Загружаем список…", Modifier.fillMaxSize())
                     empty && allPurchased -> Column(
                         Modifier.fillMaxSize().padding(horizontal = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,

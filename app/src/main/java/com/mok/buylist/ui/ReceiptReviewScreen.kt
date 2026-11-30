@@ -221,7 +221,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                 }
             } else {
                 item {
-                    val receipt = document!!
+                    val receipt = document
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.featureCardRadius)).background(p.card).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(receipt.seller.ifBlank { "Кассовый чек" }, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)

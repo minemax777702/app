@@ -427,7 +427,21 @@ def unit(plan):
 
 def verify_ui(plan):
     root = Path("ui-handoff")
-    manifest = json.loads((root / "manifest.json").read_text())
+    manifest_path = root / "manifest.json"
+    if not manifest_path.is_file():
+        # No new UI evidence exists when setup/build/capture failed.
+        # Preserve only previously proven groups and fail the release gate.
+        write("ui-evidence.json", {"schema": 1, "passed": dict(plan["ui_keep"])})
+        root.mkdir(parents=True, exist_ok=True)
+        report = {"commit": plan["commit"], "selected": len(plan["screens"]) * 2,
+                  "reused_groups": plan["ui_keep"], "passed_groups": plan["ui_keep"],
+                  "visual_parity_verified": False,
+                  "errors": ["UI capture manifest missing: setup, build or capture did not finish"],
+                  "passed": False}
+        write(root / "release-gate.json", report)
+        print(json.dumps(report, ensure_ascii=False))
+        raise SystemExit(1)
+    manifest = json.loads(manifest_path.read_text())
     registry = json.loads(Path("design/pixso-sync.json").read_text())
     spec = importlib.util.spec_from_file_location("gate", Path(__file__).with_name("ui-release-gate.py"))
     gate = importlib.util.module_from_spec(spec)

@@ -248,7 +248,7 @@ internal fun McpDiagnosticPanel() {
         }
         val readOnlyMethod = selected in setOf("storefront_products_search", "storefront_product_details")
             || (tool?.optJSONObject("annotations")?.optBoolean("readOnlyHint") == true &&
-                tool?.optJSONObject("annotations")?.optBoolean("destructiveHint") != true)
+                tool.optJSONObject("annotations")?.optBoolean("destructiveHint") != true)
         if (!readOnlyMethod) Text("Метод доступен для просмотра схемы. Выполнение разрешено только для методов чтения.", color = p.textSecondary, fontSize = 13.sp)
         FreshCutSecondaryButton("Выполнить запрос", {
             run {

@@ -1082,7 +1082,7 @@ class ShoppingRepository(
             return@withTransaction "Покупки изменились. Проверьте чек ещё раз"
         val selected = receipt?.let { document -> dao.getReceipts().firstOrNull { it.key == document.key && it.archiveUid == expected.uid && !it.deleted } }
         if (receipt != null && (selected == null || selected.storeId.isBlank())) return@withTransaction "Укажите магазин чека"
-        if (selected != null && receipt != null) {
+        if (selected != null) {
             val ids = confirmed.values.flatMap { it.split("|").filter(String::isNotBlank) }
             val rows = dao.getReceipts(); val links = dao.getReceiptLinks()
             val candidates = availableReceiptPurchases(current, selected, rows, links, emptyMap())

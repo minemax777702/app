@@ -453,7 +453,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     editingPurchase?.let { row ->
         val weighted = row.weightGrams != null
         var amountText by remember(row.id) { mutableStateOf(if (weighted)
-            BigDecimal.valueOf(row.weightGrams!!.toLong(), 3).stripTrailingZeros().toPlainString()
+            BigDecimal.valueOf(row.weightGrams.toLong(), 3).stripTrailingZeros().toPlainString()
             else row.quantity.toString()) }
         val quantity = if (weighted) null else amountText.toIntOrNull()?.takeIf { it in 1..999 }
         val grams = if (weighted && amountText.isNotBlank()) com.mok.buylist.data.parseWeightGrams(amountText) else null
