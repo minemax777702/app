@@ -32,7 +32,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     val scope = rememberCoroutineScope()
     val allReceipts by viewModel.archiveReceipts.collectAsStateWithLifecycle(initialValue = emptyList())
     val allLinks by viewModel.archiveReceiptLinks.collectAsStateWithLifecycle(initialValue = emptyList())
-    val receipts = allReceipts.filter { it.archiveUid == archive.uid && !it.deleted }
+    val receipts = remember(allReceipts, archive.uid) { allReceipts.filter { it.archiveUid == archive.uid && !it.deleted } }
     var selectedKey by rememberSaveable(archive.uid) { mutableStateOf<String?>(null) }
     var showAppReceipt by rememberSaveable(archive.uid) { mutableStateOf(true) }
     val selectedReceipt = receipts.firstOrNull { it.key == selectedKey }
@@ -47,7 +47,9 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     var removeExtra by remember { mutableStateOf<Pair<ArchivedList, ReceiptCandidate>?>(null) }
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val effectiveLinks = remember(allReceipts, allLinks) { effectiveReceiptLinks(allReceipts, allLinks) }
-    val overrides = effectiveLinks.filter { it.receiptKey == selectedKey }.associate { it.lineIndex to it.eventIds }
+    val overrides = remember(effectiveLinks, selectedKey) {
+        effectiveLinks.filter { it.receiptKey == selectedKey }.associate { it.lineIndex to it.eventIds }
+    }
     var splitIndex by remember { mutableStateOf<Int?>(null) }
     var editReceiptStore by remember { mutableStateOf(false) }
     data class ReviewConfirmation(val archive: ArchivedList, val receipt: ReceiptDocument, val changes: List<ReceiptChange>, val confirmed: Map<Int, String>)
@@ -76,23 +78,37 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
         selectedReceipt?.let { availableReceiptPurchases(archive, it, allReceipts, allLinks, codes) }.orEmpty()
     }
     val excluded = remember(document?.key) { mutableStateMapOf<Int, Boolean>() }
-    val confirmed = overrides.toMap().toMutableMap()
-    document?.let { receipt -> lines.indices.forEach { index ->
-        val id = receiptEntryId(receipt, index)
-        candidates.firstOrNull { candidate -> candidate.events.any { it.id == id } }?.let { confirmed[index] = it.key }
-    } }
-    val mapping = suggestedReceiptMatches(lines, candidates, confirmed)
-    val comparisons = lines.mapIndexed { index, line ->
-        val key = mapping[index]
-        val candidate = candidates.firstOrNull { it.key == key && mapping.values.count { value -> value == key } == 1 }
-        compareMultiReceiptLine(line, candidate, receipts.size > 1)
+    val confirmed = remember(overrides, document, lines, candidates) {
+        val result = overrides.toMutableMap()
+        val byEvent = buildMap {
+            candidates.forEach { candidate -> candidate.events.forEach { event ->
+                if (!containsKey(event.id)) put(event.id, candidate.key)
+            } }
+        }
+        document?.let { receipt -> lines.indices.forEach { index ->
+            byEvent[receiptEntryId(receipt, index)]?.let { result[index] = it }
+        } }
+        result.toMap()
+    }
+    val mapping = remember(lines, candidates, confirmed) { suggestedReceiptMatches(lines, candidates, confirmed) }
+    val comparisons = remember(lines, candidates, mapping, receipts.size) {
+        val counts = mapping.values.groupingBy { it }.eachCount()
+        val byKey = candidates.distinctBy { it.key }.associateBy { it.key }
+        lines.mapIndexed { index, line ->
+            val key = mapping[index]
+            val candidate = if (key != null && counts[key] == 1) byKey[key] else null
+            compareMultiReceiptLine(line, candidate, receipts.size > 1)
+        }
     }
     val changes = comparisons.flatMapIndexed { index, result ->
         if (result.differs && excluded[index] != true) result.changes.orEmpty() else emptyList()
     }
     val missing = comparisons.count { it.candidate == null }
     val differences = comparisons.count { it.differs }
-    val unmatched = candidates.filter { candidate -> comparisons.none { it.candidate?.key == candidate.key } }
+    val unmatched = remember(candidates, comparisons) {
+        val matchedKeys = comparisons.mapNotNullTo(HashSet()) { it.candidate?.key }
+        candidates.filter { it.key !in matchedKeys }
+    }
     fun amount(line: ReceiptLine): String = line.amount.stripTrailingZeros().toPlainString().replace('.', ',') +
         when (line.unit) { 0 -> " шт."; 11 -> " кг"; else -> " ед. (код ${line.unit})" }
     fun oldAmount(candidate: ReceiptCandidate): String = if (candidate.weighted) formatUiWeight(candidate.grams.toLong())

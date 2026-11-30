@@ -36,14 +36,9 @@ internal fun ArchiveProductPicker(
     val barcodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val localIndex = remember(products, barcodes) { LocalProductSearchIndex(products, barcodes) }
     val matches = remember(localIndex, query) { localIndex.search(query, minLength = 2) }
-    AppModalSheet(onDismissRequest = onDismiss, containerColor = p.sheet, sheetGesturesEnabled = false) {
-        val focus = LocalFocusManager.current
-        val keyboard = LocalSoftwareKeyboardController.current
-        fun hideKeyboard() { focus.clearFocus(force = true); keyboard?.hide() }
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.98f).imePadding().navigationBarsPadding()
-            .padding(horizontal = 20.dp).padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SheetHeader("Выбрать товар")
+    val customRows = remember(matches) { matches.map { ProductSearchRow.custom(it) } }
+    ProductPickerSheet(onDismiss = onDismiss, title = "Выбрать товар") { hideKeyboard ->
+
             ProductSearch(query, { query = it.take(200) }, hint = "Название или штрихкод",
                 compactActions = true, onSearch = { hideKeyboard() },
                 trailing = { FreshCutToolbarAction(R.drawable.ic_scan_barcode, "Сканировать штрихкод", {
@@ -57,7 +52,7 @@ internal fun ArchiveProductPicker(
                     onAdd = { hideKeyboard(); onLenta(it) },
                     onSettings = { hideKeyboard(); settings = true },
                     hasOtherResults = matches.isNotEmpty(), preferLocal = true,
-                    customResults = matches.map { ProductSearchRow.custom(it) },
+                    customResults = customRows,
                     customContent = { row ->
                         row.custom?.let { product ->
                             FreshCutListRow(R.drawable.ic_package, product.name,
@@ -75,7 +70,6 @@ internal fun ArchiveProductPicker(
                         })
                     })
             }
-        }
     }
     if (scanner) BarcodeScannerSheet(onDismiss = { scanner = false }, onCode = { query = it; scanner = false })
     if (settings) LentaSettings { settings = false }

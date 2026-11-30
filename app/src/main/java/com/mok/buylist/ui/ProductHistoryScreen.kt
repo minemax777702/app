@@ -143,10 +143,10 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val shopPrices = remember(sharedKey, stores, storeLinks, rows, identities, products, address) {
         productShopPrices(productKey, stores, storeLinks, rows, identities, products, address)
     }
-    val barcodes = if (product != null) barcodeRows.filter { it.productId == product.id && !it.deleted }
-        .map { it.code }.sorted() else customBarcodeRows.filter {
-            it.productId == ownProduct?.id && !it.deleted
-        }.map { it.code }.sorted()
+    val barcodes = remember(product?.id, ownProduct?.id, barcodeRows, customBarcodeRows) {
+        if (product != null) barcodeRows.filter { it.productId == product.id && !it.deleted }.map { it.code }.sorted()
+        else customBarcodeRows.filter { it.productId == ownProduct?.id && !it.deleted }.map { it.code }.sorted()
+    }
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     val scope = rememberCoroutineScope()
     var editingBarcode by remember(productKey) { mutableStateOf<String?>(null) }

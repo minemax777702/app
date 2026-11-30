@@ -82,7 +82,9 @@ internal fun ItemDetailsSheet(
     val displayPrice = lowest?.priceKopecks?.let(::unitMoney) ?: own?.estimatedPriceKopecks?.let(::unitMoney)
         ?: livePrice?.price?.let { com.mok.buylist.data.parsePriceKopecks(it) }?.let(::unitMoney)
     val barcodeList = if (own != null) codes.sorted() else lentaCodes.distinct().sorted()
-    val lastPurchase = expensePurchases(archive, bought).filter { it.productKey == productKey }.maxOfOrNull { it.at }
+    val lastPurchase = remember(archive, bought, productKey) {
+        expensePurchases(archive, bought).asSequence().filter { it.productKey == productKey }.maxOfOrNull { it.at }
+    }
     var expanded by remember(item.id) { mutableStateOf(false) }
     var editPrice by remember(item.id) { mutableStateOf(false) }
     var manualPrice by remember(item.id) { mutableStateOf("") }

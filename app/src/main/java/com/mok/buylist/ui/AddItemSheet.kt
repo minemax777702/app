@@ -112,33 +112,9 @@ fun AddItemSheet(
         lenta.save(product, scannedBarcode)
     }
 
-    AppModalSheet(
-        onDismissRequest = onDismiss,
-        containerColor = p.sheet,
-        contentColor = p.text,
-        dragHandle = { SearchSheetDragHandle(onDismiss) },
-        sheetGesturesEnabled = false,
-    ) {
-        // ModalBottomSheet uses its own window and focus owner.
-        val keyboard = LocalSoftwareKeyboardController.current
-        val focus = LocalFocusManager.current
-        val view = androidx.compose.ui.platform.LocalView.current
-        fun dismissKeyboard() {
-            focus.clearFocus(force = true)
-            keyboard?.hide()
-            val imm = view.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
-                as? android.view.inputmethod.InputMethodManager
-            imm?.hideSoftInputFromWindow(view.windowToken, 0)
-        }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .imePadding().navigationBarsPadding()
-                .fillMaxHeight(0.98f)
-                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SheetHeader(stringResource(R.string.add_title))
+    ProductPickerSheet(onDismiss = onDismiss, title = stringResource(R.string.add_title),
+        searchDragHandle = true) { dismissKeyboard ->
+
 
 
             ProductSearch(
@@ -175,6 +151,7 @@ fun AddItemSheet(
                 LocalProductSearchIndex(customProducts, customBarcodes)
             }
             val matches = remember(localIndex, text) { localIndex.search(text) }
+            val customRows = remember(matches) { matches.map { ProductSearchRow.custom(it) } }
             if (!voice.listening) {
                 if (text.isBlank()) {
                     Text("Введите название или штрихкод", color = p.textSecondary, fontSize = 13.sp)
@@ -185,7 +162,7 @@ fun AddItemSheet(
                     modifier = Modifier.weight(1f),
                     hasOtherResults = matches.isNotEmpty(),
                     onUserScroll = { dismissKeyboard() },
-                    customResults = matches.map { ProductSearchRow.custom(it) },
+                    customResults = customRows,
                     customContent = { row ->
                         row.custom?.let { custom ->
                             FreshCutListRow(
@@ -231,8 +208,6 @@ fun AddItemSheet(
                     },
                 )
             }
-
-        }
     }
     if (addressOpen) LentaSettings { addressOpen = false }
     if (createOpen) {

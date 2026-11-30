@@ -108,7 +108,7 @@ internal fun StoresScreen(
     var linkPrice by remember { mutableStateOf("") }
     var linkError by remember { mutableStateOf<String?>(null) }
     var removingLink by remember { mutableStateOf<String?>(null) }
-    val active = stores.filterNot { it.deleted }.distinctBy { it.id }.sortedBy { it.nameKey }
+    val active = remember(stores) { stores.filterNot { it.deleted }.distinctBy { it.id }.sortedBy { it.nameKey } }
     val store = active.firstOrNull { it.id == openedStore }
     val currentProducts = remember(lenta, custom, storeLinks, identities, active) {
         val lentaKeys = lenta.mapTo(HashSet()) { "lenta:${it.id}" }
