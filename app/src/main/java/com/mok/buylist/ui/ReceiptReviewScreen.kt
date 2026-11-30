@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mok.buylist.data.*
+import com.mok.buylist.ui.theme.UiTextStyles
 import com.mok.buylist.ui.theme.LocalPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -163,7 +164,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                             val linesForReceipt = receiptLines(data)
                             val complete = reserved.count { link -> linesForReceipt.getOrNull(link.lineIndex)?.let { line -> options.firstOrNull { it.key == link.eventIds }?.let { !compareReceiptLine(line, it).differs } } == true }
                             Text("Чек № " + data.fd, color = p.text, fontWeight = FontWeight.SemiBold)
-                            Text(data.date + " · " + receiptMoney(data.total), color = p.textSecondary, fontSize = 13.sp)
+                            Text(formatUiReceiptDate(data.date) + " · " + receiptMoney(data.total), color = p.textSecondary, fontSize = 13.sp)
                             Text(if (complete == linesForReceipt.size) "Сверен" else "Сверено: $complete из ${linesForReceipt.size}", color = p.textSecondary, fontSize = 12.sp)
                             FreshCutSecondaryButton("Открыть чек", { selectedKey = row.key }, enabled = !busy)
                         }
@@ -178,10 +179,9 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
             } else {
                 item {
                     val receipt = document
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.featureCardRadius)).background(p.card).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(receipt.seller.ifBlank { "Кассовый чек" }, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                        Text(receipt.date, color = p.textSecondary, fontSize = 12.sp)
+                    AppCard(radius = UiMetrics.featureCardRadius, gap = UiMetrics.compactGap) {
+                        Text(receipt.seller.ifBlank { "Кассовый чек" }, color = p.text, style = UiTextStyles.receiptTitle)
+                        Text(formatUiReceiptDate(receipt.date), color = p.textSecondary, style = UiTextStyles.caption)
                         FreshCutDetailLine("По чеку", formatUiMoney(receipt.total))
                         val matchedTotal = comparisons.mapNotNull { it.candidate?.sum }.sum()
                         FreshCutDetailLine("Сопоставлено с чеком", receiptMoney(matchedTotal))
@@ -202,9 +202,8 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                 itemsIndexed(lines, key = { index, _ -> index }) { index, line ->
                     val result = comparisons[index]
                     val candidate = result.candidate
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.nestedRadius))
-                        .background(if (result.differs) p.error.copy(alpha = 0.08f) else p.card).padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    AppCard(radius = UiMetrics.nestedRadius, inset = UiMetrics.sectionGap, gap = 5.dp,
+                        background = if (result.differs) p.error.copy(alpha = 0.08f) else p.card) {
                         Text(line.name, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         val resolved = candidate?.let { line.forCandidate(it) } ?: line
                         Text("Чек: ${amount(resolved)} × ${formatUiMoney(line.price)}${if (resolved.weighted) "/кг" else ""} = ${formatUiMoney(line.sum)}", color = p.text, fontSize = 13.sp)
@@ -254,7 +253,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                 }.toMap()
                 confirmation = ReviewConfirmation(archive, receipt, changes.toList(), links)
             }) {
-                Text("Подтвердить сверку · ${changes.size} исправлений")
+                Text("Подтвердить сверку · ${formatUiCount(changes.size, "исправление", "исправления", "исправлений")}")
             }
         }
     }
@@ -286,7 +285,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
         AppSheet(onDismissRequest = { pending = null }, containerColor = p.sheet,
             title = { SheetHeader("Прикрепить чек?") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${receipt.seller}\n${receipt.date}\n${formatUiMoney(receipt.total)} · ${receipt.lines.size} позиций", color = p.text)
+                Text("${receipt.seller}\n${formatUiReceiptDate(receipt.date)}\n${formatUiMoney(receipt.total)} · ${receipt.lines.size} позиций", color = p.text)
                 SheetTextField(pendingStore, { pendingStore = it.take(100) }, "Магазин")
                 if (stores.isNotEmpty()) FreshCutSegments(stores.map { it.name }, stores.indexOfFirst { it.name == pendingStore }, { pendingStore = stores[it].name })
             } },

@@ -191,9 +191,9 @@ internal fun FreshCutRootHeader(
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = UiMetrics.screenInset, end = UiMetrics.screenInset, top = 6.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, color = p.text, fontSize = 27.sp, lineHeight = 33.sp, fontWeight = FontWeight.SemiBold,
+            Text(title, color = p.text, style = UiTextStyles.screenTitle,
                 maxLines = headerMaxLines, overflow = TextOverflow.Ellipsis)
-            if (subtitle.isNotBlank()) Text(subtitle, color = p.textSecondary, fontSize = 13.sp, lineHeight = 18.sp,
+            if (subtitle.isNotBlank()) Text(subtitle, color = p.textSecondary, style = UiTextStyles.screenSubtitle,
                 maxLines = headerMaxLines, overflow = TextOverflow.Ellipsis)
         }
         trailing()

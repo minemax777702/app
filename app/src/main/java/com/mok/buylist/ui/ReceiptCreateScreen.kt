@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mok.buylist.data.*
+import com.mok.buylist.ui.theme.UiTextStyles
 import com.mok.buylist.ui.theme.LocalPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -70,8 +71,8 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                 }
             } else {
                 item {
-                    Text(receipt.seller, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                    Text(receipt.date, color = p.textSecondary, fontSize = 13.sp)
+                    Text(receipt.seller, color = p.text, style = UiTextStyles.receiptTitle)
+                    Text(formatUiReceiptDate(receipt.date), color = p.textSecondary, style = UiTextStyles.bodySmall)
                     SheetTextField(store, { store = it.take(100) }, "Магазин")
                     if (stores.isNotEmpty()) FreshCutSegments(stores.map { it.name }, stores.indexOfFirst { it.name == store }, { store = stores[it].name })
                     FreshCutDetailLine("Итого по чеку", receiptMoney(receipt.total))
@@ -98,7 +99,7 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
     if (scanner) ReceiptQrSheet(onDismiss = { scanner = false }, onCode = { scanner = false; fetch(it) })
     if (confirm && receipt != null) AppSheet(onDismissRequest = { confirm = false }, containerColor = p.sheet,
         title = { SheetHeader("Создать архив?") },
-        text = { Text("$store\n${lines.size} позиций · ${receiptMoney(receipt.total)}", color = p.text) },
+        text = { Text("$store\n${formatUiCount(lines.size, "позиция", "позиции", "позиций")} · ${receiptMoney(receipt.total)}", color = p.text) },
         confirmButton = { SheetActionButton(onClick = {
             confirm = false
             scope.launch {

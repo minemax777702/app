@@ -70,6 +70,7 @@ import com.mok.buylist.data.ArchivedList
 import com.mok.buylist.data.ShoppingStore
 import com.mok.buylist.data.purchaseStoreName
 import com.mok.buylist.data.tripMinutes
+import com.mok.buylist.ui.theme.UiTextStyles
 import com.mok.buylist.ui.theme.LocalPalette
 import com.mok.buylist.ui.theme.Motion
 import java.time.ZoneId
@@ -244,8 +245,8 @@ internal fun SubScreenHeader(title: String, onBack: () -> Unit, titleFontSize: a
         verticalAlignment = Alignment.CenterVertically) {
         HeaderButton(R.drawable.ic_back, "Назад", onBack)
         Spacer(Modifier.width(12.dp))
-        Text(title, Modifier.weight(1f), color = p.text, fontSize = titleFontSize,
-            lineHeight = 30.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, Modifier.weight(1f), color = p.text,
+            style = UiTextStyles.subScreenTitle.copy(fontSize = titleFontSize))
         trailing()
     }
 }

@@ -77,6 +77,7 @@ import com.mok.buylist.data.CustomProductBarcode
 import com.mok.buylist.data.CustomProduct
 import com.mok.buylist.data.matchesProductName
 import com.mok.buylist.data.validProductBarcode
+import com.mok.buylist.ui.theme.UiTextStyles
 import com.mok.buylist.ui.theme.LocalPalette
 import com.mok.buylist.ui.theme.Manrope
 import com.mok.buylist.ui.theme.Motion
@@ -292,9 +293,7 @@ internal fun SheetHeader(title: String) {
             title,
             Modifier.weight(1f),
             color = p.text,
-            fontSize = 24.sp,
-            lineHeight = 30.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = UiTextStyles.subScreenTitle,
         )
         LocalSheetClose.current?.let { SheetCloseButton(it) }
     }
