@@ -78,15 +78,7 @@ internal fun exactExpenseSum(purchases: List<ExpensePurchase>): Long? {
 internal fun closedTripCount(rows: List<ExpensePurchase>): Int =
     rows.asSequence().map { it.trip }.filter { it != "active" }.distinct().count()
 
-internal fun tripCountLabel(count: Int): String {
-    val suffix = when {
-        count % 100 in 11..14 -> "походов"
-        count % 10 == 1 -> "поход"
-        count % 10 in 2..4 -> "похода"
-        else -> "походов"
-    }
-    return "$count $suffix"
-}
+internal fun tripCountLabel(count: Int): String = formatUiCount(count, "поход", "похода", "походов")
 
 /** A visit belongs to the calendar period in which its list was closed. */
 internal fun closedTripsForPeriod(archive: List<ArchivedList>, start: LocalDate?, today: LocalDate, zone: ZoneId): List<ArchivedList> =

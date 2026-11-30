@@ -22,12 +22,4 @@ internal fun currentStoreProductKeys(
     return (implicit + explicit).distinctBy { aliases[it] ?: it }
 }
 
-internal fun productCountLabel(count: Int): String {
-    val noun = when {
-        count % 100 in 11..14 -> "товаров"
-        count % 10 == 1 -> "товар"
-        count % 10 in 2..4 -> "товара"
-        else -> "товаров"
-    }
-    return "$count $noun"
-}
+internal fun productCountLabel(count: Int): String = formatUiCount(count, "товар", "товара", "товаров")

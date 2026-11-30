@@ -100,7 +100,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     }
     if (adminOnly && (!signedIn || directory.me?.admin != true || directory.me?.active != true)) return
     if (!cloud.configured) {
-        Text("Облачное хранилище недоступно", color = p.textSecondary, fontSize = 14.sp)
+        Text("Облачное хранилище недоступно", color = p.textSecondary, style = UiTextStyles.body)
         return
     }
     if (!signedIn) {
@@ -114,7 +114,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 visualTransformation=PasswordVisualTransformation())
             authNotice?.let { message ->
                 Text(message, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-                    color = if (authFailed) p.error else p.text, fontSize = 14.sp)
+                    color = if (authFailed) p.error else p.text, style = UiTextStyles.body)
             }
             val registering = registration
             FreshCutSecondaryButton(if (busy) "Подключение…" else if (registration) "Зарегистрироваться" else "Войти", {
@@ -157,7 +157,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
             FreshCutLoading("Загружаем профиль…", compact = true)
             FreshCutSecondaryButton(if (busy) "Подключение…" else "Повторить", { perform { cloud.refresh() } }, enabled = !busy)
         } else if (status == "Доступ отключён") {
-            Text("Доступ к аккаунту отключён. Обратитесь к администратору.", color = p.error, fontSize = 14.sp)
+            Text("Доступ к аккаунту отключён. Обратитесь к администратору.", color = p.error, style = UiTextStyles.body)
         } else FreshCutStatusCard(
             status.orEmpty(), "Не удалось получить профиль. Проверьте подключение или повторите позже.",
             if (busy) "Подключение…" else "Повторить", { perform { cloud.refresh() } },
@@ -334,14 +334,14 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
                     if (pendingRemoval != null) {
                         Text(pendingRemoval?.name.orEmpty(), color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Участник потеряет доступ к общим спискам этой группы.", color = p.textSecondary, fontSize = 14.sp)
+                        Text("Участник потеряет доступ к общим спискам этой группы.", color = p.textSecondary, style = UiTextStyles.body)
                         FreshCutSecondaryButton("Отмена", { pendingRemoval = null }, enabled = !busy)
                     } else if (discardName) {
-                        Text("Название не будет сохранено.", color = p.textSecondary, fontSize = 14.sp)
+                        Text("Название не будет сохранено.", color = p.textSecondary, style = UiTextStyles.body)
                         FreshCutSecondaryButton("Продолжить редактирование", { discardName = false }, enabled = !busy)
                     } else if(addingMembers && row != null && manage) {
                         if(available.isNotEmpty()) {
-                            SheetTextField(query,{query=it.take(100)},"Поиск пользователя")
+                            ProductSearch(query, { query = it.take(100) }, hint = "Поиск пользователя")
                             visible.take(memberLimit).forEach { user ->
                                 FreshCutListRow(R.drawable.ic_user_round,user.name,
                                     selected=user.id in chosen,showChevron=false,onClick={
@@ -349,20 +349,22 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                                     })
                             }
                             if (visible.size > memberLimit) FreshCutSecondaryButton("Показать ещё", { memberLimit += 10 }, enabled = !busy)
-                            if(query.isNotBlank() && visible.isEmpty()) Text(
-                                stringResource(R.string.empty_user_search_description), color=p.textSecondary,fontSize=13.sp)
-                        } else if(!me.admin) Text(
-                            stringResource(R.string.empty_users_description),color=p.textSecondary,fontSize=13.sp)
+                            if(query.isNotBlank() && visible.isEmpty()) FreshCutEmptyState(
+                                R.drawable.ic_user_round, stringResource(R.string.empty_user_search_description),
+                                fillAvailable = false, compact = true)
+                        } else if(!me.admin) FreshCutEmptyState(
+                            R.drawable.ic_user_round, stringResource(R.string.empty_users_description),
+                            fillAvailable = false, compact = true)
                         if(me.admin) FreshCutListRow(R.drawable.ic_user_plus,"Создать пользователя",
                             showChevron=false,onClick={
                                 createUserGroup=row.id;groupSheet=false;createUser=true
                             })
                     } else if(original != null && row == null) {
-                        Text("Группа недоступна",color=p.textSecondary,fontSize=14.sp)
+                        Text("Группа недоступна",color=p.textSecondary,style = UiTextStyles.body)
                     } else {
                         if(manage) SheetTextField(title,{title=it.take(100)},"Название", readOnly = busy)
                         else Text(row?.name.orEmpty(),color=p.text,fontSize=20.sp,fontWeight=FontWeight.SemiBold)
-                        if (nameChanged) Text("Сохраните название перед другими действиями.", color = p.textSecondary, fontSize = 13.sp)
+                        if (nameChanged) Text("Сохраните название перед другими действиями.", color = p.textSecondary, style = UiTextStyles.bodySmall)
                         if(row!=null) {
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                 FreshCutSectionTitle("Участники · ${members.size}",Modifier.weight(1f))
@@ -445,13 +447,13 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                     Text(row.name,color=p.text,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
                     if(owner) {
                         Text(if(candidates.isEmpty()) "Вы единственный владелец. Добавьте участника для передачи владения или удалите группу."
-                            else "Выберите нового владельца. Общие списки останутся у участников.",color=p.textSecondary,fontSize=14.sp)
+                            else "Выберите нового владельца. Общие списки останутся у участников.",color=p.textSecondary,style = UiTextStyles.body)
                         candidates.forEach { user ->
                             FreshCutListRow(R.drawable.ic_user_round,user.name,selected=successor==user.id,showChevron=false,
                                 onClick={successor=user.id})
                         }
-                    } else Text("Общие списки больше не будут доступны. Ваши личные покупки сохранятся.",color=p.textSecondary,fontSize=14.sp)
-                    Text("Перед выходом синхронизируем изменения. Требуется интернет.",color=p.textSecondary,fontSize=12.sp)
+                    } else Text("Общие списки больше не будут доступны. Ваши личные покупки сохранятся.",color=p.textSecondary,style = UiTextStyles.body)
+                    Text("Перед выходом синхронизируем изменения. Требуется интернет.",color=p.textSecondary,style = UiTextStyles.caption)
                 }
             },confirmButton={
                 if(!owner || candidates.isNotEmpty()) SheetActionButton(onClick={perform{
@@ -510,14 +512,15 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                 }
                 if(row.active) {
                     FreshCutSectionTitle("Группы")
-                    SheetTextField(groupQuery,{groupQuery=it.take(100)},"Найти группу")
+                    ProductSearch(groupQuery, { groupQuery = it.take(100) }, hint = "Найти группу")
                     val availableGroups = directory.groups.filter { group ->
                         directory.manages(group) && group.name.contains(groupQuery.trim(), ignoreCase = true)
                     }.sortedWith(compareByDescending<CloudGroup> { it.owner == row.id || it.id in initialGroups }
                         .thenBy { it.name.lowercase() }.thenBy { it.id })
                     if (availableGroups.isEmpty()) {
-                        Text(if (groupQuery.isBlank()) "Нет доступных групп" else "Группы не найдены",
-                            color = p.textSecondary, fontSize = 13.sp)
+                        FreshCutEmptyState(R.drawable.ic_group,
+                            if (groupQuery.isBlank()) "Нет доступных групп" else "Группы не найдены",
+                            fillAvailable = false, compact = true)
                     }
                     availableGroups.take(groupLimit).forEach { g ->
                         val owner=g.owner==row.id
@@ -546,7 +549,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     }
     deletion?.let{(title,action)->
         AppSheet(onDismissRequest={deletion=null},containerColor=p.sheet,title={SheetHeader(title)},text={
-            Text(if (title == "Удалить группу?") "Группа и все её списки будут удалены из общего доступа. Покупки на телефоне сохранятся." else "Покупки на телефоне сохранятся",color=p.textSecondary,fontSize=14.sp)
+            Text(if (title == "Удалить группу?") "Группа и все её списки будут удалены из общего доступа. Покупки на телефоне сохранятся." else "Покупки на телефоне сохранятся",color=p.textSecondary,style = UiTextStyles.body)
         },confirmButton={SheetActionButton(onClick={deletion=null;perform(action)},destructive=true,enabled=!busy){Text("Удалить")}})
     }
     if(me.admin && createUser) {

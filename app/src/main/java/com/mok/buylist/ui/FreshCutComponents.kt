@@ -316,7 +316,7 @@ internal fun FreshCutDetailLine(label: String, value: String, compact: Boolean =
             if (maxWidth < UiMetrics.compactDetailInlineWidth || LocalDensity.current.fontScale >= UiMetrics.stackedFontScale) {
                 Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.tightGap)) {
                     Text(label, color = p.textSecondary, style = UiTextStyles.bodySmall)
-                    Text(value, color = p.text, style = UiTextStyles.bodySmall.copy(fontWeight = FontWeight.Medium))
+                    Text(value, color = p.text, style = UiTextStyles.smallMedium)
                 }
             } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
                 Text(label, Modifier.weight(1f), color = p.textSecondary, style = UiTextStyles.bodySmall)

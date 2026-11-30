@@ -17,13 +17,15 @@ internal fun formatUiWeight(grams: Long): String =
         maximumFractionDigits = 3
     }.format(BigDecimal.valueOf(grams, 3)) + " кг"
 
+private val receiptDateFormatter = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm", Locale.forLanguageTag("ru-RU"))
+
 /** Только отображение: локальное время чека не переводится в другой часовой пояс. */
 internal fun formatUiReceiptDate(raw: String): String {
     val value = raw.trim()
     val parsed = runCatching { java.time.LocalDateTime.parse(value) }.getOrNull()
         ?: runCatching { java.time.OffsetDateTime.parse(value).toLocalDateTime() }.getOrNull()
         ?: return raw
-    return parsed.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm", Locale.forLanguageTag("ru-RU")))
+    return parsed.format(receiptDateFormatter)
 }
 
 internal fun formatUiCount(count: Int, one: String, few: String, many: String): String {

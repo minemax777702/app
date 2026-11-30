@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mok.buylist.data.*
 import com.mok.buylist.ui.theme.LocalPalette
+import com.mok.buylist.ui.theme.UiTextStyles
 
 @Composable
 internal fun ReceiptPrintScreen(print: ReceiptPrint, title: String, onBack: () -> Unit, tabs: @Composable () -> Unit = {}) {
@@ -33,7 +34,7 @@ internal fun ReceiptPrintScreen(print: ReceiptPrint, title: String, onBack: () -
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Text(print.store, color = p.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text(print.date, color = p.textSecondary, fontSize = 13.sp)
+                Text(print.date, color = p.textSecondary, style = UiTextStyles.bodySmall)
             }
             item {
                 ReceiptPrintColumns("Продукт", "Цена за ед.", "Кол-во", "Сумма", true)
@@ -46,7 +47,7 @@ internal fun ReceiptPrintScreen(print: ReceiptPrint, title: String, onBack: () -
             }
             item {
                 FreshCutDetailLine("Итого", receiptMoney(print.total))
-                if (print.unknown > 0) Text("Без цены: ${print.unknown} позиций. Они не включены в итог.", color = p.textSecondary, fontSize = 13.sp)
+                if (print.unknown > 0) Text("Без цены: ${formatUiCount(print.unknown, "позиция", "позиции", "позиций")}. Они не включены в итог.", color = p.textSecondary, style = UiTextStyles.bodySmall)
             }
         }
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -67,9 +68,9 @@ private fun ReceiptPrintColumns(name: String, price: String, quantity: String, s
     val color = if (heading) p.textSecondary else p.text
     val weight = if (heading) FontWeight.SemiBold else FontWeight.Normal
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(name, Modifier.weight(1.8f), color = color, fontSize = 12.sp, fontWeight = weight)
-        Text(price, Modifier.weight(1.05f), color = color, fontSize = 12.sp, fontWeight = weight, textAlign = TextAlign.End)
-        Text(quantity, Modifier.weight(0.8f), color = color, fontSize = 12.sp, fontWeight = weight, textAlign = TextAlign.End)
-        Text(sum, Modifier.weight(1.05f), color = color, fontSize = 12.sp, fontWeight = weight, textAlign = TextAlign.End)
+        Text(name, Modifier.weight(1.8f), color = color, style = UiTextStyles.caption, fontWeight = weight)
+        Text(price, Modifier.weight(1.05f), color = color, style = UiTextStyles.caption, fontWeight = weight, textAlign = TextAlign.End)
+        Text(quantity, Modifier.weight(0.8f), color = color, style = UiTextStyles.caption, fontWeight = weight, textAlign = TextAlign.End)
+        Text(sum, Modifier.weight(1.05f), color = color, style = UiTextStyles.caption, fontWeight = weight, textAlign = TextAlign.End)
     }
 }

@@ -63,6 +63,7 @@ internal object UiTextStyles {
     val bodyMedium = body.copy(fontWeight = FontWeight.Medium)
     val bodyStrong = body.copy(fontWeight = FontWeight.SemiBold)
     val smallStrong = bodySmall.copy(fontWeight = FontWeight.SemiBold)
+    val smallMedium = bodySmall.copy(fontWeight = FontWeight.Medium)
     val captionMedium = caption.copy(fontWeight = FontWeight.Medium)
     val captionStrong = caption.copy(fontWeight = FontWeight.SemiBold)
     val micro = TextStyle(fontFamily = Manrope, fontSize = 11.sp)

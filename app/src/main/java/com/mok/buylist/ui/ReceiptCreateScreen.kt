@@ -66,7 +66,7 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
             if (busy) item { FreshCutLoading("Обработка чека…", compact = true) }
             if (receipt == null) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Создайте завершённый поход из кассового чека любого магазина. Текущий список не изменится.", color = p.textSecondary, fontSize = 14.sp)
+                    Text("Создайте завершённый поход из кассового чека любого магазина. Текущий список не изменится.", color = p.textSecondary, style = UiTextStyles.body)
                     ReceiptQrActions(tokenAvailable, busy, qr.isNotBlank(), { scanner = true }, { fetch(qr) })
                 }
             } else {
@@ -76,21 +76,21 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                     SheetTextField(store, { store = it.take(100) }, "Магазин")
                     if (stores.isNotEmpty()) FreshCutSegments(stores.map { it.name }, stores.indexOfFirst { it.name == store }, { store = stores[it].name })
                     FreshCutDetailLine("Итого по чеку", receiptMoney(receipt.total))
-                    Text("Новые товары будут сохранены в каталоге выбранного магазина. Штрихкоды можно привязать после импорта.", color = p.textSecondary, fontSize = 13.sp)
+                    Text("Новые товары будут сохранены в каталоге выбранного магазина. Штрихкоды можно привязать после импорта.", color = p.textSecondary, style = UiTextStyles.bodySmall)
                 }
                 itemsIndexed(lines) { index, raw ->
                     val line = if (raw.unit == -1) raw.copy(unit = units[index] ?: -1) else raw
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(line.name, color = p.text, fontWeight = FontWeight.SemiBold)
                         Text(line.amount.stripTrailingZeros().toPlainString() + (if (line.unit == 11) " кг" else if (line.unit == 0) " шт." else " ед.") +
-                            " × " + receiptMoney(line.price) + " = " + receiptMoney(line.sum), color = p.textSecondary, fontSize = 13.sp)
+                            " × " + receiptMoney(line.price) + " = " + receiptMoney(line.sum), color = p.textSecondary, style = UiTextStyles.bodySmall)
                         if (raw.unit == -1) ProductUnitSelector(when (units[index]) { 0 -> 0; 11 -> 1; else -> -1 }, { units[index] = if (it == 0) 0 else 11 })
-                        if (line.computedTotal() != line.sum) Text("Уточните единицу продажи или исходные данные", color = p.error, fontSize = 12.sp)
+                        if (line.computedTotal() != line.sum) Text("Уточните единицу продажи или исходные данные", color = p.error, style = UiTextStyles.caption)
                     }
                 }
                 item { FreshCutSecondaryButton("Выбрать другой чек", { document = null; qr = ""; units.clear() }, enabled = !busy) }
             }
-            issue?.let { error -> item { Text(error, color = p.error, fontSize = 13.sp) } }
+            issue?.let { error -> item { SheetFormError(error) } }
         }
         if (receipt != null) Column(Modifier.padding(20.dp)) {
             SheetActionButton(enabled = ready && !busy, onClick = { confirm = true }) { Text("Создать архив · ${receiptMoney(receipt.total)}") }
@@ -102,8 +102,8 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
         text = { Text("$store\n${formatUiCount(lines.size, "позиция", "позиции", "позиций")} · ${receiptMoney(receipt.total)}", color = p.text) },
         confirmButton = { SheetActionButton(onClick = {
             confirm = false
+            busy = true; issue = null
             scope.launch {
-                busy = true; issue = null
                 try { onCreated(viewModel.createArchiveFromReceipt(receipt, store, units.toMap())) }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { issue = e.message?.take(200) ?: "Не удалось создать архив" }

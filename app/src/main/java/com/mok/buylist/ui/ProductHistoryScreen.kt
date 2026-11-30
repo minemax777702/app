@@ -393,11 +393,11 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                 }
             },
             confirmButton = {
-                SheetActionButton(
-                    enabled = !savingLink && linkedStore != null &&
-                        (linkedPrice.isBlank() || price != null),
-                    onClick = {
-                        val shop = linkedStore ?: return@SheetActionButton
+                SheetSaveAction(
+                    valid = linkedStore != null && (linkedPrice.isBlank() || price != null),
+                    busy = savingLink,
+                    onSave = {
+                        val shop = linkedStore ?: return@SheetSaveAction
                         savingLink = true
                         viewModel.saveStoreProduct(shop.id, productKey, price) { message ->
                             savingLink = false
@@ -405,7 +405,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                             else linkError = message
                         }
                     },
-                ) { Text("Сохранить") }
+                )
             },
         )
     }

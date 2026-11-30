@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mok.buylist.data.*
 import com.mok.buylist.ui.theme.LocalPalette
+import com.mok.buylist.ui.theme.UiTextStyles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -24,12 +25,16 @@ internal fun ArchiveBarcodeScreen(archive: ArchivedList, viewModel: ShoppingView
     val own by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val lenta by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
     val stores by viewModel.stores.collectAsStateWithLifecycle()
-    val events = archive.events.mapNotNull(::decodePurchaseEvent)
-        .filter { it.customProductId.isNotBlank() || it.productId != null }
-        .distinctBy { if (it.customProductId.isNotBlank()) "custom:" + it.customProductId else "lenta:" + it.productId }
+    val events = remember(archive.events) {
+        archive.events.mapNotNull(::decodePurchaseEvent)
+            .filter { it.customProductId.isNotBlank() || it.productId != null }
+            .distinctBy { if (it.customProductId.isNotBlank()) "custom:" + it.customProductId else "lenta:" + it.productId }
+    }
+    val ownCodes = remember(own) { own.filterNot { it.deleted }.groupBy({ it.productId }, { it.code }) }
+    val lentaCodes = remember(lenta) { lenta.filterNot { it.deleted }.groupBy({ it.productId }, { it.code }) }
     fun codes(event: PurchaseEvent): List<String> = if (event.customProductId.isNotBlank())
-        own.filter { !it.deleted && it.productId == event.customProductId }.map { it.code }
-    else lenta.filter { !it.deleted && it.productId == event.productId }.map { it.code }
+        ownCodes[event.customProductId].orEmpty()
+    else event.productId?.let { lentaCodes[it] }.orEmpty()
     var onlyMissing by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<PurchaseEvent?>(null) }
     var pending by remember { mutableStateOf<Pair<PurchaseEvent, String>?>(null) }
@@ -46,13 +51,13 @@ internal fun ArchiveBarcodeScreen(archive: ArchivedList, viewModel: ShoppingView
             items(events.filter { !onlyMissing || codes(it).isEmpty() }, key = { it.id }) { event ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(event.name, color = p.text, fontWeight = FontWeight.SemiBold)
-                    Text(purchaseStoreName(event, stores).orEmpty(), color = p.textSecondary, fontSize = 12.sp)
-                    Text(codes(event).joinToString("\n").ifBlank { "Штрихкод не указан" }, color = p.textSecondary, fontSize = 13.sp)
+                    Text(purchaseStoreName(event, stores).orEmpty(), color = p.textSecondary, style = UiTextStyles.caption)
+                    Text(codes(event).joinToString("\n").ifBlank { "Штрихкод не указан" }, color = p.textSecondary, style = UiTextStyles.bodySmall)
                     FreshCutSecondaryButton("Добавить штрихкод", { selected = event }, enabled = !busy)
                 }
             }
             if (onlyMissing && events.none { codes(it).isEmpty() }) item { Text("Все товары имеют штрихкод", color = p.textSecondary) }
-            message?.let { issue -> item { Text(issue, color = p.text, fontSize = 13.sp) } }
+            message?.let { issue -> item { Text(issue, color = p.text, style = UiTextStyles.bodySmall) } }
         }
     }
     selected?.let { event -> BarcodeScannerSheet(onDismiss = { selected = null }, onCode = { code ->
