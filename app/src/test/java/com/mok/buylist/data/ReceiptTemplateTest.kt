@@ -26,5 +26,9 @@ class ReceiptTemplateTest {
         val print = archiveReceiptPrint(archive.copy(items = "Чиабатта", itemCount = 1, purchaseEvents = second), emptyList(), ZoneId.of("UTC"))
         assertEquals(7499L, print.total)
         assertTrue(print.asText().contains("Чиабатта | 74,99 ₽/шт. | 1 шт. | 74,99 ₽"))
+        assertEquals(1, print.rows.size)
+        assertEquals(print.total, print.rows.single().total)
+        assertEquals(0, print.unknown)
+        assertTrue(print.asText().endsWith("Итого: 74,99 ₽"))
     }
 }
