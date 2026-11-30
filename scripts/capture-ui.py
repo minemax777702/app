@@ -479,13 +479,15 @@ def main():
                 capture_authenticated()
         except (subprocess.SubprocessError, ET.ParseError, RuntimeError, ValueError) as e:
             records.append(dict(theme=mode, screen="capture-error", status="error", reason=str(e)))
-    required = {"welcome", "registration", "shopping", "notifications", "add", "custom-product", "catalog", "stores", "archive", "statistics", "stats-filters", "stats-stores", "stats-products", "stats-trend", "profile", "theme", "updates", "backup", "account", "account-registration", "login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-add-member", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "profile-admin-receipt-api", "statistics-populated"}
+    required = {"welcome", "registration", "shopping", "notifications", "add", "custom-product", "catalog", "stores", "archive", "statistics", "stats-filters", "stats-stores", "stats-products", "stats-trend", "profile", "theme", "updates", "backup", "account", "account-registration", "login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-add-member", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "archive-populated", "archive-expanded", "statistics-populated"}
     if FIXTURE:
         required.update({"store-detail", "store-detail-empty", "store-product-picker", "store-product-picker-empty",
                          "store-product-picker-no-results", "store-product-price", "store-custom-product",
                          "store-edit", "store-remove-product", "stats-stores-populated",
                          "stats-products-populated", "stats-trend-populated",
-                         "group-remove-member-confirm", "group-create-user"})
+                         "group-remove-member-confirm", "group-create-user",
+                         "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list",
+                         "profile-admin-receipt-api"})
     if SELECTED is not None and not SELECTED <= required:
         raise SystemExit("Unknown selected capture scenario")
     selected = required if SELECTED is None else SELECTED

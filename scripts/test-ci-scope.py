@@ -215,6 +215,30 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(scope.MEMBER_SCOPE.changed_members(before, after, {"receiptApiConfigured"}),
                          {"receiptApiConfigured"})
 
+    def test_member_scope_preserves_multiline_literal_changes(self):
+        before = 'class Repo {\n    val text = """first\n\nsecond"""\n    fun editArchivePurchase() = 1\n}\n'
+        after = before.replace("first\n\nsecond", "first\nsecond").replace("= 1", "= 2")
+        self.assertIsNone(scope.MEMBER_SCOPE.changed_members(before, after, {"editArchivePurchase"}))
+
+    def test_actual_receipt_member_changes_when_history_available(self):
+        cases = [
+            ("data/ShoppingRepository.kt", "a50887c706fc1709d661b944933db0fbd39d6b3d",
+             "4aff4b0d4cf795221203549dfb4091e121ecd47d", {"editArchivePurchase"}),
+            ("ui/ShoppingViewModel.kt", "a50887c706fc1709d661b944933db0fbd39d6b3d",
+             "0a82b68b23ca4ed0708aeebd903a271540bc2d34",
+             {"receiptToken", "hasReceiptApiToken", "saveReceiptApiToken", "removeReceiptApiToken", "fetchReceipt", "editArchivePurchase"}),
+            ("cloud/SupabaseCloud.kt", "4aff4b0d4cf795221203549dfb4091e121ecd47d",
+             "0a82b68b23ca4ed0708aeebd903a271540bc2d34",
+             {"receiptApiCall", "receiptApiConfigured", "setReceiptApiToken", "fetchSharedReceipt"}),
+        ]
+        for path, base, head, expected in cases:
+            full_path = scope.BASE + path
+            try:
+                before, after = (scope.git("show", revision + ":" + full_path) for revision in (base, head))
+            except subprocess.CalledProcessError:
+                self.skipTest("Historical commits unavailable in shallow checkout")
+            self.assertEqual(scope.MEMBER_SCOPE.changed_members(before, after, set(scope.CONFIG["member_domains"][path])), expected)
+
     def test_overloaded_member_falls_back(self):
         before = 'class Repo {\n    fun editArchivePurchase() = 1\n}\n'
         after = before.replace("\n}", "\n    fun editArchivePurchase(n: Int) = n\n}")

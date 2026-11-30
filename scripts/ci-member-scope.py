@@ -13,10 +13,14 @@ _MEMBER = re.compile(r"^ {4}(?:(?:private|internal|public|protected|suspend|inli
 def partition(source, names):
     # Mask literals/comments before counting braces. Preserve offsets and newlines.
     # Nested block comments and unusual Kotlin syntax are intentionally rejected.
+    literal_lines = set()
     def mask(match):
         token = match.group()
         if token.startswith("/*") and "/*" in token[2:]:
             raise ValueError("Nested comment")
+        if "\n" in token:
+            first = source.count("\n", 0, match.start())
+            literal_lines.update(range(first, first + token.count("\n") + 1))
         return re.sub(r"[^\n]", " ", token)
     masked = _TOKEN.sub(mask, source)
     if re.search(r'["\']|/\*|\*/', masked):
@@ -49,7 +53,6 @@ def partition(source, names):
             return None
         end = i + 1
         while end < len(clean):
-            candidate = clean[end]
             # Treat even comments/annotations at member indentation as a
             # boundary. Changes to those must not be hidden by this method.
             original = lines[end]
@@ -59,18 +62,13 @@ def partition(source, names):
         while end > i + 1 and not lines[end - 1].strip():
             end -= 1
         start = i
-        while start > 0 and not lines[start - 1].strip():
-            start -= 1
         methods[name] = "".join(lines[i:end]).rstrip()
         ranges.append((start, end))
-    remaining = []
-    cursor = 0
-    for start, end in ranges:
-        if start < cursor:
-            return None
-        remaining.extend(lines[cursor:start])
-        cursor = end
-    remaining.extend(lines[cursor:])
+    removed = {i for start, end in ranges for i in range(start, end)}
+    # Ignore only blank lines outside string/comment tokens. Adding a method
+    # may introduce a separator; changing a multiline literal must not pass.
+    remaining = [line for i, line in enumerate(lines)
+                 if i not in removed and (line.strip() or i in literal_lines)]
     return "".join(remaining), methods
 
 
