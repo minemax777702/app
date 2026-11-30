@@ -22,12 +22,13 @@ import com.mok.buylist.data.*
 import com.mok.buylist.ui.theme.LocalPalette
 
 @Composable
-internal fun ReceiptPrintScreen(print: ReceiptPrint, title: String, onBack: () -> Unit) {
+internal fun ReceiptPrintScreen(print: ReceiptPrint, title: String, onBack: () -> Unit, tabs: @Composable () -> Unit = {}) {
     val p = LocalPalette.current
     val context = LocalContext.current
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(p.background).navigationBarsPadding()) {
         SubScreenHeader(title, onBack)
+        tabs()
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {

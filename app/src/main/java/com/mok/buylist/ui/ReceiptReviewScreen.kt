@@ -17,6 +17,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,7 +43,8 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     val allReceipts by viewModel.archiveReceipts.collectAsStateWithLifecycle(initialValue = emptyList())
     val allLinks by viewModel.archiveReceiptLinks.collectAsStateWithLifecycle(initialValue = emptyList())
     val receipts = allReceipts.filter { it.archiveUid == archive.uid && !it.deleted }
-    var selectedKey by remember(archive.uid) { mutableStateOf<String?>(null) }
+    var selectedKey by rememberSaveable(archive.uid) { mutableStateOf<String?>(null) }
+    var showAppReceipt by rememberSaveable(archive.uid) { mutableStateOf(true) }
     val selectedReceipt = receipts.firstOrNull { it.key == selectedKey }
     val document = remember(selectedReceipt) { selectedReceipt?.let { runCatching { parseReceiptJson(it.json) }.getOrNull() } }
     var pendingStore by remember { mutableStateOf("") }
@@ -161,6 +163,15 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
         }
     }
 
+    if (showAppReceipt && !busy) {
+        ReceiptPrintScreen(archiveReceiptPrint(archive, stores), "Чеки похода", onBack = {
+            if (selectedKey != null) showAppReceipt = false else onBack()
+        }, tabs = {
+            FreshCutTabs(listOf("Чек приложения", "Кассовые чеки"), 0,
+                { if (it == 1) { selectedKey = null; showAppReceipt = false } }, Modifier.padding(horizontal = 20.dp))
+        })
+        return
+    }
     printSource?.let { source ->
         val print = if (source == 1) document?.let(::fiscalReceiptPrint) else archiveReceiptPrint(archive, stores)
         if (print != null) {
@@ -171,6 +182,8 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     BackHandler(enabled = !busy) { if (document != null) selectedKey = null else onBack() }
     Column(Modifier.fillMaxSize().background(p.background).navigationBarsPadding()) {
         SubScreenHeader(if (document == null) "Чеки похода" else "Сверка чека", { if (!busy) { if (document != null) selectedKey = null else onBack() } })
+        if (document == null) FreshCutTabs(listOf("Чек приложения", "Кассовые чеки"), 1,
+            { if (it == 0 && !busy) showAppReceipt = true }, Modifier.padding(horizontal = 20.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (busy) item { FreshCutLoading("Обработка чека…", compact = true) }
@@ -237,7 +250,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                         }, enabled = !busy)
                         if (allLinks.any { it.receiptKey == selectedKey && it.eventIds.isNotBlank() && it !in effectiveLinks })
                             Text("Есть конфликт привязок с другим устройством. Проверьте соответствия.", color = p.error, fontSize = 13.sp)
-                        FreshCutSecondaryButton("Чек приложения", { printSource = 0 }, enabled = !busy)
+                        FreshCutSecondaryButton("Чек приложения", { showAppReceipt = true }, enabled = !busy)
                         FreshCutSecondaryButton("Кассовый чек", { printSource = 1 }, enabled = !busy)
                         Text("Расхождений: $differences · Без соответствия: $missing", color = if (differences > 0) p.error else p.accent, fontSize = 14.sp)
                         TextButton(onClick = { detach = true }, enabled = !busy) { Text("Открепить чек", color = p.textSecondary) }

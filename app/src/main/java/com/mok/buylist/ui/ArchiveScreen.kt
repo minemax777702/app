@@ -99,10 +99,9 @@ fun ArchiveScreen(
     var expandedId by rememberSaveable(initiallyExpandedId) { mutableStateOf(initiallyExpandedId) }
     var pendingDelete by remember { mutableStateOf<ArchivedList?>(null) }
     var receiptUid by rememberSaveable { mutableStateOf<String?>(null) }
-    var printUid by rememberSaveable { mutableStateOf<String?>(null) }
     var importingReceipt by rememberSaveable { mutableStateOf(false) }
     var editUid by rememberSaveable { mutableStateOf<String?>(null) }
-    var barcodeUid by rememberSaveable { mutableStateOf<String?>(null) }
+    var editMissingBarcodes by rememberSaveable { mutableStateOf(false) }
     var receiptImportWarning by remember { mutableStateOf<String?>(null) }
     var details by remember { mutableStateOf<Pair<ArchivedList, Int>?>(null) }
     var selectedProduct by rememberSaveable { mutableStateOf<String?>(null) }
@@ -115,26 +114,16 @@ fun ArchiveScreen(
     val multiUser = users.size > 1
     if (importingReceipt) {
         ReceiptCreateScreen(viewModel, onBack = { importingReceipt = false }, onCreated = { result ->
-            importingReceipt = false; barcodeUid = result.uid; receiptImportWarning = result.warning
+            importingReceipt = false; editMissingBarcodes = true; editUid = result.uid; receiptImportWarning = result.warning
         })
-        return
-    }
-    val barcodeArchive = allArchive.firstOrNull { it.uid == barcodeUid } ?: archive.firstOrNull { it.uid == barcodeUid }
-    if (barcodeArchive != null) {
-        ArchiveBarcodeScreen(barcodeArchive, viewModel, onBack = { barcodeUid = null; expandedId = barcodeArchive.id })
         return
     }
     val editArchive = allArchive.firstOrNull { it.uid == editUid } ?: archive.firstOrNull { it.uid == editUid }
     if (editArchive != null) {
-        ArchiveEditScreen(editArchive, viewModel, onBack = { editUid = null })
+        ArchiveEditScreen(editArchive, viewModel, onBack = { editUid = null; expandedId = editArchive.id }, initialMissingBarcodes = editMissingBarcodes)
         return
     }
-    val printArchive = allArchive.firstOrNull { it.uid == printUid } ?: archive.firstOrNull { it.uid == printUid }
-    if (printArchive != null) {
-        ReceiptPrintScreen(com.mok.buylist.data.archiveReceiptPrint(printArchive, stores), "Чек приложения", onBack = { printUid = null })
-        return
-    }
-    val receiptArchive = archive.firstOrNull { it.uid == receiptUid }
+    val receiptArchive = allArchive.firstOrNull { it.uid == receiptUid } ?: archive.firstOrNull { it.uid == receiptUid }
     if (receiptArchive != null) {
         ReceiptReviewScreen(receiptArchive, viewModel, onBack = { receiptUid = null })
         return
@@ -159,14 +148,14 @@ fun ArchiveScreen(
             FreshCutRootHeader("ИСТОРИЯ", stringResource(R.string.archive_title),
                 listOf(listContext, count).filter { it.isNotBlank() }.joinToString(" · ")) {
                 listPicker()
+                HeaderButton(R.drawable.ic_scan_barcode, "Импортировать чек", { importingReceipt = true })
                 if (archive.isNotEmpty() && onOpenStats != null) {
                     HeaderButton(R.drawable.ic_chart, stringResource(R.string.stats_open), onOpenStats)
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-            FreshCutSecondaryButton("Импортировать чек", { importingReceipt = true })
-            receiptImportWarning?.let { Text("Архив создан, но чек не прикреплён: $it", color = p.error, fontSize = 12.sp) }
+        receiptImportWarning?.let {
+            Text("Архив создан, но чек не прикреплён: $it", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = p.error, fontSize = 12.sp)
         }
         if (archive.isEmpty()) {
             EmptyArchive(Modifier.weight(1f))
@@ -200,9 +189,7 @@ fun ArchiveScreen(
                         },
                         onDelete = { pendingDelete = list },
                         onReceipt = { receiptUid = list.uid },
-                        onPrint = { printUid = list.uid },
-                        onEdit = { editUid = list.uid },
-                        onBarcodes = { barcodeUid = list.uid },
+                        onEdit = { editMissingBarcodes = false; editUid = list.uid },
                         onInfo = { index -> details = list to index },
                         buyers = remember(list) { listBuyers(list) },
                         userNames = userNames,
@@ -290,9 +277,7 @@ private fun ArchiveCard(
     onRepeat: () -> Unit,
     onDelete: () -> Unit,
     onReceipt: () -> Unit,
-    onPrint: () -> Unit,
     onEdit: () -> Unit,
-    onBarcodes: () -> Unit,
     onInfo: (Int) -> Unit,
     /** Кто купил: один человек подписывается на самом списке, несколько — на товарах. */
     buyers: ListBuyers,
@@ -356,10 +341,6 @@ private fun ArchiveCard(
                 Text(amount, color = p.text, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold)
             }
             if (expanded) {
-                FreshCutSecondaryButton("Сформировать чек", onPrint)
-                FreshCutSecondaryButton("Сверить кассовый чек", onReceipt)
-                FreshCutSecondaryButton("Редактировать состав", onEdit)
-                FreshCutSecondaryButton("Штрихкоды товаров", onBarcodes)
                 Column(Modifier.padding(top = 8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Выбрано $chosen из ${names.size}", Modifier.weight(1f),
@@ -382,36 +363,15 @@ private fun ArchiveCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        // Главное действие — широкая зелёная кнопка со значком; удаление — отдельная тихая кнопка-значок,
-                        // чтобы по ней нельзя было промахнуться рядом с главной.
-                        Row(
-                            Modifier
-                                .weight(1f)
-                                .height(52.dp)
-                                .clip(RoundedCornerShape(UiMetrics.controlRadius))
-                                .background(if (chosen > 0) p.actionFill else p.field)
-                                .clickable(enabled = chosen > 0, role = Role.Button, onClick = onRepeat)
-                                .padding(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(painterResource(R.drawable.ic_repeat), contentDescription = null, Modifier.size(20.dp), tint = if (chosen > 0) p.actionInk else p.textSecondary)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Купить снова · $chosen",
-                                modifier = Modifier.weight(1f, fill = false),
-                                color = if (chosen > 0) p.actionInk else p.textSecondary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        FreshCutToolbarAction(R.drawable.ic_repeat, "Купить снова", onRepeat, primary = true, enabled = chosen > 0)
+                        FreshCutToolbarAction(R.drawable.ic_receipt, "Чеки похода", onReceipt)
+                        FreshCutToolbarAction(R.drawable.ic_edit, "Состав и штрихкоды", onEdit)
+                        Spacer(Modifier.weight(1f))
                         val deleteLabel = stringResource(R.string.archive_delete)
                         Box(
                             Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(UiMetrics.controlRadius))
+                                .size(UiMetrics.touchTarget)
+                                .clip(RoundedCornerShape(UiMetrics.iconRadius))
                                 .background(p.error.copy(alpha = if (p.isDark) 0.16f else 0.1f))
                                 .clickable(role = Role.Button, onClickLabel = deleteLabel, onClick = onDelete),
                             contentAlignment = Alignment.Center,

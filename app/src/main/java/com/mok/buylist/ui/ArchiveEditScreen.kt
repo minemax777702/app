@@ -7,6 +7,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import com.mok.buylist.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -19,41 +22,90 @@ import kotlinx.coroutines.launch
 import java.math.BigDecimal
 
 @Composable
-internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewModel, onBack: () -> Unit) {
+internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewModel, onBack: () -> Unit, initialMissingBarcodes: Boolean = false) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val archives by viewModel.archive.collectAsStateWithLifecycle()
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val archive = archives.firstOrNull { it.uid == initial.uid } ?: initial
     val events = archive.events.mapNotNull(::decodePurchaseEvent)
+    val own by viewModel.customBarcodes.collectAsStateWithLifecycle()
+    val lenta by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
+    fun hasProduct(event: PurchaseEvent) = event.customProductId.isNotBlank() || event.productId != null
+    fun codes(event: PurchaseEvent): List<String> = if (event.customProductId.isNotBlank())
+        own.filter { !it.deleted && it.productId == event.customProductId }.map { it.code }
+    else if (event.productId != null) lenta.filter { !it.deleted && it.productId == event.productId }.map { it.code }
+    else emptyList()
+    val products = events.filter(::hasProduct).distinctBy { if (it.customProductId.isNotBlank()) "custom:" + it.customProductId else "lenta:" + it.productId }
+    val missing = products.count { codes(it).isEmpty() }
+    var onlyMissing by rememberSaveable(initial.uid) { mutableStateOf(initialMissingBarcodes) }
+    var scanEvent by remember { mutableStateOf<PurchaseEvent?>(null) }
+    var pendingBarcode by remember { mutableStateOf<Pair<PurchaseEvent, String>?>(null) }
     var editing by remember { mutableStateOf<PurchaseEvent?>(null) }
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<PurchaseEvent?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     BackHandler { if (!busy) onBack() }
     Column(Modifier.fillMaxSize().background(p.background).navigationBarsPadding()) {
         SubScreenHeader("Состав архива", { if (!busy) onBack() })
+        FreshCutTabs(listOf("Все покупки", "Без штрихкода"), if (onlyMissing) 1 else 0,
+            { if (!busy) onlyMissing = it == 1 }, Modifier.padding(horizontal = 20.dp))
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FreshCutDetailLine("Итого", receiptMoney(archivedPurchaseTotal(archive).kopecks)) }
-            items(events, key = { it.id }) { event ->
+            item {
+                FreshCutDetailLine("Итого", receiptMoney(archivedPurchaseTotal(archive).kopecks))
+                Text("Без штрихкода: $missing из ${products.size}", color = p.textSecondary, fontSize = 13.sp)
+            }
+            items(if (onlyMissing) products.filter { codes(it).isEmpty() } else events, key = { it.id }) { event ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(event.name, color = p.text, fontWeight = FontWeight.SemiBold)
                     val amount = event.weightGrams?.let { formatUiWeight(it.toLong()) } ?: "${event.quantity} шт."
                     Text("$amount · ${event.unitPrice?.let(::receiptMoney) ?: "Без цены"} · ${purchaseStoreName(event, stores).orEmpty()}",
                         color = p.textSecondary, fontSize = 13.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.weight(1f)) { FreshCutSecondaryButton("Изменить", { editing = event }, enabled = !busy) }
-                        Box(Modifier.weight(1f)) { FreshCutSecondaryButton("Удалить", { deleting = event }, enabled = !busy && archive.names.size > 1) }
+                    if (hasProduct(event)) Text(codes(event).joinToString("\n").ifBlank { "Штрихкод не указан" },
+                        color = p.textSecondary, fontSize = 13.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        FreshCutToolbarAction(R.drawable.ic_edit, "Изменить покупку", { editing = event }, enabled = !busy)
+                        FreshCutToolbarAction(R.drawable.ic_scan_barcode, "Добавить штрихкод", { scanEvent = event },
+                            enabled = !busy && hasProduct(event))
+                        Spacer(Modifier.weight(1f))
+                        FreshCutToolbarAction(R.drawable.ic_trash, "Удалить покупку", { deleting = event },
+                            enabled = !busy && archive.names.size > 1)
                     }
                 }
             }
+            if (onlyMissing && missing == 0) item { Text("Все товары имеют штрихкод", color = p.textSecondary) }
+            message?.let { notice -> item { Text(notice, color = p.text, fontSize = 13.sp) } }
             if (events.size != archive.names.size) item { Text("Старые записи без сведений о покупке не редактируются здесь.", color = p.textSecondary, fontSize = 12.sp) }
             error?.let { issue -> item { Text(issue, color = p.error, fontSize = 13.sp) } }
         }
         Column(Modifier.padding(20.dp)) {
             SheetActionButton(enabled = !busy, onClick = { adding = true }) { Text("Добавить покупку") }
         }
+    }
+    scanEvent?.let { event ->
+        BarcodeScannerSheet(onDismiss = { scanEvent = null }, onCode = { code ->
+            scanEvent = null; pendingBarcode = event to code
+        })
+    }
+    pendingBarcode?.let { (event, code) ->
+        AppSheet(onDismissRequest = { pendingBarcode = null }, containerColor = p.sheet,
+            title = { SheetHeader("Добавить штрихкод?") },
+            text = { Text(event.name + "\n" + code + "\nПредыдущие штрихкоды сохранятся.", color = p.text) },
+            confirmButton = { SheetActionButton(enabled = !busy, onClick = {
+                pendingBarcode = null
+                scope.launch {
+                    busy = true; error = null; message = null
+                    try {
+                        error = viewModel.addArchiveBarcode(event.id, code, archive)
+                        if (error == null) message = "Штрихкод добавлен"
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { error = "Не удалось сохранить штрихкод" }
+                    finally { busy = false }
+                }
+            }) { Text("Добавить") } })
     }
     if (adding || editing != null) {
         val event = editing
