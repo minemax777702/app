@@ -22,8 +22,8 @@ AUTHENTICATED = set()
 
 
 def capture_themes():
-    # Beta only: light is canonical for fast iteration.
-    return ("light",) if os.getenv("GITHUB_REF_NAME") == "beta" else ("light", "dark")
+    # Beta and isolated UI refactor: light is canonical for fast iteration.
+    return ("light",) if os.getenv("GITHUB_REF_NAME") in {"beta", "refactor/ui-unification"} else ("light", "dark")
 
 def wants(*names):
     return SELECTED is None or bool(SELECTED.intersection(names))

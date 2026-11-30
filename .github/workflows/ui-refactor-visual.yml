@@ -1,0 +1,418 @@
+name: UI refactor visual review
+
+on:
+  push:
+    branches: [refactor/ui-unification]
+  workflow_dispatch:
+    inputs:
+      screens:
+        description: Comma-separated scenarios (default representative set)
+        type: string
+        default: 'shopping-populated,add,custom-product,notifications-populated,catalog-populated,product-detail,store-detail,store-product-picker,store-product-picker-no-results,archive-expanded,archive-edit,archive-product-picker,receipt-review,receipt-missing,statistics-populated,stats-filters,admin-user,group-add-member'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  visual:
+    if: github.ref == 'refs/heads/refactor/ui-unification' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[visual]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: ui-refactor-visual-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      CAPTURE_SCREENS: ${{ inputs.screens || 'shopping-populated,add,custom-product,notifications-populated,catalog-populated,product-detail,store-detail,store-product-picker,store-product-picker-no-results,archive-expanded,archive-edit,archive-product-picker,receipt-review,receipt-missing,statistics-populated,stats-filters,admin-user,group-add-member' }}
+      CAPTURE_VERSION: ui-refactor-${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validate visual scope against existing Pixso registry
+        run: |
+          python3 - <<'PY'
+          import json, os
+          registry = json.load(open("design/pixso-sync.json"))
+          known = {row["key"].split("/", 1)[1] for row in registry["screens"]}
+          selected = set(filter(None, os.environ["CAPTURE_SCREENS"].split(",")))
+          assert selected and selected <= known, "Unknown or empty capture scope"
+          print(f"Light-theme capture: {len(selected)} scenarios")
+          PY
+      - name: Select Supabase capture mode
+        id: supabase-mode
+        run: |
+          mode="$(python3 scripts/capture-supabase.py mode)"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          key="$(python3 scripts/capture-supabase.py key)"
+          echo "::add-mask::$key"
+          echo "CAPTURE_SUPABASE_KEY=$key" >> "$GITHUB_ENV"
+          echo "Supabase capture mode: $mode" >> "$GITHUB_STEP_SUMMARY"
+      - uses: supabase/setup-cli@v3.2.0
+        if: steps.supabase-mode.outputs.mode != 'local'
+        with:
+          version: 2.39.2
+      - name: Start disposable Supabase preparation in background
+        if: steps.supabase-mode.outputs.mode != 'local'
+        env:
+          CAPTURE_DB_MODE: ${{ steps.supabase-mode.outputs.mode }}
+        run: |
+          set -euo pipefail
+          # Runner-scoped marker is written atomically; no child output pipes
+          # are inherited by the step. The join below propagates all failures.
+          nohup bash -c '
+            bash "$GITHUB_WORKSPACE/scripts/prepare-capture-supabase.sh" "$CAPTURE_DB_MODE"
+            rc=$?
+            printf "%s\n" "$rc" > "$RUNNER_TEMP/capture-db.exit.tmp"
+            mv "$RUNNER_TEMP/capture-db.exit.tmp" "$RUNNER_TEMP/capture-db.exit"
+          ' > "$RUNNER_TEMP/capture-db.log" 2>&1 < /dev/null &
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      # Hosted runners already provide SDK packages. Never extract a tar cache
+      # over their system-owned directories; install missing packages only.
+      - name: Install required Android SDK packages
+        shell: bash
+        run: |
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk_root"
+          sdkmanager="$(command -v sdkmanager || true)"
+          if [ -z "$sdkmanager" ]; then
+            sdkmanager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          test -x "$sdkmanager"
+          if [ ! -x "$sdk_root/cmdline-tools/latest/bin/sdkmanager" ]; then
+            "$sdkmanager" --sdk_root="$sdk_root" --install "cmdline-tools;latest"
+          fi
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          packages=()
+          [ -x "$sdk_root/platform-tools/adb" ] || packages+=("platform-tools")
+          [ -f "$sdk_root/platforms/android-37.0/android.jar" ] || packages+=("platforms;android-37.0")
+          [ -x "$sdk_root/build-tools/37.0.0/apksigner" ] || packages+=("build-tools;37.0.0")
+          if [ "${#packages[@]}" -gt 0 ]; then
+            "$sdkmanager" --sdk_root="$sdk_root" --install "${packages[@]}"
+          fi
+          test -f "$sdk_root/platforms/android-37.0/android.jar"
+          test -x "$sdk_root/build-tools/37.0.0/apksigner"
+          test -x "$sdk_root/build-tools/37.0.0/aapt"
+          test -x "$sdk_root/platform-tools/adb"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+      - name: Test changed code (stable runs all JVM tests)
+        run: |
+          chmod +x ./gradlew
+          python3 scripts/ci-scope.py unit
+          if [[ "$RELEASE_BUILD" != "true" ]]; then
+            ./gradlew :app:compileDebugKotlin --stacktrace --build-cache
+          fi
+      - name: Upload JVM evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-unit-evidence
+          path: unit-evidence.json
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Build and verify signed release APK
+        if: env.RELEASE_BUILD == 'true'
+        shell: bash
+        env:
+          BUYLIST_VERSION_CODE: ${{ steps.version.outputs.code }}
+          BUYLIST_VERSION_NAME: ${{ steps.version.outputs.version }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          BUYLIST_KEYSTORE_BASE64: ${{ secrets.BUYLIST_KEYSTORE_BASE64 }}
+          BUYLIST_STORE_PASSWORD: ${{ secrets.BUYLIST_STORE_PASSWORD }}
+          BUYLIST_KEY_ALIAS: ${{ secrets.BUYLIST_KEY_ALIAS }}
+          BUYLIST_KEY_PASSWORD: ${{ secrets.BUYLIST_KEY_PASSWORD }}
+        run: |
+          set -eu
+          for variable in BUYLIST_KEYSTORE_BASE64 BUYLIST_STORE_PASSWORD BUYLIST_KEY_ALIAS BUYLIST_KEY_PASSWORD; do
+            if [ -z "${!variable}" ]; then
+              echo "::error::Missing GitHub Actions secret: $variable"
+              exit 1
+            fi
+          done
+          umask 077
+          export BUYLIST_STORE_FILE="$RUNNER_TEMP/buylist-release.p12"
+          trap 'rm -f "$BUYLIST_STORE_FILE"' EXIT
+          printf '%s' "$BUYLIST_KEYSTORE_BASE64" | base64 --decode > "$BUYLIST_STORE_FILE"
+          unset BUYLIST_KEYSTORE_BASE64
+          chmod +x ./gradlew
+          tasks=(:app:assembleRelease)
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then tasks+=(:app:lintRelease); fi
+          ./gradlew "${tasks[@]}" --stacktrace --build-cache
+          "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -jar "${ANDROID_HOME}/build-tools/37.0.0/lib/apksigner.jar" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          # Reject stale version metadata even when Gradle restores cached tasks.
+          badging="$("${ANDROID_HOME}/build-tools/37.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk)"
+          grep -F "versionCode='$BUYLIST_VERSION_CODE'" <<< "$badging"
+          grep -F "versionName='$BUYLIST_VERSION_NAME'" <<< "$badging"
+          test -s app/build/outputs/mapping/release/mapping.txt
+          bytes="$(stat -c %s app/build/outputs/apk/release/app-release.apk)"
+          echo "Signed optimized Release APK: $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload R8 mapping
+        if: env.RELEASE_BUILD == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: fresh-cut-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload APK
+        if: env.RELEASE_BUILD == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: fresh-cut-release
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  # Stable requires full capture; beta requires only affected checks and signing.
+  publish:
+    needs: [scope, build, ui-handoff]
+    if: ${{ always() && !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]')) && (needs.ui-handoff.result == 'success' || (github.ref == 'refs/heads/beta' && needs.scope.outputs.ui_required == 'false' && needs.ui-handoff.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    concurrency:
+      group: publish-apk-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: fresh-cut-release
+          path: release
+      - name: Publish signed APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
+        shell: bash
+        run: |
+          set -eu
+          test -s release/app-release.apk
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; leaving published assets unchanged."
+            exit 0
+          fi
+          args=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes)
+          if [[ "$CHANNEL" == "beta" ]]; then
+            args+=(--prerelease --latest=false)
+          else
+            args+=(--latest)
+          fi
+          # Optional user-facing notes in the commit body, followed by GitHub's generated history.
+          notes="$(git log -1 --format=%b | sed -n '/^Changelog:$/,$p' | tail -n +2)"
+          if [[ -n "$notes" ]]; then
+            args+=(--notes "$notes")
+          fi
+          gh release create "$TAG" release/app-release.apk "${args[@]}"
+      - name: Rotate published Beta releases
+        if: needs.build.outputs.channel == 'beta'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          gh api --paginate "repos/$repo/releases?per_page=100" | jq -s -r 'add | map(select(.prerelease and (.draft|not) and (.tag_name|test("^beta-v[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+$")))) | sort_by(.published_at) | reverse | .[10:][] | .tag_name' > "$RUNNER_TEMP/old-beta-tags"
+          while IFS= read -r tag; do
+            code="${tag##*-}"
+            number=$((code - 1000))
+            runs="$(gh api --paginate "repos/$repo/actions/workflows/figma-redesign-apk.yml/runs?branch=beta&per_page=100" | jq -s -r --argjson n "$number" '.[].workflow_runs[] | select(.run_number == $n and .head_branch == "beta") | .id')"
+            for run in $runs; do
+              gh api --paginate "repos/$repo/actions/runs/$run/artifacts?per_page=100" | jq -r '.artifacts[] | select(.name == "fresh-cut-release" or .name == "fresh-cut-r8-mapping") | .id' > "$RUNNER_TEMP/old-beta-artifacts"
+              while IFS= read -r artifact; do
+                gh api --method DELETE "repos/$repo/actions/artifacts/$artifact"
+              done < "$RUNNER_TEMP/old-beta-artifacts"
+            done
+            gh release delete "$tag" --repo "$repo" --cleanup-tag --yes
+          done < "$RUNNER_TEMP/old-beta-tags"
+
+  ui-handoff:
+    permissions:
+      contents: read
+      actions: read
+    needs: [scope, build]
+    if: ${{ needs.scope.result == 'success' && needs.build.result == 'success' && (needs.scope.outputs.ui_required == 'true' || (github.event_name == 'workflow_dispatch' && inputs.adaptive_audit)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.adaptive_audit && 60 || 35 }}
+    concurrency:
+      group: ui-handoff-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: ci-plan
+      - name: Select Supabase capture mode
+        id: supabase-mode
+        env:
+          CAPTURE_SCREENS: ${{ needs.scope.outputs.screens }}
+          ADAPTIVE_AUDIT: ${{ github.event_name == 'workflow_dispatch' && inputs.adaptive_audit }}
+        run: |
+          mode="$(python3 scripts/capture-supabase.py mode)"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          key="$(python3 scripts/capture-supabase.py key)"
+          echo "::add-mask::$key"
+          echo "CAPTURE_SUPABASE_KEY=$key" >> "$GITHUB_ENV"
+          echo "Supabase capture mode: $mode" >> "$GITHUB_STEP_SUMMARY"
+      - name: Restore PostgreSQL Docker image cache
+        id: postgres-cache
+        if: github.ref == 'refs/heads/beta' && steps.supabase-mode.outputs.mode != 'local'
+        continue-on-error: true
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/capture-docker-cache/postgres.tar.zst
+          key: capture-postgres-v1-${{ runner.os }}-${{ runner.arch }}-cli-2.39.2-${{ hashFiles('scripts/capture-supabase-images.txt') }}
+      - uses: supabase/setup-cli@v3.2.0
+        if: steps.supabase-mode.outputs.mode != 'local'
+        with:
+          version: 2.39.2
+      - name: Start disposable Supabase preparation in background
+        if: steps.supabase-mode.outputs.mode != 'local'
+        env:
+          CAPTURE_DB_MODE: ${{ steps.supabase-mode.outputs.mode }}
+        run: |
+          set -euo pipefail
+          # Runner-scoped marker is written atomically; no child output pipes
+          # are inherited by the step. The join below propagates all failures.
+          nohup bash -c '
+            bash "$GITHUB_WORKSPACE/scripts/prepare-capture-supabase.sh" "$CAPTURE_DB_MODE"
+            rc=$?
+            printf "%s\n" "$rc" > "$RUNNER_TEMP/capture-db.exit.tmp"
+            mv "$RUNNER_TEMP/capture-db.exit.tmp" "$RUNNER_TEMP/capture-db.exit"
+          ' > "$RUNNER_TEMP/capture-db.log" 2>&1 < /dev/null &
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      # Hosted runners already provide SDK packages. Never extract a tar cache
+      # over their system-owned directories; install missing packages only.
+      - name: Install required Android SDK packages
+        shell: bash
+        run: |
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk_root"
+          sdkmanager="$(command -v sdkmanager || true)"
+          if [ -z "$sdkmanager" ]; then
+            sdkmanager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          test -x "$sdkmanager"
+          if [ ! -x "$sdk_root/cmdline-tools/latest/bin/sdkmanager" ]; then
+            "$sdkmanager" --sdk_root="$sdk_root" --install "cmdline-tools;latest"
+          fi
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          packages=()
+          [ -x "$sdk_root/platform-tools/adb" ] || packages+=("platform-tools")
+          [ -f "$sdk_root/platforms/android-37.0/android.jar" ] || packages+=("platforms;android-37.0")
+          [ -x "$sdk_root/build-tools/37.0.0/apksigner" ] || packages+=("build-tools;37.0.0")
+          if [ "${#packages[@]}" -gt 0 ]; then
+            "$sdkmanager" --sdk_root="$sdk_root" --install "${packages[@]}"
+          fi
+          test -f "$sdk_root/platforms/android-37.0/android.jar"
+          test -x "$sdk_root/build-tools/37.0.0/apksigner"
+          test -x "$sdk_root/build-tools/37.0.0/aapt"
+          test -x "$sdk_root/platform-tools/adb"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          echo "$sdk_root/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$sdk_root/platform-tools" >> "$GITHUB_PATH"
+      - name: Compute isolated capture APK fingerprint
+        id: capture-fingerprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Include tracked Android sources, build configuration and the fixture public key.
+          # Do not include the key itself in cache metadata or logs.
+          fingerprint="$(
+            {
+              git ls-tree -r HEAD -- app gradle gradlew gradlew.bat gradle.properties settings.gradle.kts build.gradle.kts
+              printf '%s' "$CAPTURE_SUPABASE_KEY" | sha256sum
+              printf '%s\n' 'capture-sdk37-jdk25-v1'
+            } | sha256sum | cut -d' ' -f1
+          )"
+          echo "hash=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore previously built isolated capture APK
+        id: capture-apk-cache
+        uses: actions/cache@v5
+        with:
+          path: app/build/outputs/apk/uiCapture/app-uiCapture.apk
+          key: ui-capture-apk-${{ runner.os }}-${{ steps.capture-fingerprint.outputs.hash }}
+      - uses: gradle/actions/setup-gradle@v5
+        if: steps.capture-apk-cache.outputs.cache-hit != 'true'
+        with:
+          cache-read-only: false
+      - name: Build isolated capture APK only on cache miss
+        if: steps.capture-apk-cache.outputs.cache-hit != 'true'
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleUiCapture --build-cache
+      - name: Verify capture APK before installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/uiCapture/app-uiCapture.apk
+          test -s "$apk"
+          "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -jar "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar" verify "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.mok.buylist.capture'"
+          echo "Capture APK cache hit: ${{ steps.capture-apk-cache.outputs.cache-hit }}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Join Supabase preparation before emulator capture
+        id: wait-supabase
+        if: steps.supabase-mode.outputs.mode != 'local'
+        run: |
+          set -euo pipefail
+          timeout 600 bash -c 'until [ -f "$RUNNER_TEMP/capture-db.exit" ]; do sleep 2; done'
+          cat "$RUNNER_TEMP/capture-db.log"
+          test "$(cat "$RUNNER_TEMP/capture-db.exit")" = 0
+      - name: Capture isolated experimental UI
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: adb install -g app/build/outputs/apk/uiCapture/app-uiCapture.apk && CAPTURE_FIXTURE=1 python3 scripts/capture-ui.py
+      - name: Upload visual evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ui-refactor-visual-handoff
+          path: ui-handoff/
+          if-no-files-found: warn
+          compression-level: 1
+          retention-days: 30
+      - name: Prepare read-only Pixso update plan
+        run: python3 scripts/plan-pixso-sync.py --registry design/pixso-sync.json --handoff ui-handoff --output pixso-sync-input
+      - name: Upload experimental Pixso plan
+        uses: actions/upload-artifact@v6
+        with:
+          name: ui-refactor-pixso-plan
+          path: pixso-sync-input/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30

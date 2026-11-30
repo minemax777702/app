@@ -18,6 +18,13 @@ def dialog(title, button_id="android:id/aerr_close", package="android"):
     return root
 
 class CaptureTests(unittest.TestCase):
+    def test_capture_theme_policy(self):
+        for branch in ("beta", "refactor/ui-unification"):
+            with patch.dict(capture.os.environ, {"GITHUB_REF_NAME": branch}):
+                self.assertEqual(capture.capture_themes(), ("light",))
+        with patch.dict(capture.os.environ, {"GITHUB_REF_NAME": "main"}):
+            self.assertEqual(capture.capture_themes(), ("light", "dark"))
+
     def test_selected_scenario_does_not_request_unrelated_routes(self):
         with patch.object(capture, "SELECTED", {"archive-populated"}):
             self.assertTrue(capture.wants("archive-populated", "archive-expanded"))

@@ -27,7 +27,7 @@ stats-stores-populated stats-products-populated stats-trend-populated
 
 def mode(ref, screens, adaptive=False):
     selected = {s.strip() for s in screens.split(",") if s.strip()}
-    if ref != "refs/heads/beta" or adaptive or not selected or selected - (LOCAL | CLOUD):
+    if ref not in {"refs/heads/beta", "refs/heads/refactor/ui-unification"} or adaptive or not selected or selected - (LOCAL | CLOUD):
         return "full"
     return "local" if selected <= LOCAL else "slim"
 
@@ -54,6 +54,12 @@ class RequirementsTests(unittest.TestCase):
         for screen in CLOUD:
             self.assertEqual(mode("refs/heads/beta", screen), "slim")
         self.assertEqual(mode("refs/heads/beta", "shopping,receipt-create"), "slim")
+
+    def test_experimental_visual_scope(self):
+        ref = "refs/heads/refactor/ui-unification"
+        self.assertEqual(mode(ref, "shopping,receipt-review"), "slim")
+        self.assertEqual(mode(ref, "shopping,add"), "local")
+        self.assertEqual(mode(ref, "", True), "full")
 
     def test_conservative(self):
         for ref, screens, adaptive in [
