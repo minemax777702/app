@@ -85,7 +85,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onActiveChange: (Boolean) -> Unit, onOpenTheme: () -> Unit = {}) {
+fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onActiveChange: (Boolean) -> Unit, onOpenTheme: () -> Unit = {}, profilePage: androidx.compose.runtime.MutableState<String>? = null) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -107,7 +107,8 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
     val lentaSelection by app.lentaAddressSettings.current.collectAsStateWithLifecycle()
     val address = lentaSelection.address
     val scrollState = rememberScrollState()
-    var page by rememberSaveable { mutableStateOf("profile") }
+    val localPage = rememberSaveable { mutableStateOf("profile") }
+    var page by (profilePage ?: localPage)
     var showBackup by rememberSaveable { mutableStateOf(false) }
     val installedVersion = remember { com.mok.buylist.update.AppUpdater.installedVersion(context) }
     val themeMode by context.themeSettings.app.collectAsStateWithLifecycle()

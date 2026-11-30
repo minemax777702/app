@@ -29,6 +29,8 @@ import com.mok.buylist.R
 import com.mok.buylist.ShoppingApp
 import com.mok.buylist.cloud.*
 import com.mok.buylist.ui.theme.LocalPalette
+import com.mok.buylist.ui.theme.UiTextStyles
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -55,7 +57,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     var name by remember { mutableStateOf("") }
     var authNotice by remember { mutableStateOf<String?>(null) }
     var authFailed by remember { mutableStateOf(false) }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var adminQuery by remember(tab) { mutableStateOf("") }
     var adminLimit by remember(tab, adminQuery) { mutableIntStateOf(20) }
     var editingList by remember { mutableStateOf<CloudList?>(null) }
@@ -224,12 +226,12 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                     createUserGroup = null; createUser = true
                 }
                 FreshCutEntityList(rows.take(adminLimit)) { row ->
-                    FreshCutListRow(R.drawable.ic_user_round,row.name,when {
-                        !row.active -> "Отключён"
-                        row.admin -> "Администратор"
-                        else -> "Пользователь"
-                    },showChevron=false,onClick=if(me.id!=row.id) {{person=row}} else null,
-                        grouped = true, actionIcon = R.drawable.ic_more)
+                    FreshCutListRow(R.drawable.ic_user_round, row.name,
+                        if (row.admin) "Администратор" else "Пользователь",
+                        showChevron = false, onClick = if (me.id != row.id) {{ person = row }} else null,
+                        grouped = true, trailing = if (!row.active) {{
+                            Icon(painterResource(R.drawable.ic_lock), "Заблокирован", Modifier.size(24.dp), tint = p.textSecondary)
+                        }} else null)
                 }
                 if(rows.isEmpty()) Text("Пользователи не найдены",color=p.textSecondary,fontSize=13.sp)
                 if(rows.size>adminLimit) FreshCutSecondaryButton("Показать ещё · ${rows.size-adminLimit}",{adminLimit+=20})
@@ -287,7 +289,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
             SheetEditorActions(
                 onSave = { perform { cloud.saveList(row?.id,title,group,if(visibilityChanged) membersVisibility else null);notifyPending((if(row==null) "Список создан" else "Список изменён")+" · "+title.trim());closeListEditor() } },
                 saveEnabled = !busy && title.isNotBlank() && (row==null || listChanged),
-                onDelete = row?.let { item -> { deletion = "Удалить список?" to suspend { cloud.removeList(item.id);notifyPending("Список удалён · ${item.name}");closeListEditor() } } },
+                onDelete = row?.takeIf(directory::canRemove)?.let { item -> { deletion = "Удалить список?" to suspend { cloud.removeList(item.id);notifyPending("Список удалён · ${item.name}");closeListEditor() } } },
                 deleteEnabled = !busy && !listChanged,
                 saveLabel = if (row == null) "Создать" else "Сохранить",
             )
@@ -477,11 +479,15 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         val personChanged = profileChanged || groupsChanged
         AppSheet(onDismissRequest={person=null},hasUnsavedChanges=personChanged,required=busy,containerColor=p.sheet,title={SheetHeader(row.name)},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-                SheetTextField(personName,{personName=it.take(50)},"Имя")
-                FilterSelect("Роль",if(admin) "Администратор" else "Пользователь",listOf("Пользователь","Администратор")) { admin=it==1 }
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text("Доступ к приложению",modifier=Modifier.weight(1f),color=p.text)
-                    Switch(checked=active,onCheckedChange={active=it},enabled=!busy)
+                SheetTextField(personName, { personName = it.take(50) }, "Имя", readOnly = busy)
+                FreshCutSecondaryButton("Завершить все сеансы", { revokePerson = row }, enabled = !busy && !personChanged)
+                FilterSelect("Роль", if (admin) "Администратор" else "Пользователь", listOf("Пользователь", "Администратор")) { if (!busy) admin = it == 1 }
+                Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                    Text("Доступ", color = p.textSecondary, style = UiTextStyles.fieldLabel)
+                    Row(Modifier.fillMaxWidth().heightIn(min = UiMetrics.fieldHeight), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (active) "Разрешён" else "Заблокирован", Modifier.weight(1f), color = p.text, style = UiTextStyles.fieldValue)
+                        Switch(checked = active, onCheckedChange = { active = it }, enabled = !busy)
+                    }
                 }
                 if(row.active) {
                     FreshCutSectionTitle("Группы")
@@ -504,7 +510,6 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                         "Показать ещё · ${availableGroups.size - groupLimit}", { groupLimit += 10 }, enabled = !busy)
                 }
             }
-            if (!personChanged) FreshCutSecondaryButton("Завершить все сеансы", { revokePerson = row }, enabled = !busy)
         },confirmButton={SheetActionButton(onClick={perform{if (profileChanged) cloud.updatePerson(row.id,personName,admin,active); if (groupsChanged) cloud.savePersonGroups(row.id, initialGroups, chosenGroups);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},enabled=!busy && personChanged && personName.isNotBlank()){Text("Сохранить")}})
     }
     revokePerson?.let { target ->
@@ -522,7 +527,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     }
     deletion?.let{(title,action)->
         AppSheet(onDismissRequest={deletion=null},containerColor=p.sheet,title={SheetHeader(title)},text={
-            Text("Покупки на телефоне сохранятся",color=p.textSecondary,fontSize=14.sp)
+            Text(if (title == "Удалить группу?") "Группа и все её списки будут удалены из общего доступа. Покупки на телефоне сохранятся." else "Покупки на телефоне сохранятся",color=p.textSecondary,fontSize=14.sp)
         },confirmButton={SheetActionButton(onClick={deletion=null;perform(action)},destructive=true,enabled=!busy){Text("Удалить")}})
     }
     if(me.admin && createUser) {

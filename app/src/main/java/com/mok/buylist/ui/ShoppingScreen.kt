@@ -127,7 +127,8 @@ import kotlin.math.roundToInt
 @Composable
 fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestination: String = "LIST",
     onDestinationChange: (String) -> Unit = {}, listName: String = "Личный список",
-    groupName: String? = null, listContext: String = listName, listPicker: @Composable () -> Unit = {}) {
+    groupName: String? = null, listContext: String = listName, listPicker: @Composable () -> Unit = {},
+    profilePage: androidx.compose.runtime.MutableState<String>? = null) {
     val context = LocalContext.current
     val themeSettings = context.themeSettings
     val p = LocalPalette.current
@@ -376,6 +377,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 users = users,
                 listContext = listContext,
                 listPicker = listPicker,
+                profilePage = profilePage,
             )
         }
 
@@ -401,7 +403,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                     FreshCutDestination.LIST -> { showNotifications = false; scope.launch { shoppingListState.scrollToItem(0) } }
                     FreshCutDestination.ARCHIVE -> screenStates.removeState("archive")
                     FreshCutDestination.STATS -> screenStates.removeState("stats")
-                    else -> screenStates.removeState(target.name)
+                    else -> { screenStates.removeState(target.name); if (target == FreshCutDestination.PROFILE) profilePage?.value = "profile" }
                 }
                 rootReset++
             }

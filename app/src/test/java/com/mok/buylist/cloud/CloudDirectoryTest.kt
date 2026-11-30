@@ -23,6 +23,16 @@ class CloudDirectoryTest {
         assertTrue(d.participates(group))
     }
 
+    @Test fun primaryPersonalListCanBeRenamedButNeverRemoved() {
+        val primary = personal.copy(isPrimary = true, name = "Переименован")
+        val extra = personal.copy(id = "extra")
+        for (d in listOf(directory("owner"), directory("admin", admin = true))) {
+            assertTrue(d.manages(primary))
+            assertFalse(d.canRemove(primary))
+            assertTrue(d.canRemove(extra))
+        }
+    }
+
     @Test fun memberCanManageSharedButNotPersonalLists() {
         val d = directory("member")
         assertTrue(d.participates(group))

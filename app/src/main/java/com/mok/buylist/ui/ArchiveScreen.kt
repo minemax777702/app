@@ -153,12 +153,15 @@ fun ArchiveScreen(
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(p.background)) {
         val count = tripCountLabel(archive.distinctBy { it.uid }.size)
-        FreshCutRootHeader("ИСТОРИЯ", stringResource(R.string.archive_title),
-            listOf(listContext, count).filter { it.isNotBlank() }.joinToString(" · ")) {
-            if (initiallyExpandedId == null) listPicker()
-            if (initiallyExpandedId != null) HeaderButton(R.drawable.ic_back, "Назад", onBack)
-            if (archive.isNotEmpty() && onOpenStats != null) {
-                HeaderButton(R.drawable.ic_chart, stringResource(R.string.stats_open), onOpenStats)
+        if (initiallyExpandedId != null) {
+            SubScreenHeader(stringResource(R.string.archive_title), onBack)
+        } else {
+            FreshCutRootHeader("ИСТОРИЯ", stringResource(R.string.archive_title),
+                listOf(listContext, count).filter { it.isNotBlank() }.joinToString(" · ")) {
+                listPicker()
+                if (archive.isNotEmpty() && onOpenStats != null) {
+                    HeaderButton(R.drawable.ic_chart, stringResource(R.string.stats_open), onOpenStats)
+                }
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {

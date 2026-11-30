@@ -33,6 +33,8 @@ internal fun CloudShoppingRoot() {
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var destination by rememberSaveable { mutableStateOf("LIST") }
+    // Navigation belongs to the signed-in account, not to the active Room database.
+    val profilePage = rememberSaveable(signedIn) { mutableStateOf("profile") }
 
     val selectedList = directory.lists.firstOrNull { it.id == current?.listId }
     val listName = selectedList?.name ?: com.mok.buylist.cloud.SupabaseCloud.PERSONAL_LIST_NAME
@@ -58,7 +60,7 @@ internal fun CloudShoppingRoot() {
         }
         val model: ShoppingViewModel = viewModel(viewModelStoreOwner=owner,factory=factory)
         ShoppingScreen(model, initialDestination=destination, onDestinationChange={ destination=it },
-            listName=listName, groupName=groupName, listContext=listContext, listPicker=picker)
+            listName=listName, groupName=groupName, listContext=listContext, listPicker=picker, profilePage=profilePage)
     }
     if (welcome && !signedIn) AppSheet(onDismissRequest={finishWelcome()},containerColor=p.sheet,
         title={SheetHeader("Список покупок")},text={SupabasePanel(authOnly=true)},
