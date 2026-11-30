@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -54,18 +55,16 @@ private fun AdminTile(destination: AdminDestination, active: Boolean, onClick: (
     val p = LocalPalette.current
     val shape = RoundedCornerShape(UiMetrics.compactCardRadius)
     Column(
-        modifier.heightIn(min = 110.dp).clip(shape).background(if (active) p.field else p.card)
-            .border(1.dp, if (active) p.accent else p.line, shape)
+        modifier.heightIn(min = 110.dp).clip(shape)
+            .background(if (active) p.accent.copy(alpha = 0.18f).compositeOver(p.card) else p.card)
+            .border(1.dp, p.line, shape)
             .clickable(role = Role.Tab, onClick = onClick)
             .semantics { selected = active; contentDescription = destination.label }
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(destination.icon), null, Modifier.size(22.dp), tint = p.textSecondary)
-            Spacer(Modifier.weight(1f))
-            if (active) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), tint = p.accent)
-        }
+        Icon(painterResource(destination.icon), null, Modifier.size(22.dp),
+            tint = if (active) p.text else p.textSecondary)
         Text(destination.value, color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Text(destination.subtitle, color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
