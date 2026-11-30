@@ -54,11 +54,7 @@ internal fun ArchiveProductPicker(
                     hasOtherResults = matches.isNotEmpty(), preferLocal = true,
                     customResults = customRows,
                     customContent = { row ->
-                        row.custom?.let { product ->
-                            FreshCutListRow(R.drawable.ic_package, product.name,
-                                if (product.isWeighted) "Весовой товар" else "Свой товар",
-                                value = row.price?.let(::formatUiMoney), onClick = { hideKeyboard(); onCustom(product) })
-                        }
+                        LocalProductResultRow(row) { product -> hideKeyboard(); onCustom(product) }
                     },
                     onUserScroll = { hideKeyboard() },
                     emptyFooter = {

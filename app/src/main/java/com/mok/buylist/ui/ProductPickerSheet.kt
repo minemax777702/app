@@ -45,3 +45,17 @@ internal fun ProductPickerSheet(
         }
     }
 }
+
+/** The two pickers share a result row while keeping context-specific selection callbacks. */
+@Composable
+internal fun LocalProductResultRow(
+    row: ProductSearchRow,
+    showNormalizedPrice: Boolean = false,
+    onSelect: (com.mok.buylist.data.CustomProduct) -> Unit,
+) {
+    val product = row.custom ?: return
+    val kind = if (product.isWeighted) "Весовой товар" else "Свой товар"
+    val subtitle = if (showNormalizedPrice) listOfNotNull(kind, row.normalized?.label()).joinToString(" · ") else kind
+    FreshCutListRow(com.mok.buylist.R.drawable.ic_package, product.name, subtitle,
+        value = row.price?.let(::formatUiMoney), onClick = { onSelect(product) })
+}

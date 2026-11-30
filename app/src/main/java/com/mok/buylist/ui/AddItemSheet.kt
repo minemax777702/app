@@ -164,22 +164,12 @@ fun AddItemSheet(
                     onUserScroll = { dismissKeyboard() },
                     customResults = customRows,
                     customContent = { row ->
-                        row.custom?.let { custom ->
-                            FreshCutListRow(
-                                icon = R.drawable.ic_package,
-                                title = custom.name,
-                                subtitle = listOfNotNull(if (custom.isWeighted) "Весовой товар" else "Свой товар", row.normalized?.label()).joinToString(" · "),
-                                value = row.price?.let {
-                                    formatUiMoney(it)
-                                },
-                                onClick = {
-                                    dismissKeyboard()
-                                    onAddCustom(custom) { added ->
-                                        activity?.notifyUser(if (added) "Добавлено в список" else "Уже в списке")
-                                        if (added) { text = ""; onQueryChange(""); scannedCode = null }
-                                    }
-                                },
-                            )
+                        LocalProductResultRow(row, showNormalizedPrice = true) { custom ->
+                            dismissKeyboard()
+                            onAddCustom(custom) { added ->
+                                activity?.notifyUser(if (added) "Добавлено в список" else "Уже в списке")
+                                if (added) { text = ""; onQueryChange(""); scannedCode = null }
+                            }
                         }
                     },
                     footer = {

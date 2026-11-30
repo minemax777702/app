@@ -231,6 +231,22 @@
       "profile",
       "groups",
       "onboarding"
+    ],
+    "ShoppingListHeader.kt": [
+      "shopping"
+    ],
+    "ShoppingItemRow.kt": [
+      "shopping"
+    ],
+    "PriceChart.kt": [
+      "catalog",
+      "archive",
+      "stats"
+    ],
+    "ProductPickerSheet.kt": [
+      "shopping",
+      "catalog",
+      "archive"
     ]
   },
   "files": {
@@ -279,6 +295,20 @@
       "admin-user",
       "admin-groups",
       "profile-admin-receipt-api"
+    ],
+    "ProductPickerSheet.kt": [
+      "add",
+      "archive-product-picker",
+      "receipt-missing"
+    ],
+    "PriceChart.kt": [
+      "product-detail"
+    ],
+    "ShoppingListHeader.kt": [
+      "shopping-populated"
+    ],
+    "ShoppingItemRow.kt": [
+      "shopping-populated"
     ]
   },
   "declarations": {
@@ -342,51 +372,8 @@
       ]
     },
     "ShoppingScreen.kt": {
-      "ShoppingQuickActions": [
-        "shopping-populated"
-      ],
-      "Header": [
-        "shopping-populated"
-      ],
-      "ProgressRow": [
-        "shopping-populated"
-      ],
-      "ThemeToggle": [
-        "shopping-populated"
-      ],
-      "ToggleIcon": [
-        "shopping-populated"
-      ],
-      "ItemRow": [
-        "shopping-populated"
-      ],
-      "SwipeToRemove": [
-        "shopping-populated"
-      ],
-      "SwipeBackground": [
-        "shopping-populated"
-      ],
-      "RowShape": [
-        "shopping-populated"
-      ],
-      "ItemRowContent": [
-        "shopping-populated"
-      ],
-      "ShoppingRowActions": [
-        "shopping-populated"
-      ],
       "EmptyState": [
         "shopping"
-      ],
-      "AddButton": [
-        "shopping-populated"
-      ],
-      "FreshCutTab": [
-        "shopping-populated",
-        "catalog-populated",
-        "archive-populated",
-        "statistics-populated",
-        "profile"
       ]
     },
     "FreshCutComponents.kt": {
@@ -469,6 +456,34 @@
         "store-product-picker",
         "store-product-picker-no-results",
         "archive-product-picker"
+      ]
+    },
+    "ShoppingListHeader.kt": {
+      "ShoppingQuickActions": [
+        "shopping-populated"
+      ],
+      "ShoppingListHeader": [
+        "shopping-populated"
+      ]
+    },
+    "ShoppingItemRow.kt": {
+      "ShoppingItemRow": [
+        "shopping-populated"
+      ],
+      "SwipeToRemove": [
+        "shopping-populated"
+      ],
+      "SwipeBackground": [
+        "shopping-populated"
+      ],
+      "RowShape": [
+        "shopping-populated"
+      ],
+      "ItemRowContent": [
+        "shopping-populated"
+      ],
+      "ShoppingRowActions": [
+        "shopping-populated"
       ]
     }
   },
