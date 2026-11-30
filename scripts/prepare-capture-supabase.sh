@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# No database volumes, session data or keys are cached. This runs on the CI runner only.
+set -euo pipefail
+umask 077
+mode="$1"
+case "$mode" in slim|full) ;; *) exit 2 ;; esac
+workspace="$GITHUB_WORKSPACE"
+manifest="$workspace/scripts/capture-supabase-images.txt"
+cache="$RUNNER_TEMP/capture-docker-cache/postgres.tar.zst"
+postgres="$(awk '$1 == "core" && $2 ~ /\/postgres:/ {print $2}' "$manifest")"
+test -n "$postgres"
+started=$SECONDS
+if [[ -f "$cache" ]]; then
+    if docker load -i "$cache" >/dev/null && docker image inspect "$postgres" >/dev/null; then
+        echo "PostgreSQL image restored in $((SECONDS-started))s"
+    else
+        echo "WARNING: PostgreSQL image cache could not be restored; pulling normally."
+        rm -f "$cache"
+    fi
+    # The archive is not needed while the emulator is running.
+    rm -f "$cache"
+fi
+# Pull independent images concurrently. CLI remains the authoritative source of
+# images and will fetch anything missing, including after a failed prefetch.
+pull_start=$SECONDS
+if ! awk -v mode="$mode" '$1 == "core" || (mode == "full" && $1 == "full") {print $2}' "$manifest" |
+    xargs -r -P 4 -n 1 bash -c 'docker image inspect "$1" >/dev/null 2>&1 || docker pull "$1" >/dev/null' _; then
+    echo "WARNING: Image prefetch incomplete; Supabase CLI will fetch remaining images."
+fi
+echo "Docker image preparation: $((SECONDS-pull_start))s"
+mkdir -p "$RUNNER_TEMP/capture-db"
+cd "$RUNNER_TEMP/capture-db"
+supabase init
+# Full CLI output includes disposable credentials; do not print it.
+start_stack() {
+    supabase start "$@" > "$RUNNER_TEMP/capture-start-private.log"
+}
+if [[ "$mode" == slim ]]; then
+    if ! supabase start --help | grep -q -- '--exclude'; then
+        echo "CLI does not advertise --exclude; starting full stack."
+        start_stack
+    elif ! start_stack --exclude studio,postgres-meta,logflare,vector; then
+        echo "Slim stack failed; retrying with clean full stack."
+        supabase stop --no-backup >/dev/null
+        start_stack
+    fi
+else
+    start_stack
+fi
+echo "Supabase ready: $((SECONDS-started))s"
+env_file="$RUNNER_TEMP/capture-env"
+trap 'rm -f "$env_file" "$RUNNER_TEMP/capture-start-private.log"' EXIT
+supabase status -o env > "$env_file"
+set -a
+source "$env_file"
+set +a
+test -n "$ANON_KEY"
+test -n "$SERVICE_ROLE_KEY"
+# Ensure the APK built concurrently uses the real local stack's public key.
+if [[ "$ANON_KEY" != "$(python3 "$workspace/scripts/capture-supabase.py" key)" ]]; then
+    echo "ERROR: pinned CLI local anon key changed; capture cannot proceed."
+    exit 1
+fi
+export CAPTURE_DB_URL="$DB_URL" CAPTURE_SERVICE_KEY="$SERVICE_ROLE_KEY"
+export CAPTURE_SUPABASE_KEY="$ANON_KEY"
+psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$workspace/supabase/schema.sql"
+for migration in groups_as_list_containers timestamp_ordered_metadata allow_member_leave_group transfer_group_owner_and_leave user_lenta_settings 20261127231642_optimize_group_owner_index 20261127231645_consolidate_group_member_update_policy 20261128190925_list_members_visibility 20261129095848_admin_list_metadata_management 20261130054611_protect_primary_personal_lists_and_archive_group_lists 20261130110434_shared_receipt_api_config; do
+    psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$workspace/supabase/migrations/$migration.sql"
+done
+python3 "$workspace/scripts/seed-ui-supabase.py"
+echo "Supabase and verified Auth/RLS fixtures ready: $((SECONDS-started))s"
