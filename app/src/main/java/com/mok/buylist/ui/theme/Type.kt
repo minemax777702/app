@@ -56,6 +56,8 @@ internal object UiTextStyles {
     val fieldValue = TextStyle(fontFamily = Manrope, fontSize = 15.sp, lineHeight = 24.sp,
         fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp)
     val fieldPlaceholder = fieldValue.copy(fontWeight = FontWeight.Normal)
+    // Сохраняет прежнюю метрику BasicTextField поиска.
+    val searchInput = TextStyle(fontFamily = Manrope, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     val sectionTitle = TextStyle(fontFamily = Manrope, fontSize = 17.sp, lineHeight = 24.sp,
         fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
     val rowTitle = TextStyle(fontFamily = Manrope, fontSize = 15.sp, lineHeight = 24.sp,

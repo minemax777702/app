@@ -247,17 +247,7 @@ private fun UserChip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val p = LocalPalette.current
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(UiMetrics.cardRadius))
-            .background(p.card)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        content()
-    }
+    AppCard(modifier = modifier, inset = UiMetrics.statsCardInset, gap = UiMetrics.tightGap) { content() }
 }
 
 @Composable

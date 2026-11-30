@@ -926,6 +926,5 @@ private fun CompactProductLine(label: String, value: String) {
 
 @Composable
 private fun HistoryCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.featureCardRadius)).background(LocalPalette.current.card).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+    AppCard(modifier = modifier, radius = UiMetrics.featureCardRadius, gap = UiMetrics.compactGap, content = content)
 }

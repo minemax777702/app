@@ -293,8 +293,7 @@ private fun MetricBar(label: String, value: String, fraction: Float) {
 
 @Composable
 private fun PanelCard(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.featureCardRadius)).background(LocalPalette.current.card).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    AppCard(radius = UiMetrics.featureCardRadius, inset = UiMetrics.statsCardInset, content = content)
 }
 
 @Composable

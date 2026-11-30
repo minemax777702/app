@@ -59,7 +59,12 @@ internal object UiMetrics {
     val fieldHeight = 52.dp
     val primaryHeight = 54.dp
     val rowHeight = 68.dp
+    val tightGap = 4.dp
+    val compactGap = 6.dp
     val gap = 8.dp
+    val cardInset = 16.dp
+    val statsCardInset = 18.dp
+    val searchHeight = 54.dp
     val sectionGap = 12.dp
 }
 
