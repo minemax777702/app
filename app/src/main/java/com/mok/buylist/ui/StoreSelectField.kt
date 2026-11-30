@@ -31,6 +31,8 @@ internal fun StoreSelectField(
     selectedStore: ShoppingStore?,
     onSelected: (ShoppingStore?) -> Unit,
     onCreate: (String, (ShoppingStore?) -> Unit) -> Unit,
+    allowUnspecified: Boolean = true,
+    suggestedName: String = "",
 ) {
     val p = LocalPalette.current
     var expanded by remember { mutableStateOf(false) }
@@ -43,7 +45,7 @@ internal fun StoreSelectField(
     fun choose(store: ShoppingStore?) { close(); onSelected(store) }
     AppFieldFrame("Магазин", rowModifier = Modifier.clickable(enabled = !saving) { expanded = true },
         horizontalPadding = UiMetrics.cardInset) {
-        Text(selectedStore?.name ?: "Без магазина", Modifier.weight(1f), color = p.text, style = UiTextStyles.fieldValue)
+        Text(selectedStore?.takeUnless { it.deleted }?.name ?: if (allowUnspecified) "Без магазина" else "Выберите магазин", Modifier.weight(1f), color = p.text, style = UiTextStyles.fieldValue)
         Icon(painterResource(R.drawable.ic_chevron_down), "Выбрать магазин", Modifier.size(20.dp), tint = p.textSecondary)
     }
     if (expanded && !adding) AppModalSheet(onDismissRequest = { close() }, containerColor = p.sheet) {
@@ -55,10 +57,10 @@ internal fun StoreSelectField(
                 FreshCutListRow(R.drawable.ic_store, store.name, if (selectedStore?.id == store.id) "Выбран" else "",
                     selected = selectedStore?.id == store.id, showChevron = false, onClick = { choose(store) })
             }
-            FreshCutListRow(R.drawable.ic_store, "Без магазина", "Не указывать", selected = selectedStore == null,
+            if (allowUnspecified) FreshCutListRow(R.drawable.ic_store, "Без магазина", "Не указывать", selected = selectedStore == null,
                 showChevron = false, onClick = { choose(null) })
             Spacer(Modifier.height(20.dp))
-            SheetActionButton(onClick = { adding = true; newName = ""; error = false }) {
+            SheetActionButton(onClick = { adding = true; newName = suggestedName; error = false }) {
                 Text("Добавить магазин")
             }
         }

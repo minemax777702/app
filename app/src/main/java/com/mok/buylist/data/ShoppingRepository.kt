@@ -307,7 +307,7 @@ class ShoppingRepository(
             val used = activeMatches.any { it != customKey(id) }
             // Cross-source duplicates are allowed and become an alias for one
             // shared product. Within one catalog the same code must be unique.
-            if (used) return@withTransaction "Штрихкод уже занят другим своим товаром"
+            if (used) return@withTransaction "Штрихкод принадлежит другому товару общего каталога. Добавьте этот товар в нужный магазин."
             if (customKey(id) in activeMatches)
                 return@withTransaction "Штрихкод уже добавлен"
         }
@@ -1019,9 +1019,10 @@ class ShoppingRepository(
             val name = normalizeName(newName.orEmpty())
             if (name.isBlank() || name.length > MAX_CUSTOM_PRODUCT_NAME_LENGTH) return@withTransaction "Проверьте название товара"
             val active = dao.getCustomProducts().filterNot { it.deleted }
-            val aliases = dao.getCustomProductBarcodes().filterNot { it.deleted }
+            val aliases = dao.getCustomProductBarcodes()
+            val existingKeys = CatalogBarcodeIndex(active, emptyList(), aliases, emptyList()).exact(code).toSet()
             val existing = active.filter { row -> if (code.isNotBlank())
-                (row.barcode == code || aliases.any { it.productId == row.id && it.code == code })
+                customKey(row.id) in existingKeys
                 else row.name.equals(name, ignoreCase = true) && row.isWeighted == weighted }
             if (existing.size > 1) return@withTransaction "Найдено несколько товаров — выберите существующий"
             if (code.isNotBlank() && dao.getProductBarcodes().any { !it.deleted && com.mok.buylist.sync.barcodeMatches(it.code, code) })

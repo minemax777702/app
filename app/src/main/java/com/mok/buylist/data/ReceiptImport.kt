@@ -78,7 +78,9 @@ internal fun receiptNameKey(value: String): String =
 
 internal fun receiptLines(document: ReceiptDocument): List<ReceiptLine> =
     document.lines.groupBy { listOf(receiptNameKey(it.name), it.unit, it.price, it.barcode) }.values.map { group ->
-        group.first().copy(amount = group.fold(BigDecimal.ZERO) { acc, row -> acc + row.amount }, sum = group.sumOf { it.sum })
+        // Group by original fiscal text first: different store article IDs must not collapse.
+        group.first().copy(name = normalizedReceiptItemName(document.seller, group.first().name),
+            amount = group.fold(BigDecimal.ZERO) { acc, row -> acc + row.amount }, sum = group.sumOf { it.sum })
     }
 
 internal data class ReceiptCandidate(val key: String, val events: List<PurchaseEvent>, val codes: Set<String>) {

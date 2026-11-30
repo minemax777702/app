@@ -39,7 +39,7 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
     }
     fun accept(receipt: ReceiptDocument) {
         document = receipt
-        store = stores.firstOrNull { it.name.equals(receipt.seller, true) }?.name ?: receipt.seller.take(100)
+        store = resolveReceiptStore(receipt.seller, stores)?.name.orEmpty()
         units.clear()
     }
     fun fetch(code: String) {
@@ -57,7 +57,8 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
     }
     val receipt = document
     val lines = remember(receipt) { receipt?.let(::receiptLines).orEmpty() }
-    val ready = receipt != null && store.isNotBlank() && receiptDateMillis(receipt.date) != null &&
+    val selectedStore = stores.firstOrNull { !it.deleted && it.name == store }
+    val ready = receipt != null && selectedStore != null && receiptDateMillis(receipt.date) != null &&
         runCatching { resolvedReceiptImportLines(receipt, units.toMap()) }.isSuccess
     BackHandler { if (!busy) onBack() }
     Column(Modifier.fillMaxSize().background(p.background).navigationBarsPadding()) {
@@ -71,12 +72,15 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                 }
             } else {
                 item {
-                    Text(receipt.seller, color = p.text, style = UiTextStyles.receiptTitle)
-                    Text(formatUiReceiptDate(receipt.date), color = p.textSecondary, style = UiTextStyles.bodySmall)
-                    SheetTextField(store, { store = it.take(100) }, "Магазин")
-                    if (stores.isNotEmpty()) FreshCutSegments(stores.map { it.name }, stores.indexOfFirst { it.name == store }, { store = stores[it].name })
-                    FreshCutDetailLine("Итого по чеку", receiptMoney(receipt.total))
-                    Text("Новые товары будут сохранены в каталоге выбранного магазина. Штрихкоды можно привязать после импорта.", color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                        Text(receiptStoreBrand(receipt.seller) ?: receipt.seller, color = p.text, style = UiTextStyles.receiptTitle)
+                        Text(formatUiReceiptDate(receipt.date), color = p.textSecondary, style = UiTextStyles.bodySmall)
+                        StoreSelectField(stores, selectedStore, { store = it?.name.orEmpty() },
+                            onCreate = viewModel::createStore, allowUnspecified = false,
+                            suggestedName = receiptStoreBrand(receipt.seller).orEmpty())
+                        FreshCutDetailLine("Итого по чеку", receiptMoney(receipt.total))
+                        if (selectedStore == null) Text("Выберите или добавьте магазин", color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    }
                 }
                 itemsIndexed(lines) { index, raw ->
                     val line = if (raw.unit == -1) raw.copy(unit = units[index] ?: -1) else raw
