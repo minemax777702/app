@@ -694,9 +694,8 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                         onClick = { if (editable) editPrice() },
                         trailing = if (editable) ({
                             Box {
-                                IconButton(onClick = { menu = true }, modifier = Modifier.size(UiMetrics.touchTarget)) {
-                                    Icon(painterResource(R.drawable.ic_more), "Действия", Modifier.size(20.dp), tint = p.textSecondary)
-                                }
+                                FreshCutToolbarAction(R.drawable.ic_more, "Действия", { menu = true },
+                                    quiet = true, tint = p.textSecondary, iconSize = 20.dp)
                                 AppDropdownMenu(menu, { menu = false }) {
                                     AppDropdownMenuItem(text = { Text("Изменить цену") }, onClick = { menu = false; editPrice() })
                                     if (shopPrice.manual && shopPrice.storeId == com.mok.buylist.data.lentaStoreId()) AppDropdownMenuItem(text = { Text("Сбросить ручную цену") }, onClick = {

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mok.buylist.R
 import com.mok.buylist.ui.theme.LocalPalette
+import com.mok.buylist.ui.theme.UiTextStyles
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -160,15 +161,16 @@ private fun NotificationRow(action: ListAction, group: NotificationGroup, timest
             val payload = noticePayload(0,action.title)
             val title = if (action.detail.isNotBlank()) action.title else payload.title
             val detail = action.detail.ifBlank { payload.message }
-            Text(title, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            if (detail.isNotBlank() && detail != title) Text(detail, color = p.textSecondary, fontSize = 13.sp, lineHeight=18.sp)
+            AppRowText(title, detail.takeIf { it != title }.orEmpty(),
+                titleStyle = UiTextStyles.shoppingRowTitle.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
+                subtitleStyle = UiTextStyles.screenSubtitle,
+                gap = UiMetrics.textRowGap)
             Text(timestamp, color = p.textSecondary, fontSize = 11.sp)
 
         }
         if (canUndo) TextButton(onClick = onUndo) { Text("Отменить", color = p.text) }
-        else androidx.compose.material3.IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.Top)) {
-            Icon(painterResource(R.drawable.ic_close), "Удалить уведомление", Modifier.size(20.dp), tint = p.textSecondary)
-        }
+        else FreshCutToolbarAction(R.drawable.ic_close, "Удалить уведомление", onDismiss,
+            quiet = true, modifier = Modifier.align(Alignment.Top), tint = p.textSecondary, iconSize = 20.dp)
     }
 }
 

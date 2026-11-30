@@ -99,7 +99,6 @@ internal fun AdminSectionHeader(title: String, searchHint: String, createLabel: 
             FreshCutSectionTitle(title, Modifier.weight(1f))
             FreshCutToolbarAction(R.drawable.ic_plus, createLabel, onCreate, enabled = enabled, quiet = true)
         }
-        SheetTextField(query, onQuery, searchHint, placeholder = searchHint, showLabel = false,
-            trailingAction = { Icon(painterResource(R.drawable.ic_search), null, Modifier.padding(12.dp).size(24.dp), tint = p.iconMuted) })
+        ProductSearch(query, onQuery, hint = searchHint)
     }
 }

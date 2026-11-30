@@ -157,6 +157,8 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingView
     val count = if (weighted) 1 else quantity.toIntOrNull()?.takeIf { it in 1..999 }
     val valid = (event != null || createNew || pickedLenta != null || pickedCustom != null) && name.isNotBlank() && store.isNotBlank() && (price.isBlank() || parsed != null) &&
         count != null && (!weighted || grams != null) && (code.isBlank() || validProductBarcode(code))
+    val draft = listOf(name, code, store, price, weighted.toString(), quantity, weight)
+    val initialDraft = remember(event?.id) { draft }
     if (picker) {
         ArchiveProductPicker(viewModel, code.ifBlank { name }, initialName = name,
             onLenta = { product ->
@@ -175,8 +177,6 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingView
             onDismiss = { if (name.isBlank()) onDismiss() else picker = false })
         return
     }
-    val draft = listOf(name, code, store, price, weighted.toString(), quantity, weight)
-    val initialDraft = remember(event?.id) { draft }
     AppSheet(onDismissRequest = { if (!busy) onDismiss() }, required = busy, containerColor = p.sheet,
         hasUnsavedChanges = draft != initialDraft || (event == null && (createNew || pickedLenta != null || pickedCustom != null)),
         title = { SheetHeader(if (event == null) "Добавить покупку" else "Редактировать покупку") },
@@ -202,10 +202,10 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingView
                 busy = true
                 issue = null
                 scope.launch {
-                try { issue = onSave(name, code, store, parsed, checkNotNull(count), grams, pickedLenta, pickedCustom?.id) }
-                catch (e: CancellationException) { throw e }
-                catch (e: Exception) { issue = e.message?.take(200) ?: "Не удалось сохранить покупку" }
-                finally { busy = false }
+                    try { issue = onSave(name, code, store, parsed, checkNotNull(count), grams, pickedLenta, pickedCustom?.id) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { issue = e.message?.take(200) ?: "Не удалось сохранить покупку" }
+                    finally { busy = false }
                 }
             }
         }) })

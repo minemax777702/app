@@ -205,3 +205,7 @@ graph TD
 - `ui/AppCard.kt` — поверхность карточки, радиус и интервалы из UiMetrics.
 - `ui/ProductSearchField.kt` — общий поисковый ввод каталога, добавления и выбора товара; сценарные действия передаются параметрами.
 - `.github/workflows/ui-refactor-apk.yml` — экспериментальный подписанный APK только для refactor/ui-unification по маркеру [apk], без публикации и UI-захватов.
+
+- `ui/AppRowText.kt` — общая текстовая часть строк с вариантами стилей.
+- `ui/AppQuantityControl.kt` — панель количества/веса, без бизнес-логики товара.
+- `ui/AppSheet.kt` — SheetSaveAction, SheetFormError для форм; SheetCloseButton делегирует FreshCutToolbarAction.

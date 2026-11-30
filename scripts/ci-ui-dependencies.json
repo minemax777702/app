@@ -184,19 +184,33 @@
     "AppCard.kt": [
       "stats",
       "catalog",
-      "archive"
+      "archive",
+      "shopping"
     ],
     "ProductSearchField.kt": [
       "shopping",
       "catalog",
       "stores",
-      "archive"
+      "archive",
+      "groups",
+      "profile"
     ],
     "LocalProductSearchIndex.kt": [
       "shopping",
       "catalog",
       "stores",
       "archive"
+    ],
+    "AppRowText.kt": [
+      "shopping",
+      "catalog",
+      "stores",
+      "groups",
+      "profile",
+      "archive"
+    ],
+    "AppQuantityControl.kt": [
+      "shopping"
     ]
   },
   "files": {
@@ -208,6 +222,26 @@
     ],
     "NotificationsScreen.kt": [
       "notifications-populated"
+    ],
+    "AppRowText.kt": [
+      "notifications-populated",
+      "administration",
+      "admin-user",
+      "admin-groups"
+    ],
+    "ProductSearchField.kt": [
+      "add",
+      "archive-product-picker",
+      "receipt-missing",
+      "administration",
+      "admin-user",
+      "admin-groups",
+      "store-product-picker",
+      "store-product-picker-no-results",
+      "catalog-populated"
+    ],
+    "AppQuantityControl.kt": [
+      "shopping-populated"
     ]
   },
   "declarations": {
@@ -401,16 +435,6 @@
         "store-product-picker",
         "store-product-picker-no-results",
         "archive-product-picker"
-      ]
-    },
-    "ProductSearchField.kt": {
-      "ProductSearch": [
-        "add",
-        "catalog-populated",
-        "store-product-picker",
-        "store-product-picker-no-results",
-        "archive-product-picker",
-        "receipt-missing"
       ]
     }
   },
