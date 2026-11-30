@@ -112,6 +112,12 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
     val scrollState = rememberScrollState()
     val localPage = rememberSaveable { mutableStateOf("profile") }
     var page by (profilePage ?: localPage)
+    var adminSection by rememberSaveable { mutableStateOf(-1) }
+    val adminTitle = adminSectionTitle(adminSection)
+    fun backFromProfilePage() {
+        if (page == "admin" && adminSection >= 0) adminSection = -1
+        else { adminSection = -1; page = "profile" }
+    }
     var showBackup by rememberSaveable { mutableStateOf(false) }
     var showReceiptApi by remember(receiptViewModel) { mutableStateOf(false) }
     var receiptApiConfigured by remember(receiptViewModel) { mutableStateOf<Boolean?>(null) }
@@ -126,9 +132,11 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
     LaunchedEffect(page, isAdmin) {
         if (page == "sources") page = "profile"
         if (page == "admin" && !isAdmin) page = "profile"
-        onActiveChange(page != "profile"); scrollState.scrollTo(0)
+        if (page != "admin") adminSection = -1
+        onActiveChange(page != "profile")
     }
-    BackHandler(enabled = page != "profile") { page = "profile" }
+    LaunchedEffect(page, adminSection) { scrollState.scrollTo(0) }
+    BackHandler(enabled = page != "profile") { backFromProfilePage() }
     LaunchedEffect(addressRequest) { if (addressRequest > 0) scrollState.scrollTo(0) }
     LaunchedEffect(state.notice) {
         val notice = state.notice ?: return@LaunchedEffect
@@ -177,7 +185,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
     Column(Modifier.fillMaxSize().background(p.background)) {
         when (page) {
             "cloud" -> SubScreenHeader("Личный профиль", { page = "profile" })
-            "admin" -> SubScreenHeader("Администрирование", { page = "profile" })
+            "admin" -> SubScreenHeader(adminTitle, { backFromProfilePage() })
             else -> FreshCutRootHeader("НАСТРОЙКИ", "Профиль", "Ваши данные и предпочтения")
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState)
@@ -185,7 +193,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (page) {
                 "cloud" -> SupabasePanel(fixedLogout = signedIn && me != null)
-                "admin" -> if (isAdmin) SupabasePanel(adminOnly = true)
+                "admin" -> if (isAdmin) SupabasePanel(adminOnly = true, adminSection = adminSection, onAdminSection = { adminSection = it })
                 else -> {
                     if (signedIn) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.cardRadius)).background(p.card)
                         .clickable(role = Role.Button, onClick = { page = "cloud" }).padding(16.dp),

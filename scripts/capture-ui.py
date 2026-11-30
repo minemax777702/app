@@ -530,8 +530,9 @@ def capture_authenticated():
         start()
         tap("Профиль")
         if route("administration", ("Администрирование",), ("Пользователи","Группы")):
-            if wants("admin-user"):
+            if wants("admin-user") and tap("Пользователи"):
                 child("admin-user", ("Мария",), ("Роль","Доступ","Группы"))
+                back()
             if wants("admin-groups"):
                 route("admin-groups", ("Группы",), ("Семья","Дача"))
     if wants("security"):

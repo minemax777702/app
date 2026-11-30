@@ -38,7 +38,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false, fixedLogout: Boolean = false) {
+internal fun SupabasePanel(
+    authOnly: Boolean = false,
+    adminOnly: Boolean = false,
+    fixedLogout: Boolean = false,
+    adminSection: Int = -1,
+    onAdminSection: (Int) -> Unit = {},
+) {
     val p = LocalPalette.current
     val app = LocalContext.current.applicationContext as ShoppingApp
     val cloud = app.cloud
@@ -61,8 +67,8 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
     var authNotice by remember { mutableStateOf<String?>(null) }
     var authFailed by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var adminQuery by remember(tab) { mutableStateOf("") }
-    var adminLimit by remember(tab, adminQuery) { mutableIntStateOf(20) }
+    var adminQuery by remember(adminSection) { mutableStateOf("") }
+    var adminLimit by remember(adminSection, adminQuery) { mutableIntStateOf(20) }
     var editingList by remember { mutableStateOf<CloudList?>(null) }
     var listSheet by remember { mutableStateOf(false) }
     var editingGroup by remember { mutableStateOf<CloudGroup?>(null) }
@@ -166,6 +172,10 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         FreshCutSecondaryButton("Выйти",{ perform { cloud.signOut() } },enabled=!busy)
         return
     }
+    if (adminOnly && adminSection !in 0..4) {
+        AdminDashboard(directory.people.size, directory.groups.size, directory.lists.size, onAdminSection)
+        return
+    }
     Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
         if (!adminOnly) FreshCutListRow(R.drawable.ic_user_round, me.name,
             onClick={ if(!busy) editName=true }, showChevron=false,
@@ -174,9 +184,8 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                     {passkeySheet=true},enabled=!busy)
             }} else null)
         if (!adminOnly && status != null) FreshCutSecondaryButton("Повторить подключение", { perform { cloud.refresh() } }, enabled = !busy && !refreshing)
-        val selectedTab = tab.coerceIn(0, if (adminOnly) 4 else 1)
-        if (adminOnly) AdminDashboard(directory.people.size, directory.groups.size, directory.lists.size, selectedTab) { tab = it }
-        else FreshCutTabs(listOf("Списки", "Группы"), selectedTab, { tab = it })
+        val selectedTab = if (adminOnly) adminSection else tab.coerceIn(0, 1)
+        if (!adminOnly) FreshCutTabs(listOf("Списки", "Группы"), selectedTab, { tab = it })
         when {
             adminOnly && selectedTab == 4 -> AdminCatalogPanel(cloud)
             adminOnly && selectedTab == 3 -> McpDiagnosticPanel()
@@ -186,7 +195,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                     val group = directory.groups.firstOrNull { it.id == list.group }?.name.orEmpty()
                     listOf(list.name, owner, group).any { it.contains(adminQuery.trim(),ignoreCase=true) }
                 }.sortedBy { it.name.lowercase() }
-                AdminSectionHeader("Списки", "Поиск списков", "Создать список", adminQuery, { adminQuery = it.take(100) }, !busy) {
+                AdminSectionHeader("", "Поиск списков", "Создать список", adminQuery, { adminQuery = it.take(100) }, !busy) {
                     editingList = null; newListGroup = null; listSheet = true
                 }
                 FreshCutEntityList(rows.take(adminLimit)) { row ->
@@ -210,7 +219,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
             selectedTab == 1 -> {
                 val rows = directory.groups.filter { (adminOnly || directory.participates(it)) &&
                     (!adminOnly || it.name.contains(adminQuery.trim(),ignoreCase=true)) }
-                if (adminOnly) AdminSectionHeader("Группы", "Поиск групп", "Создать группу", adminQuery, { adminQuery = it.take(100) }, !busy) {
+                if (adminOnly) AdminSectionHeader("", "Поиск групп", "Создать группу", adminQuery, { adminQuery = it.take(100) }, !busy) {
                     editingGroup = null; addingMembers = false; groupSheet = true
                 }
                 val groupRow: @Composable (CloudGroup) -> Unit = { group ->
@@ -226,7 +235,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
             }
             else -> {
                 val rows=directory.people.filter { it.name.contains(adminQuery.trim(),ignoreCase=true) }
-                AdminSectionHeader("Пользователи", "Поиск пользователей", "Создать пользователя", adminQuery, { adminQuery = it.take(100) }, !busy) {
+                AdminSectionHeader("", "Поиск пользователей", "Создать пользователя", adminQuery, { adminQuery = it.take(100) }, !busy) {
                     createUserGroup = null; createUser = true
                 }
                 FreshCutEntityList(rows.take(adminLimit)) { row ->
