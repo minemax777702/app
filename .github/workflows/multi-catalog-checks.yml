@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "app/**"
+      - "scripts/ci-scope.py"
+      - "scripts/test-ci-scope.py"
+      - ".github/workflows/figma-redesign-apk.yml"
       - "docs/MULTI_CATALOG_IMPLEMENTATION.md"
       - ".github/workflows/multi-catalog-checks.yml"
   workflow_dispatch:
@@ -21,6 +24,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
+      - name: Regression tests for incremental CI planner
+        run: python3 scripts/test-ci-scope.py
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

@@ -162,6 +162,12 @@ def declarations(source):
     matches = list(TOP_LEVEL.finditer(source))
     if not matches or len({m.group(1) for m in matches}) != len(matches):
         return None
+    # Receiver/extension functions and operators may have non-textual callers.
+    # They must never be reduced to a grep of a guessed declaration name.
+    if any(re.search(r"\bfun\s+", m.group(0)) and
+           (not source[m.end():].lstrip().startswith("(") or
+            re.search(r"\boperator\b", m.group(0))) for m in matches):
+        return None
     starts = []
     for m in matches:
         pos = m.start()
@@ -175,7 +181,7 @@ def declarations(source):
                 break
         starts.append(pos)
     prefix = source[:starts[0]]
-    bodies = {m.group(1): source[starts[i]:starts[i+1] if i+1 < len(starts) else len(source)]
+    bodies = {m.group(1): source[starts[i]:starts[i+1] if i+1 < len(starts) else len(source)].rstrip()
               for i, m in enumerate(matches)}
     return prefix, bodies
 

@@ -85,7 +85,9 @@ class ScopeTests(unittest.TestCase):
         old = "package ui\n\nfun Existing() {}\n"
         new = ("package ui\nimport androidx.compose.material3.HorizontalDivider\n\n"
                "fun Existing() {}\n\nfun <T> NewRow(value: T) { HorizontalDivider() }\n")
-        self.assertEqual(scope.changed_declarations(scope.declarations(old), scope.declarations(new)),
+        # git() strips trailing whitespace; appending a declaration must not
+        # invalidate its unchanged predecessor.
+        self.assertEqual(scope.changed_declarations(scope.declarations(old.strip()), scope.declarations(new.strip())),
                          {"NewRow"})
 
     def test_import_affects_unchanged_declaration(self):
@@ -120,6 +122,11 @@ class ScopeTests(unittest.TestCase):
         old = "package ui\n\nfun Existing() {}\n"
         new = old + "\nfun Existing(value: Int) {}\n"
         self.assertIsNone(scope.changed_declarations(scope.declarations(old), scope.declarations(new)))
+
+    def test_extension_and_operator_fallback(self):
+        for source in ("package ui\nfun Modifier.action() {}\n",
+                       "package ui\noperator fun invoke() {}\n"):
+            self.assertIsNone(scope.declarations(source))
 
     def test_shared_unknown_import_change_invalidates_all(self):
         shared = scope.BASE + "ui/FreshCutComponents.kt"
