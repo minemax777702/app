@@ -100,7 +100,7 @@ class ShoppingRepository(
         val lentaProducts = dao.getLentaProducts().map { it.toProduct() }
         val aliases = sharedCatalogIdentities(
             lentaProducts, dao.getCustomProducts(),
-            dao.getProductBarcodes(), dao.getCustomProductBarcodes())
+            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), currentCatalogRedirects())
         val canonical = aliases[productKey] ?: productKey
         val configured = dao.getPricedStoreProducts(storeId).filter {
             (aliases[it.productKey] ?: it.productKey) == canonical }
@@ -142,7 +142,7 @@ class ShoppingRepository(
         val ownCodes = dao.getCustomProductBarcodes()
         val lentaCodes = dao.getProductBarcodes()
         val matches = CatalogBarcodeIndex(custom, lenta, ownCodes, lentaCodes).exact(barcode)
-        val identities = sharedCatalogIdentities(lenta, custom, lentaCodes, ownCodes)
+        val identities = sharedCatalogIdentities(lenta, custom, lentaCodes, ownCodes, currentCatalogRedirects())
         val existing = uniqueBarcodeProductKey(matches, identities)
         if (matches.isNotEmpty() && existing == null) return@withTransaction null
         val now = com.mok.buylist.sync.MutationClock.next()
@@ -172,7 +172,7 @@ class ShoppingRepository(
             } else false
             if (!valid) return@withTransaction "Товар не найден"
             val aliases = sharedCatalogIdentities(dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
-                dao.getProductBarcodes(), dao.getCustomProductBarcodes())
+                dao.getProductBarcodes(), dao.getCustomProductBarcodes(), currentCatalogRedirects())
             val canonical = aliases[productKey] ?: productKey
             val matching = dao.getStoreProducts().filter { it.storeId == storeId &&
                 (aliases[it.productKey] ?: it.productKey) == canonical }
@@ -205,7 +205,7 @@ class ShoppingRepository(
     suspend fun removeStoreProduct(storeId: String, productKey: String): String? = db.withTransaction {
         if (storeId == lentaStoreId() && productKey.startsWith("lenta:")) return@withTransaction "Для товара каталога сбросьте ручную цену"
         val aliases = sharedCatalogIdentities(dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
-            dao.getProductBarcodes(), dao.getCustomProductBarcodes())
+            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), currentCatalogRedirects())
         val canonical = aliases[productKey] ?: productKey
         if (storeId == lentaStoreId() && canonical.startsWith("lenta:"))
             return@withTransaction "Для товара каталога сбросьте ручную цену"
@@ -407,7 +407,7 @@ class ShoppingRepository(
     private suspend fun findActiveIdentity(key: String): ShoppingItem? {
         val identities = sharedCatalogIdentities(
             dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
-            dao.getProductBarcodes(), dao.getCustomProductBarcodes())
+            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), currentCatalogRedirects())
         val wanted = identities[key] ?: key
         return dao.getItems().firstOrNull { item ->
             val itemKey = when {
@@ -746,6 +746,12 @@ class ShoppingRepository(
     }
 
     fun observeUndoTombstones() = dao.observeTombstones()
+    fun observeCatalogRedirects() = dao.observeTombstones().map { rows ->
+        catalogRedirects(rows.mapNotNull { row -> TombKind.fromCode(row.kind)?.let { SyncTomb(it, row.target, row.deletedAt) } })
+    }
+    private suspend fun currentCatalogRedirects() = catalogRedirects(dao.getTombstones().mapNotNull { row ->
+        TombKind.fromCode(row.kind)?.let { SyncTomb(it, row.target, row.deletedAt) }
+    })
 
     /** Read-only eligibility check; the same guard is used within the undo transaction. */
     suspend fun canUndoListAction(before: ShoppingItem?, after: ShoppingItem?, removedAt: Long?): Boolean =

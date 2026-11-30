@@ -15,6 +15,7 @@ internal fun sharedCatalogIdentities(
     custom: List<CustomProduct>,
     lentaBarcodes: List<StoredProductBarcode>,
     customBarcodes: List<CustomProductBarcode>,
+    redirects: Map<String, String> = emptyMap(),
 ): Map<String, String> {
     val nodes = (lenta.map { "lenta:${it.id}" } +
         custom.filterNot { it.deleted }.map { "custom:${it.id}" }).distinct().sorted()
@@ -70,9 +71,11 @@ internal fun sharedCatalogIdentities(
         for (key in ordered.drop(1)) join(ordered.first(), key)
     }
     val grouped = nodes.groupBy(::root)
-    return nodes.associateWith { node ->
+    val identities = nodes.associateWith { node ->
         val related = grouped.getValue(root(node))
         related.filter { it.startsWith("lenta:") }.minOrNull()
             ?: related.minOrNull() ?: node
     }
+    return identities + redirects.filterKeys { it.startsWith("custom:") }
+        .mapValues { (_, target) -> identities[target] ?: target }
 }

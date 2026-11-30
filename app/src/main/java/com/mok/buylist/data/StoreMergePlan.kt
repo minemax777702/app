@@ -35,8 +35,9 @@ internal fun planStoreMerge(snapshot: Snapshot, sourceId: String, targetId: Stri
         }
         links.forEach { row -> rows[sourceId to row.productKey] = row.copy(deleted = true, updatedAt = stamp) }
     }
-    return StoreMergePlan(snapshot.copy(
+    return StoreMergePlan(enforceCatalogRedirects(snapshot.copy(
         stores = snapshot.stores.map { if (it.id == sourceId) it.copy(deleted = true, updatedAt = stamp) else it },
         storeProducts = rows.values.sortedWith(compareBy<StoreProduct> { it.storeId }.thenBy { it.productKey }),
-    ), sourceGroups.size, emptyList())
+        tombs = snapshot.tombs + catalogRedirect("store:$sourceId", "store:$targetId", stamp),
+    )), sourceGroups.size, emptyList())
 }

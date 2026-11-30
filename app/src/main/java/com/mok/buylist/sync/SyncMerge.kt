@@ -144,7 +144,7 @@ object SyncMerge {
         val linkRows = (a.receiptLinks + b.receiptLinks).groupBy { it.receiptKey to it.lineIndex }.values.map { versions ->
             versions.maxWith(compareBy<com.mok.buylist.data.StoredReceiptLink> { it.updatedAt }.thenBy { it.toString() })
         }.sortedWith(compareBy<com.mok.buylist.data.StoredReceiptLink> { it.receiptKey }.thenBy { it.lineIndex })
-        return Snapshot(
+        return com.mok.buylist.data.enforceCatalogRedirects(Snapshot(
             receipts = receiptRows,
             receiptLinks = linkRows,
             users = users,
@@ -159,7 +159,7 @@ object SyncMerge {
             stores = stores,
             customProductBarcodes = customProductBarcodes,
             storeProducts = storeProducts,
-        )
+        ))
     }
 
     /**
