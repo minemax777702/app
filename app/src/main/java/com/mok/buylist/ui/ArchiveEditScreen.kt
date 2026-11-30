@@ -37,8 +37,12 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
     else if (event.productId != null) lenta.filter { !it.deleted && it.productId == event.productId }.map { it.code }
     else emptyList()
     val products = events.filter(::hasProduct).distinctBy { if (it.customProductId.isNotBlank()) "custom:" + it.customProductId else "lenta:" + it.productId }
-    val missing = products.count { codes(it).isEmpty() }
+    val missingProducts = products.filter { codes(it).isEmpty() }
+    val hasMissingBarcodes = missingProducts.isNotEmpty()
     var onlyMissing by rememberSaveable(initial.uid) { mutableStateOf(initialMissingBarcodes) }
+    LaunchedEffect(hasMissingBarcodes) {
+        if (!hasMissingBarcodes) onlyMissing = false
+    }
     var scanEvent by remember { mutableStateOf<PurchaseEvent?>(null) }
     var pendingBarcode by remember { mutableStateOf<Pair<PurchaseEvent, String>?>(null) }
     var editing by remember { mutableStateOf<PurchaseEvent?>(null) }
@@ -50,14 +54,13 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
     BackHandler { if (!busy) onBack() }
     Column(Modifier.fillMaxSize().background(p.background).navigationBarsPadding()) {
         SubScreenHeader("Состав архива", { if (!busy) onBack() })
-        FreshCutTabs(listOf("Все покупки", "Без штрихкода"), if (onlyMissing) 1 else 0,
-            { if (!busy) onlyMissing = it == 1 }, Modifier.padding(horizontal = 20.dp))
+        if (hasMissingBarcodes) {
+            FreshCutTabs(listOf("Все покупки", "Без штрихкода"), if (onlyMissing) 1 else 0,
+                { if (!busy) onlyMissing = it == 1 }, Modifier.padding(horizontal = 20.dp))
+        }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                FreshCutDetailLine("Итого", receiptMoney(archivedPurchaseTotal(archive).kopecks))
-                Text("Без штрихкода: $missing из ${products.size}", color = p.textSecondary, fontSize = 13.sp)
-            }
-            items(if (onlyMissing) products.filter { codes(it).isEmpty() } else events, key = { it.id }) { event ->
+            item { FreshCutDetailLine("Итого", receiptMoney(archivedPurchaseTotal(archive).kopecks)) }
+            items(if (onlyMissing && hasMissingBarcodes) missingProducts else events, key = { it.id }) { event ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(event.name, color = p.text, fontWeight = FontWeight.SemiBold)
                     val amount = event.weightGrams?.let { formatUiWeight(it.toLong()) } ?: "${event.quantity} шт."
@@ -68,7 +71,7 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap),
                         verticalAlignment = Alignment.CenterVertically) {
                         FreshCutToolbarAction(R.drawable.ic_edit, "Изменить покупку", { editing = event }, enabled = !busy)
-                        FreshCutToolbarAction(R.drawable.ic_camera, "Добавить штрихкод", { scanEvent = event },
+                        FreshCutToolbarAction(R.drawable.ic_scan_barcode, "Добавить штрихкод", { scanEvent = event },
                             enabled = !busy && hasProduct(event))
                         Spacer(Modifier.weight(1f))
                         FreshCutToolbarAction(R.drawable.ic_trash, "Удалить покупку", { deleting = event },
@@ -76,7 +79,6 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
                     }
                 }
             }
-            if (onlyMissing && missing == 0) item { Text("Все товары имеют штрихкод", color = p.textSecondary) }
             message?.let { notice -> item { Text(notice, color = p.text, fontSize = 13.sp) } }
             if (events.size != archive.names.size) item { Text("Старые записи без сведений о покупке не редактируются здесь.", color = p.textSecondary, fontSize = 12.sp) }
             error?.let { issue -> item { Text(issue, color = p.error, fontSize = 13.sp) } }
