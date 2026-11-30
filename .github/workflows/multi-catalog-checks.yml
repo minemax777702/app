@@ -5,6 +5,7 @@ on:
     paths:
       - "app/**"
       - "scripts/ci-scope.py"
+      - "scripts/ci-member-scope.py"
       - "scripts/test-ci-scope.py"
       - "scripts/ci-ui-dependencies.json"
       - "scripts/capture-ui.py"

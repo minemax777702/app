@@ -21,9 +21,9 @@ UI = {
     "shopping": "shopping shopping-populated notifications notifications-populated add custom-product".split(),
     "catalog": "catalog catalog-populated product-detail".split(),
     "stores": "stores store-detail store-detail-empty store-product-picker store-product-picker-empty store-product-picker-no-results store-product-price store-custom-product store-edit store-remove-product".split(),
-    "archive": "archive archive-populated archive-expanded".split(),
+    "archive": "archive archive-populated archive-expanded archive-edit archive-product-picker receipt-create receipt-print receipt-list".split(),
     "stats": "statistics statistics-populated stats-filters stats-stores stats-products stats-trend stats-stores-populated stats-products-populated stats-trend-populated".split(),
-    "profile": "profile theme backup updates security".split(),
+    "profile": "profile theme backup updates security profile-admin-receipt-api".split(),
     "groups": "authenticated cloud-groups group-detail group-list-edit group-add-member administration admin-user admin-groups group-remove-member-confirm group-create-user".split(),
 }
 UNIT = {"root", "data", "sync", "cloud", "ui", "update"}
@@ -38,6 +38,16 @@ CONFIG_PATH = "scripts/ci-ui-dependencies.json"
 CONFIG = json.loads(Path(__file__).with_name("ci-ui-dependencies.json").read_text(encoding="utf-8"))
 UI_FILES = {name: set(groups) for name, groups in CONFIG["groups"].items()}
 SCENARIOS = {name for names in UI.values() for name in names}
+NEW_SCENARIOS = ["archive-edit","archive-product-picker","receipt-create","receipt-print","receipt-list","profile-admin-receipt-api"]
+MEMBER_SPEC = importlib.util.spec_from_file_location("member_scope", Path(__file__).with_name("ci-member-scope.py"))
+MEMBER_SCOPE = importlib.util.module_from_spec(MEMBER_SPEC)
+MEMBER_SPEC.loader.exec_module(MEMBER_SCOPE)
+for domain in CONFIG["domains"].values():
+    if not set(domain["ui"]) <= SCENARIOS or not set(domain["unit"]) <= UNIT:
+        raise RuntimeError("Unknown domain coverage: " + repr(domain))
+for domain in list(CONFIG["path_domains"].values()) + [v for m in CONFIG["member_domains"].values() for v in m.values()]:
+    if domain not in CONFIG["domains"]:
+        raise RuntimeError("Unknown dependency domain: " + domain)
 for values in list(CONFIG["files"].values()) + [
         values for entries in CONFIG["declarations"].values() for values in entries.values()]:
     if not values or not set(values) <= SCENARIOS:
@@ -62,7 +72,7 @@ def ui_affected(path, migration=False):
         return set()
     if path == "scripts/capture-ui.py":
         return {"groups", "stores"} if migration else set(UI)
-    if path in {"scripts/ci-scope.py", "scripts/test-ci-scope.py", "scripts/ui-release-gate.py", "scripts/test-ui-release-gate.py", ".github/workflows/figma-redesign-apk.yml", ".github/workflows/multi-catalog-checks.yml"}:
+    if path in {"scripts/ci-scope.py", "scripts/ci-member-scope.py", "scripts/test-ci-scope.py", "scripts/ui-release-gate.py", "scripts/test-ui-release-gate.py", ".github/workflows/figma-redesign-apk.yml", ".github/workflows/multi-catalog-checks.yml"}:
         return set() if migration else set(UI)
     if path.startswith(BASE + "ui/"):
         return UI_FILES.get(path.removeprefix(BASE + "ui/"), set(UI))
@@ -96,7 +106,7 @@ def unit_affected(path, migration=False):
         return set(UNIT)
     if path.startswith("app/") or path.startswith("gradle/") or path in {"gradle.properties", "settings.gradle.kts", "build.gradle.kts", "gradlew", "gradlew.bat"}:
         return set(UNIT)
-    if path in {"scripts/ci-scope.py", "scripts/test-ci-scope.py", ".github/workflows/figma-redesign-apk.yml", ".github/workflows/multi-catalog-checks.yml"}:
+    if path in {"scripts/ci-scope.py", "scripts/ci-member-scope.py", "scripts/test-ci-scope.py", ".github/workflows/figma-redesign-apk.yml", ".github/workflows/multi-catalog-checks.yml"}:
         return set() if migration else set(UNIT)
     if path.startswith(("scripts/", "docs/", "design/", ".github/workflows/")) or path.endswith(".md"):
         return set()
@@ -230,7 +240,32 @@ def scenarios_for_groups(groups):
     return {name for group in groups for name in UI[group]}
 
 
+AUTH.update(NEW_SCENARIOS)
+
+def domain_impact(path, base, current, kind):
+    if path in CONFIG["path_domains"]:
+        return set(CONFIG["domains"][CONFIG["path_domains"][path]][kind])
+    mapped = CONFIG["member_domains"].get(path.removeprefix(BASE))
+    if mapped and path.startswith(BASE):
+        try:
+            changed = MEMBER_SCOPE.changed_members(git("show", base + ":" + path),
+                                                   git("show", current + ":" + path), set(mapped))
+            if changed:
+                return {item for method in changed for item in CONFIG["domains"][mapped[method]][kind]}
+        except (subprocess.SubprocessError, OSError, ValueError):
+            pass
+    return None
+
+
+def unit_scenario_affected(path, base, current, migration=False):
+    impact = domain_impact(path, base, current, "unit")
+    return unit_affected(path, migration) if impact is None else impact
+
+
 def scenario_affected(path, base, current, migration=False):
+    impact = domain_impact(path, base, current, "ui")
+    if impact is not None:
+        return impact
     name = path.removeprefix(BASE + "ui/")
     if path == CONFIG_PATH:
         # Changes to the dependency contract affect only entries whose rules
@@ -238,7 +273,8 @@ def scenario_affected(path, base, current, migration=False):
         try:
             before = json.loads(git("show", base + ":" + path))
             after = json.loads(git("show", current + ":" + path))
-            if set(before) != set(after) or set(after) != {"groups", "files", "declarations"}:
+            sections = {"groups", "files", "declarations", "domains", "member_domains", "path_domains"}
+            if not set(before) <= sections or set(after) != sections:
                 return set(SCENARIOS)
             result = set()
             for section in ("groups", "files", "declarations"):
@@ -255,6 +291,20 @@ def scenario_affected(path, base, current, migration=False):
                             result.update(val)
                         else:
                             result.update(n for names in val.values() for n in names)
+            for section in ("domains", "member_domains", "path_domains"):
+                a, b = before.get(section, {}), after[section]
+                for key in a.keys() | b.keys():
+                    if a.get(key) == b.get(key):
+                        continue
+                    for cfg, val in ((before, a.get(key)), (after, b.get(key))):
+                        if val is None:
+                            continue
+                        if section == "domains":
+                            result.update(val["ui"])
+                        else:
+                            domains = val.values() if section == "member_domains" else [val]
+                            for domain in domains:
+                                result.update(cfg["domains"][domain]["ui"])
             return result if result <= SCENARIOS else set(SCENARIOS)
         except (subprocess.SubprocessError, OSError, ValueError, TypeError, KeyError):
             return set(SCENARIOS)
@@ -283,7 +333,7 @@ def expand_ui_evidence(data):
     if data.get("schema") == 2:
         return {name: sha for name, sha in data["passed"].items() if name in SCENARIOS}
     if data.get("schema") == 1:
-        return {name: sha for group, sha in data["passed"].items() if group in UI for name in UI[group]}
+        return {name: sha for group, sha in data["passed"].items() if group in UI for name in UI[group] if name not in NEW_SCENARIOS}
     return None
 
 
@@ -301,8 +351,8 @@ def selected(evidence, all_groups, affected, current, full=False):
                 def impact(path):
                     key = (base, path)
                     if key not in impacts:
-                        if affected is scenario_affected:
-                            impacts[key] = scenario_affected(path, base, current, migration)
+                        if affected in (scenario_affected, unit_scenario_affected):
+                            impacts[key] = affected(path, base, current, migration)
                         elif affected is ui_affected and path.removeprefix(BASE + "ui/") in SHARED_UI:
                             impacts[key] = shared_ui_affected(path, base, current)
                         else:
@@ -389,7 +439,7 @@ def plan():
         old_unit, old_ui = ({}, {}) if full else previous(os.environ["GITHUB_REPOSITORY"], branch)
     except (subprocess.SubprocessError, OSError, ValueError, KeyError):
         old_unit, old_ui = {}, {}
-    units, unit_keep = selected(old_unit, UNIT, unit_affected, current, full)
+    units, unit_keep = selected(old_unit, UNIT, unit_scenario_affected, current, full)
     screens, ui_keep = selected(old_ui, SCENARIOS, scenario_affected, current, full)
     groups = sorted(group for group, names in UI.items() if set(names) & set(screens))
     result = {"commit": current, "full": full, "unit": units, "ui": groups, "screens": screens,
@@ -503,7 +553,7 @@ def verify_ui(plan):
     write("ui-evidence.json", {"schema": 2, "passed": passed})
     scope_ok = manifest.get("scope_complete") is True and manifest.get("selected_screens") == plan["screens"]
     if plan["full"]:
-        complete = gate.check(registry, manifest, root, plan["commit"])
+        complete = gate.check(registry, manifest, root, plan["commit"], len(SCENARIOS) * 2)
         errors.extend(complete["errors"])
     if not scope_ok:
         errors.append("Selected capture scope did not complete")
