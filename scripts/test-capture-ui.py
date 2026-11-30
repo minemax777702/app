@@ -23,6 +23,14 @@ class CaptureTests(unittest.TestCase):
             self.assertFalse(capture.wants("archive-expanded"))
             self.assertFalse(capture.wants("store-product-picker", "store-product-price"))
 
+    def test_receipt_capture_requires_all_context_markers(self):
+        root = ET.Element("hierarchy")
+        ET.SubElement(root, "node", {"package": capture.PKG, "text": "Сверка чека"})
+        with patch.object(capture, "hierarchy", return_value=(b"", root)), patch.object(capture, "capture") as save, patch.object(capture, "records", []):
+            self.assertFalse(capture.capture_exact("receipt-review", ("Сверка чека", "Разница")))
+            save.assert_not_called()
+            self.assertEqual(capture.records[0]["status"], "not_reached")
+
     def test_recognize_launcher_anr(self):
         self.assertEqual(capture.launcher_close_target(dialog("Pixel Launcher isn't responding")), (540, 1233))
 

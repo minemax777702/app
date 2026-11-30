@@ -216,6 +216,32 @@ def wait_visible(label, attempts=8):
     return False
 
 
+def scroll_until_visible(label, attempts=8):
+    size = re.findall(r"(\d+)x(\d+)", shell("wm", "size"))
+    if not size:
+        return False
+    width, height = map(int, size[-1])
+    for _ in range(attempts):
+        if wait_visible(label, attempts=1):
+            return True
+        shell("input", "swipe", str(width//2), str(int(height*.70)),
+              str(width//2), str(int(height*.33)), "350")
+        time.sleep(.4)
+    return wait_visible(label, attempts=1)
+
+
+def capture_exact(name, labels):
+    # All contextual markers must appear in the same hierarchy.
+    _, root = hierarchy()
+    visible = {v for n in root.iter("node") if n.get("package")==PKG
+               for v in (n.get("text"), n.get("content-desc")) if v}
+    if not set(labels) <= visible:
+        records.append(dict(theme=theme, screen=name, status="not_reached",
+                            expected=list(labels), visible=sorted(visible)))
+        return False
+    return capture(name, labels)
+
+
 def child(name, labels, expected=()):
     if route(name, labels, expected):
         if not close_sheet():
@@ -410,22 +436,45 @@ def capture_authenticated():
                     else:
                         records.append(dict(theme=theme, screen="store-remove-product", status="not_reached",
                                             reason="Store detail price actions unavailable after closing picker"))
-    if wants("archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list"):
+    if wants("archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "receipt-review", "receipt-missing", "archive-barcodes"):
         start()
         # Collapsed archive rows only expose date and summary, not product names.
         if route("archive-populated", ("Архив",), ("Личный список · 3 похода",)):
             if wants("receipt-create"):
                 if route("receipt-create", ("Импортировать чек",), ("Импорт чека",)):
                     back()
-            if wants("archive-expanded", "archive-edit", "archive-product-picker", "receipt-print", "receipt-list"):
+            if wants("archive-expanded", "archive-edit", "archive-product-picker", "receipt-print", "receipt-list", "receipt-review", "receipt-missing", "archive-barcodes"):
                 if route("archive-expanded", ("Развернуть",), ("Молоко 1,4 л", "Хлеб ржаной")):
-                    if wants("receipt-print", "receipt-list"):
+                    if wants("receipt-print", "receipt-list", "receipt-review", "receipt-missing"):
                         if route("receipt-print", ("Чеки похода",), ("Чек приложения",)):
-                            if wants("receipt-list"):
-                                route("receipt-list", ("Кассовые чеки",), ("Добавить чек",))
+                            if wants("receipt-list", "receipt-review", "receipt-missing"):
+                                if route("receipt-list", ("Кассовые чеки",), ("Открыть чек", "Добавить чек")):
+                                    if wants("receipt-review", "receipt-missing"):
+                                        if scroll_until_visible("Открыть чек") and tap("Открыть чек") and wait_visible("Сверка чека"):
+                                            if wants("receipt-review"):
+                                                capture_exact("receipt-review", ("Сверка чека", "Сопоставлено с чеком", "Разница"))
+                                            if wants("receipt-missing"):
+                                                if scroll_until_visible("Найти или создать товар") and tap("Найти или создать товар") and wait_visible("Выбрать товар") and wait_visible("Свой товар") and tap("Яйца С0") and wait_visible("Добавить покупку из чека"):
+                                                    capture_exact("receipt-missing", ("Добавить покупку из чека", "Выбрать другой товар", "Добавить в архив"))
+                                                    close_sheet()
+                                                else:
+                                                    records.append(dict(theme=theme, screen="receipt-missing", status="not_reached",
+                                                                        reason="Missing receipt item or local product selection unavailable"))
+                                            back()
+                                        else:
+                                            if wants("receipt-review"):
+                                                records.append(dict(theme=theme, screen="receipt-review", status="not_reached", reason="Attached fixture receipt unavailable"))
+                                            if wants("receipt-missing"):
+                                                records.append(dict(theme=theme, screen="receipt-missing", status="not_reached", reason="Attached fixture receipt unavailable"))
                             back()
-                    if wants("archive-edit", "archive-product-picker"):
+                    if wants("archive-edit", "archive-product-picker", "archive-barcodes"):
                         if route("archive-edit", ("Состав и штрихкоды",), ("Состав архива",)):
+                            if wants("archive-barcodes"):
+                                if tap("Без штрихкода"):
+                                    capture_exact("archive-barcodes", ("Состав архива", "Без штрихкода", "Штрихкод не указан"))
+                                    tap("Все покупки")
+                                else:
+                                    records.append(dict(theme=theme, screen="archive-barcodes", status="not_reached", reason="Missing barcode filter unavailable"))
                             if wants("archive-product-picker") and tap("Добавить покупку"):
                                 if fill_field(0, "1,4") and wait_visible("Молоко 1,4 л"):
                                     ime = shell("dumpsys", "input_method")
@@ -481,7 +530,7 @@ def main():
             else:
                 globals()["theme"] = mode
                 shell("cmd", "uimode", "night", "yes" if mode == "dark" else "no")
-            if FIXTURE and wants("login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "profile-admin-receipt-api", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"):
+            if FIXTURE and wants("login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "receipt-review", "receipt-missing", "archive-barcodes", "profile-admin-receipt-api", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"):
                 capture_authenticated()
         except (subprocess.SubprocessError, ET.ParseError, RuntimeError, ValueError) as e:
             records.append(dict(theme=mode, screen="capture-error", status="error", reason=str(e)))
@@ -493,13 +542,13 @@ def main():
                          "stats-products-populated", "stats-trend-populated",
                          "group-remove-member-confirm", "group-create-user",
                          "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list",
-                         "profile-admin-receipt-api"})
+                         "receipt-review", "receipt-missing", "archive-barcodes", "profile-admin-receipt-api"})
     if SELECTED is not None and not SELECTED <= required:
         raise SystemExit("Unknown selected capture scenario")
     selected = required if SELECTED is None else SELECTED
     records[:] = [r for r in records if r["screen"] in selected or r["status"] == "error"]
     captured = {(r["theme"], r["screen"]) for r in records if r["status"] == "captured"}
-    auth_required = FIXTURE and bool(selected & {"login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "profile-admin-receipt-api", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"})
+    auth_required = FIXTURE and bool(selected & {"login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "receipt-review", "receipt-missing", "archive-barcodes", "profile-admin-receipt-api", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"})
     auth_complete = AUTHENTICATED == set(themes)
     scope_complete = (not auth_required or auth_complete) and all((mode, screen) in captured for mode in themes for screen in selected) and len(records) == len(themes) * len(selected) and all(r["status"] == "captured" for r in records)
     coverage_complete = scope_complete and selected == required and auth_complete

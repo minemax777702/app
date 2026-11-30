@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import os, json, urllib.request, urllib.error, subprocess, uuid, time, zlib, base64
+import os, json, urllib.request, urllib.error, subprocess, uuid, time, zlib, base64, struct
 URL="http://127.0.0.1:54321"
 key=os.environ["CAPTURE_SERVICE_KEY"]
 def request(path, data, token=key):
@@ -22,10 +22,10 @@ for name in ("Семья","Дача","Пустая группа"):
     if name!="Пустая группа":
         sql(f"insert into public.group_members(group_id,user_id) values('{g}','{member}')")
         sql(f"insert into public.shopping_lists(group_id,name) values('{g}','Покупки на неделю')")
-# SyncCodec v13: zigzag integers, UTF-8 strings, zlib compression.
+# SyncCodec v15: zigzag integers, UTF-8 strings, zlib compression and attached receipts.
 # Keep this fixture synchronized with SyncCodec.kt.
 now=int(time.time()*1000)-10000
-b=bytearray([13])
+b=bytearray([15])
 def n(v):
     v=(v<<1)^(v>>63)
     while v>127: b.append((v&127)|128); v>>=7
@@ -34,6 +34,20 @@ def s(v):
     v=v.encode();n(len(v));b.extend(v)
 products=[("Молоко 1,4 л",12999,False),("Хлеб ржаной",8999,False),("Яблоки",11999,True),("Яйца С0",10999,False),("Пакет",-1,False)]
 ids=[uid() for _ in products]
+stores=[(uid(),name) for name in ("Лента","Магнит","Пятёрочка","Красное и Белое")]
+archive_ids=[uid() for _ in range(3)]
+def purchase_event(index, bought_at):
+    # ShoppingTotals.kt uses Java DataOutputStream. Fixture strings contain
+    # only non-NUL BMP characters, so ordinary UTF-8 matches modified UTF-8.
+    def utf(value):
+        data=value.encode("utf-8")
+        assert "\x00" not in value and all(ord(c)<=0xffff for c in value)
+        return struct.pack(">H",len(data))+data
+    name,price,_=products[index]
+    data=(utf(uid())+struct.pack(">q",0)+utf(name)+struct.pack(">q",price)
+        +utf("manual")+struct.pack(">iq",1,bought_at)+utf(admin)+utf("")+utf("")
+        +struct.pack(">q?i",0,False,-1)+utf(ids[index])+utf(stores[0][0])+struct.pack(">q",0))
+    return base64.b64encode(data).decode("ascii")
 n(2)
 for u,name in ((admin,"Алексей"),(member,"Мария")): s(u);s(name);n(now)
 n(len(products))
@@ -42,14 +56,15 @@ for i,(name,price,weighted) in enumerate(products):
 n(0);n(0);n(0)
 n(3)
 for i in range(3):
-    b.append(0);s(uid());n(now-(i+1)*86400000);n(1800000);n(1);n(0);n(2)
-    for name in ("Молоко 1,4 л","Хлеб ржаной"): s(name);s(admin);n(1);s("")
+    completed=now-(i+1)*86400000
+    b.append(0);s(archive_ids[i]);n(completed);n(1800000);n(1);n(0);n(2)
+    for index,name in enumerate(("Молоко 1,4 л","Хлеб ржаной")):
+        s(name);s(admin);n(1);s(purchase_event(index,completed-60000) if i==0 else "")
     n(0);s("")
 n(0);n(0);n(0)
 n(len(products))
 for i,(name,price,weighted) in enumerate(products):
     s(ids[i]);s(name);s("");n(now);b.append(0);n(price);b.append(int(weighted))
-stores=[(uid(),name) for name in ("Лента","Магнит","Пятёрочка","Красное и Белое")]
 n(len(stores))
 for ident,name in stores: s(ident);s(name);s(name.lower());n(now);b.append(0)
 n(0)
@@ -57,6 +72,16 @@ n(len(products)*2)
 for i,(_,price,_) in enumerate(products):
     for j in range(2):
         s(stores[j][0]);s("custom:"+ids[i]);n(price+j*100 if price>=0 else -1);n(now);b.append(0)
+# One synthetic fiscal receipt, one price difference and one missing purchase.
+# No live fiscal API or real fiscal data is used.
+receipt={"fiscalDriveNumber":"9990000000000001","fiscalDocumentNumber":"987","fiscalSign":"123456789",
+         "operationType":1,"dateTime":time.strftime("%Y-%m-%dT%H:%M:%S",time.gmtime((now-86400000)/1000)),
+         "user":"Лента","items":[{"name":name,"itemsQuantityMeasure":0,"quantity":1,"price":price,"sum":price}
+         for name,price in (("Молоко 1,4 л",10999),("Хлеб ржаной",8999),("Яйца С0",10999))]}
+receipt["totalSum"]=sum(row["sum"] for row in receipt["items"])
+n(1);s("9990000000000001:987:123456789");s(archive_ids[0]);s(stores[0][0])
+s(json.dumps(receipt,ensure_ascii=False,separators=(",",":")));n(now);b.append(0)
+n(0) # receipt links: exercise real automatic matching, not preconfirmed links.
 payload=base64.b64encode(zlib.compress(b,9)).decode()
 sql(f"update public.list_states set revision=revision+1,payload={quote(payload)} where list_id in (select id from public.shopping_lists where owner_id='{admin}' or group_id in (select id from public.groups where owner_id='{admin}'))")
 assert sql("select count(*) from public.profiles")=="3"

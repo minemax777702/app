@@ -1,7 +1,7 @@
 {
   "scripts/ci-scope.py": {
-    "before": "c2f18b123944ef77da7bd091e266f7caeeb4f659",
-    "after": "6cb848a8d738a07fdab579aea893399f1fb687b4",
+    "before": "6cb848a8d738a07fdab579aea893399f1fb687b4",
+    "after": "5087822bc1f9709be6fc2ba295bb19d63f6d4565",
     "ui": [],
     "unit": []
   },
@@ -12,40 +12,68 @@
     "unit": []
   },
   "scripts/test-ci-scope.py": {
-    "before": "2f3b494bf331894d3c28dcada8e995bb13c9ecfa",
-    "after": "dfbdb5ea9ef6d2e8b9d164bb40a22e9890a2ca0a",
+    "before": "dfbdb5ea9ef6d2e8b9d164bb40a22e9890a2ca0a",
+    "after": "6dac719c8ed1ada63a5b85bcc3b94bc125f019fd",
     "ui": [],
     "unit": []
   },
   "scripts/ci-ui-dependencies.json": {
-    "before": "ea0c3bb81730bb3a23f356144ff0c06b69652d44",
-    "after": "bc65bf80b0b23623e81b71579be2239b21451e6c",
+    "before": "bc65bf80b0b23623e81b71579be2239b21451e6c",
+    "after": "cd2a3558e3be1aff20bed7ade66457ba27ba9c4b",
     "ui": [
+      "archive-populated",
+      "archive-expanded",
       "archive-edit",
       "archive-product-picker",
-      "receipt-create",
       "receipt-print",
       "receipt-list",
-      "profile-admin-receipt-api"
+      "receipt-review",
+      "receipt-missing",
+      "archive-barcodes",
+      "statistics-populated",
+      "stats-stores-populated",
+      "stats-products-populated",
+      "stats-trend-populated",
+      "product-detail",
+      "catalog-populated",
+      "store-detail",
+      "shopping-populated",
+      "notifications-populated"
     ],
     "unit": []
   },
   "scripts/capture-ui.py": {
-    "before": "45f7aac11b2ddc3df5909117fb5ab752662b8f10",
-    "after": "6e9890c43b60dca01f44309d7b2111697047388a",
-    "ui": [],
+    "before": "6e9890c43b60dca01f44309d7b2111697047388a",
+    "after": "d0ff10a4f22207bfab0f01e7b9b6e98e2da07e2a",
+    "ui": [
+      "archive-populated",
+      "archive-expanded",
+      "archive-edit",
+      "archive-product-picker",
+      "receipt-print",
+      "receipt-list",
+      "receipt-review",
+      "receipt-missing",
+      "archive-barcodes",
+      "statistics-populated",
+      "stats-stores-populated",
+      "stats-products-populated",
+      "stats-trend-populated",
+      "product-detail",
+      "catalog-populated",
+      "store-detail",
+      "shopping-populated",
+      "notifications-populated"
+    ],
     "unit": []
   },
   "design/pixso-sync.json": {
-    "before": "bbec6a66cc4739430655518097c59fb50230dfb1",
-    "after": "7da180b7c2d99892948c532df4e7ada04abd81e9",
+    "before": "7da180b7c2d99892948c532df4e7ada04abd81e9",
+    "after": "3e31ec8a5e32a0c2eccdb5e6e637dd95be75093d",
     "ui": [
-      "archive-edit",
-      "archive-product-picker",
-      "receipt-create",
-      "receipt-print",
-      "receipt-list",
-      "profile-admin-receipt-api"
+      "receipt-review",
+      "receipt-missing",
+      "archive-barcodes"
     ],
     "unit": []
   },
@@ -80,6 +108,43 @@
   "scripts/capture-adaptive-ui.py": {
     "before": "8296752ab4fa9e3a2011fd754f9df645d042800c",
     "after": "4da7244a88d4094f6299b5cebd6c61471f9bc691",
+    "ui": [],
+    "unit": []
+  },
+  "scripts/seed-ui-supabase.py": {
+    "before": "2872ea1129dc0ce4b4f5b3a69d81f4a232bd9acc",
+    "after": "bf917b245480563fccadf531a01f4fe6e5859748",
+    "ui": [
+      "archive-populated",
+      "archive-expanded",
+      "archive-edit",
+      "archive-product-picker",
+      "receipt-print",
+      "receipt-list",
+      "receipt-review",
+      "receipt-missing",
+      "archive-barcodes",
+      "statistics-populated",
+      "stats-stores-populated",
+      "stats-products-populated",
+      "stats-trend-populated",
+      "product-detail",
+      "catalog-populated",
+      "store-detail",
+      "shopping-populated",
+      "notifications-populated"
+    ],
+    "unit": []
+  },
+  "scripts/test-capture-ui.py": {
+    "before": "0cb677f9280019bf6a2c4c426aa91e79fe51828b",
+    "after": "033ccfd7ec55f0dd824a516d66c74aa4ae80de02",
+    "ui": [],
+    "unit": []
+  },
+  "scripts/capture-supabase.py": {
+    "before": "80ccaa0e991c8de6c194031473c5c458493dc99f",
+    "after": "6c94d1782ade7a2c6f1bbf3dbfe33a3ce5ab38b2",
     "ui": [],
     "unit": []
   }

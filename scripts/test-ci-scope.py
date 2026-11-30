@@ -19,6 +19,13 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("notifications-populated", scope.UI["shopping"])
         self.assertIn("group-list-edit", scope.UI["groups"])
 
+    def test_new_receipt_scenarios_are_registered_and_auth_required(self):
+        new = {"receipt-review", "receipt-missing", "archive-barcodes"}
+        self.assertTrue(new <= scope.SCENARIOS)
+        self.assertTrue(new <= scope.AUTH)
+        self.assertTrue(new <= set(scope.NEW_SCENARIOS))
+        self.assertTrue(new <= set(scope.CONFIG["domains"]["archive_write"]["ui"]))
+
     def test_legacy_partial_manifest_retains_only_complete_groups(self):
         rows = [{"theme": t, "screen": n, "status": "captured"}
                 for t in ("light", "dark") for names in scope.UI.values() for n in names]
@@ -155,7 +162,7 @@ class ScopeTests(unittest.TestCase):
         old = "package ui\n\nprivate fun ArchiveCard() { old() }\n"
         new = old.replace("old()", "new()")
         with patch.object(scope, "git", side_effect=[old, new]):
-            self.assertEqual(scope.scenario_affected(path, BASE, HEAD), {"archive-expanded", "archive-edit", "receipt-print"})
+            self.assertEqual(scope.scenario_affected(path, BASE, HEAD), {"archive-expanded", "archive-edit", "receipt-print", "receipt-review", "receipt-missing", "archive-barcodes"})
 
     def test_shared_root_header_checks_representative_states(self):
         path = scope.BASE + "ui/FreshCutComponents.kt"
@@ -176,8 +183,8 @@ class ScopeTests(unittest.TestCase):
         with patch.object(scope, "git", side_effect=git):
             selected, reused = scope.selected({n: BASE for n in scope.SCENARIOS},
                                               scope.SCENARIOS, scope.scenario_affected, HEAD)
-        self.assertEqual(set(selected), {"archive-expanded", "archive-edit", "receipt-print"})
-        self.assertEqual(len(reused), len(scope.SCENARIOS) - 3)
+        self.assertEqual(set(selected), {"archive-expanded", "archive-edit", "receipt-print", "receipt-review", "receipt-missing", "archive-barcodes"})
+        self.assertEqual(len(reused), len(scope.SCENARIOS) - 6)
 
     def test_stable_still_selects_every_scenario(self):
         selected, reused = scope.selected({n: BASE for n in scope.SCENARIOS},

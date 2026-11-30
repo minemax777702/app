@@ -4331,6 +4331,108 @@
       "target_key": "profile-admin-receipt-api",
       "theme_mode": "24:7544",
       "last_verified": null
+    },
+    {
+      "key": "light/receipt-review",
+      "frame_id": "51:3513",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 1872,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "receipt-review",
+      "theme": "light",
+      "target_key": "receipt-review",
+      "theme_mode": "2:0",
+      "last_verified": null
+    },
+    {
+      "key": "dark/receipt-review",
+      "frame_id": "51:3513",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 1872,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "receipt-review",
+      "theme": "dark",
+      "target_key": "receipt-review",
+      "theme_mode": "24:7544",
+      "last_verified": null
+    },
+    {
+      "key": "light/receipt-missing",
+      "frame_id": "52:3487",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "receipt-missing",
+      "theme": "light",
+      "target_key": "receipt-missing",
+      "theme_mode": "2:0",
+      "last_verified": null
+    },
+    {
+      "key": "dark/receipt-missing",
+      "frame_id": "52:3487",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "receipt-missing",
+      "theme": "dark",
+      "target_key": "receipt-missing",
+      "theme_mode": "24:7544",
+      "last_verified": null
+    },
+    {
+      "key": "light/archive-barcodes",
+      "frame_id": "54:3622",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 4172,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "archive-barcodes",
+      "theme": "light",
+      "target_key": "archive-barcodes",
+      "theme_mode": "2:0",
+      "last_verified": null
+    },
+    {
+      "key": "dark/archive-barcodes",
+      "frame_id": "54:3622",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 4172,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "archive-barcodes",
+      "theme": "dark",
+      "target_key": "archive-barcodes",
+      "theme_mode": "24:7544",
+      "last_verified": null
     }
   ],
   "structure_status": "shared_theme_modes_and_state_aliases",
@@ -4972,6 +5074,42 @@
       "position": {
         "x": 32,
         "y": 1086.28564453125
+      },
+      "status": "draft"
+    },
+    {
+      "key": "receipt-review",
+      "frame_id": "51:3513",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 1872,
+        "y": 92
+      },
+      "status": "draft"
+    },
+    {
+      "key": "receipt-missing",
+      "frame_id": "52:3487",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "status": "draft"
+    },
+    {
+      "key": "archive-barcodes",
+      "frame_id": "54:3622",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 4172,
+        "y": 92
       },
       "status": "draft"
     }

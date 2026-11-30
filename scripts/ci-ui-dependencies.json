@@ -201,12 +201,18 @@
         "archive-product-picker",
         "receipt-create",
         "receipt-print",
-        "receipt-list"
+        "receipt-list",
+        "receipt-review",
+        "receipt-missing",
+        "archive-barcodes"
       ],
       "ArchiveCard": [
         "archive-expanded",
         "archive-edit",
-        "receipt-print"
+        "receipt-print",
+        "receipt-review",
+        "receipt-missing",
+        "archive-barcodes"
       ],
       "ArchiveItemRow": [
         "archive-expanded"
@@ -309,12 +315,14 @@
       "FreshCutSegments": [
         "catalog-populated",
         "statistics-populated",
-        "store-product-picker"
+        "store-product-picker",
+        "receipt-missing"
       ],
       "FreshCutTabs": [
         "statistics-populated",
         "receipt-list",
-        "archive-edit"
+        "archive-edit",
+        "archive-barcodes"
       ]
     },
     "SyncScreen.kt": {
@@ -391,7 +399,10 @@
         "store-detail",
         "statistics-populated",
         "shopping-populated",
-        "receipt-create"
+        "receipt-create",
+        "receipt-review",
+        "receipt-missing",
+        "archive-barcodes"
       ],
       "unit": [
         "data",
@@ -416,7 +427,9 @@
         "receipt-create",
         "receipt-print",
         "receipt-list",
-        "archive-product-picker"
+        "archive-product-picker",
+        "receipt-review",
+        "receipt-missing"
       ],
       "unit": [
         "data",
@@ -427,7 +440,9 @@
       "ui": [
         "archive-edit",
         "archive-product-picker",
-        "receipt-list"
+        "receipt-list",
+        "archive-barcodes",
+        "receipt-missing"
       ],
       "unit": [
         "data",
@@ -440,7 +455,8 @@
         "catalog-populated",
         "store-product-picker",
         "store-product-picker-no-results",
-        "archive-product-picker"
+        "archive-product-picker",
+        "receipt-missing"
       ],
       "unit": [
         "data",
