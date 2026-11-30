@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import com.mok.buylist.ui.theme.UiTextStyles
+import com.mok.buylist.cloud.CloudPerson
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mok.buylist.R
@@ -67,6 +69,26 @@ private fun AdminTile(destination: AdminDestination, active: Boolean, onClick: (
             tint = if (active) p.text else p.textSecondary)
         Text(destination.value, color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Text(destination.subtitle, color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+/** Grouped user row: role is always visible; the lock stays at the trailing edge. */
+@Composable
+internal fun AdminUserRow(person: CloudPerson, onClick: (() -> Unit)?) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_user_round), null, Modifier.size(24.dp), tint = p.text)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(person.name, color = p.text, style = UiTextStyles.rowTitle)
+            Text(if (person.admin) "Администратор" else "Пользователь", color = p.textSecondary, style = UiTextStyles.rowSubtitle)
+        }
+        if (!person.active) Icon(painterResource(R.drawable.ic_lock), "Заблокирован", Modifier.size(24.dp), tint = p.textSecondary)
     }
 }
 

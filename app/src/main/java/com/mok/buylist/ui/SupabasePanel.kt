@@ -226,12 +226,7 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
                     createUserGroup = null; createUser = true
                 }
                 FreshCutEntityList(rows.take(adminLimit)) { row ->
-                    FreshCutListRow(R.drawable.ic_user_round, row.name,
-                        if (row.admin) "Администратор" else "Пользователь",
-                        showChevron = false, onClick = if (me.id != row.id) {{ person = row }} else null,
-                        grouped = true, trailing = if (!row.active) {{
-                            Icon(painterResource(R.drawable.ic_lock), "Заблокирован", Modifier.size(24.dp), tint = p.textSecondary)
-                        }} else null)
+                    AdminUserRow(row, onClick = if (me.id != row.id) {{ person = row }} else null)
                 }
                 if(rows.isEmpty()) Text("Пользователи не найдены",color=p.textSecondary,fontSize=13.sp)
                 if(rows.size>adminLimit) FreshCutSecondaryButton("Показать ещё · ${rows.size-adminLimit}",{adminLimit+=20})

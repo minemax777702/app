@@ -61,6 +61,30 @@ payload=base64.b64encode(zlib.compress(b,9)).decode()
 sql(f"update public.list_states set revision=revision+1,payload={quote(payload)} where list_id in (select id from public.shopping_lists where owner_id='{admin}' or group_id in (select id from public.groups where owner_id='{admin}'))")
 assert sql("select count(*) from public.profiles")=="3"
 assert sql("select count(*) from public.groups")=="3"
+assert sql("select count(*) from public.shopping_lists where is_primary and not archived")=="3"
+# Exercise the server invariant in rolled-back transactions. Never mutate the
+# seeded fixtures used by the capture emulator.
+sql(f"""begin;
+do $ declare primary_id uuid; test_group uuid; child uuid;
+begin
+  select id into strict primary_id from public.shopping_lists where owner_id='{admin}' and is_primary;
+  update public.shopping_lists set name='Переименован' where id=primary_id;
+  if not exists(select 1 from public.shopping_lists where id=primary_id and is_primary and name='Переименован') then
+    raise exception 'Primary rename failed';
+  end if;
+  begin
+    update public.shopping_lists set archived=true where id=primary_id;
+    raise exception 'Primary archive unexpectedly allowed' using errcode='P0002';
+  exception when raise_exception or check_violation then null;
+  end;
+  insert into public.shopping_lists(owner_id,name) values('{admin}','Дополнительный');
+  insert into public.groups(owner_id,name) values('{admin}','Temporary') returning id into test_group;
+  insert into public.shopping_lists(group_id,name) values(test_group,'Temporary list') returning id into child;
+  update public.groups set archived=true where id=test_group;
+  if not exists(select 1 from public.shopping_lists where id=child and archived) then raise exception 'Group cascade failed'; end if;
+  if not exists(select 1 from public.list_states where list_id=child) then raise exception 'Group history lost'; end if;
+end $;
+rollback;""")
 # Prove the same anon key and confirmed credentials used by Android work
 # through Auth and the RLS-protected REST API before launching the emulator.
 anon=os.environ["CAPTURE_SUPABASE_KEY"]
