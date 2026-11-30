@@ -27,6 +27,10 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
     var tokenAvailable by remember { mutableStateOf<Boolean?>(null) }
     var qr by remember { mutableStateOf("") }
     var store by remember { mutableStateOf("") }
+    var storeChosenManually by remember { mutableStateOf(false) }
+    var mappedStoreId by remember { mutableStateOf<String?>(null) }
+    var aliasBusy by remember { mutableStateOf(false) }
+    var aliasIssue by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
@@ -39,6 +43,9 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
     }
     fun accept(receipt: ReceiptDocument) {
         document = receipt
+        storeChosenManually = false
+        mappedStoreId = null
+        aliasIssue = null
         store = resolveReceiptStore(receipt.seller, stores)?.name.orEmpty()
         units.clear()
     }
@@ -56,6 +63,15 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
         }
     }
     val receipt = document
+    LaunchedEffect(receipt?.key) {
+        val current = receipt ?: return@LaunchedEffect
+        val id = viewModel.receiptStoreAlias(current.seller)
+        if (document?.key == current.key) mappedStoreId = id
+    }
+    LaunchedEffect(receipt?.key, mappedStoreId, stores, storeChosenManually) {
+        val current = receipt ?: return@LaunchedEffect
+        if (!storeChosenManually) store = resolveReceiptStoreAlias(current.seller, stores, mappedStoreId)?.name.orEmpty()
+    }
     val lines = remember(receipt) { receipt?.let(::receiptLines).orEmpty() }
     val selectedStore = stores.firstOrNull { !it.deleted && it.name == store }
     val ready = receipt != null && selectedStore != null && receiptDateMillis(receipt.date) != null &&
@@ -73,11 +89,29 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
             } else {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-                        Text(receiptStoreBrand(receipt.seller) ?: receipt.seller, color = p.text, style = UiTextStyles.receiptTitle)
+                        Text(selectedStore?.name ?: receiptStoreBrand(receipt.seller) ?: receipt.seller, color = p.text, style = UiTextStyles.receiptTitle)
                         Text(formatUiReceiptDate(receipt.date), color = p.textSecondary, style = UiTextStyles.bodySmall)
-                        StoreSelectField(stores, selectedStore, { store = it?.name.orEmpty() },
+                        StoreSelectField(stores, selectedStore, { store = it?.name.orEmpty(); storeChosenManually = true; aliasIssue = null },
                             onCreate = viewModel::createStore, allowUnspecified = false,
                             suggestedName = receiptStoreBrand(receipt.seller).orEmpty())
+                        if (selectedStore != null && mappedStoreId != selectedStore.id &&
+                            receiptStoreBrand(receipt.seller) == null && receiptNameKey(receipt.seller).isNotBlank()) {
+                            Text("Продавец: ${receipt.seller}", color = p.textSecondary, style = UiTextStyles.caption)
+                            FreshCutSecondaryButton(if (aliasBusy) "Сохранение…" else "Запомнить магазин для следующих чеков", {
+                                aliasBusy = true; aliasIssue = null
+                                val chosen = selectedStore
+                                scope.launch {
+                                    try {
+                                        val error = viewModel.rememberReceiptStoreAlias(receipt.seller, chosen)
+                                        if (document?.key == receipt.key) {
+                                            aliasIssue = error
+                                            if (error == null) mappedStoreId = chosen.id
+                                        }
+                                    } finally { aliasBusy = false }
+                                }
+                            }, enabled = !aliasBusy && !busy)
+                            SheetFormError(aliasIssue)
+                        }
                         FreshCutDetailLine("Итого по чеку", receiptMoney(receipt.total))
                         if (selectedStore == null) Text("Выберите или добавьте магазин", color = p.textSecondary, style = UiTextStyles.bodySmall)
                     }

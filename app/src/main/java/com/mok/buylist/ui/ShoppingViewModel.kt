@@ -538,6 +538,11 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                 app.assets.open("capture-receipt.json").bufferedReader().use { it.readText() }, qr)
         } else app.cloud.fetchSharedReceipt(qr)
 
+    internal suspend fun receiptStoreAlias(seller: String): String? = app.cloud.receiptStoreAlias(seller)
+    internal suspend fun rememberReceiptStoreAlias(seller: String, store: com.mok.buylist.data.ShoppingStore): String? =
+        if (store.deleted || stores.value.none { it.id == store.id && !it.deleted }) "Магазин не найден"
+        else app.cloud.rememberReceiptStoreAlias(seller, store.id)
+
     internal suspend fun createArchiveFromReceipt(receipt: com.mok.buylist.data.ReceiptDocument, store: String, units: Map<Int, Int>) =
         actionMutex.withLock { repository.createArchiveFromReceipt(receipt, store, units).also { app.cloud.signal() } }
     internal suspend fun editArchivePurchase(list: ArchivedList, eventId: String?, name: String, barcode: String, store: String, price: Long?, quantity: Int, grams: Int?, product: com.mok.buylist.data.LentaProduct? = null, customId: String? = null) =

@@ -26,7 +26,12 @@ internal fun normalizedReceiptItemName(seller: String, raw: String): String {
     val article = Regex("""^[0-9]{4,8}\s+(?=\p{L})""")
     val cleaned = name.replaceFirst(article, "")
     if (cleaned == name) return name
-    if (Regex("""^(г|кг|мл|л|шт|см|мм|g|kg|ml|l)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleaned))
+    if (Regex("""^(г|кг|мл|л|шт|см|мм|g|kg|ml|l)(?=\s|\.|$)""", RegexOption.IGNORE_CASE).containsMatchIn(cleaned))
         return name
     return cleaned.ifBlank { name }
 }
+
+/** Cloud mappings take precedence only if their target still exists and is active. */
+internal fun resolveReceiptStoreAlias(seller: String, stores: List<ShoppingStore>, mappedId: String?): ShoppingStore? =
+    if (mappedId != null) stores.firstOrNull { it.id == mappedId && !it.deleted }
+    else resolveReceiptStore(seller, stores)

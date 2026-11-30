@@ -304,6 +304,57 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     suspend fun fetchSharedReceipt(qr: com.mok.buylist.data.FiscalQr): com.mok.buylist.data.ReceiptDocument =
         com.mok.buylist.data.parseReceiptApiResponse(receiptApiCall(buildJsonObject { put("action", "fetch"); put("qr", qr.raw) }), qr)
 
+    /** Cache only the normalized seller-to-store mapping, not fiscal data. */
+    suspend fun receiptStoreAlias(seller: String): String? {
+        val key = com.mok.buylist.data.receiptNameKey(seller)
+        val uid = account ?: return null
+        if (key.isBlank() || key.length > 200) return null
+        val cacheKey = "seller_alias:$uid:$key"
+        if (!authenticated(uid)) return prefs.getString(cacheKey, null)
+        return try {
+            val row = api().from("store_aliases").select { filter { eq("alias_key", key) } }.rows().singleOrNull()
+            if (!authenticated(uid)) return null
+            val storeId = row?.takeUnless { it.flag("deleted") }?.string("store_id")
+            prefs.edit().putString(cacheKey, storeId).apply()
+            storeId
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { if (account == uid) prefs.getString(cacheKey, null) else null }
+    }
+
+    /** Explicit user-confirmed mapping. A normal user never overwrites an existing mapping. */
+    suspend fun rememberReceiptStoreAlias(seller: String, storeId: String): String? {
+        val key = com.mok.buylist.data.receiptNameKey(seller)
+        val uid = account ?: return "Войдите в аккаунт"
+        if (!authenticated(uid) || directory.value.me?.active != true) return "Нет подключения к аккаунту"
+        if (key.isBlank() || key.length > 200 || runCatching { java.util.UUID.fromString(storeId) }.isFailure)
+            return "Проверьте продавца и магазин"
+        suspend fun existing() = api().from("store_aliases").select { filter { eq("alias_key", key) } }.rows().singleOrNull()
+        fun result(row: JsonObject): String? {
+            if (row.flag("deleted") || row.string("store_id") != storeId)
+                return "Соответствие уже существует. Обратитесь к администратору."
+            if (!authenticated(uid)) return "Аккаунт изменился"
+            prefs.edit().putString("seller_alias:$uid:$key", storeId).apply()
+            return null
+        }
+        return try {
+            val row = existing()
+            if (row != null) result(row)
+            else {
+                if (!authenticated(uid)) return "Аккаунт изменился"
+                try {
+                    api().from("store_aliases").insert(body = JsonArray(listOf(buildJsonObject {
+                        put("alias_key", key); put("store_id", storeId)
+                    })))
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* Another device may have inserted the same alias. Verify below. */ }
+                if (!authenticated(uid)) return "Аккаунт изменился"
+                val saved = existing()
+                if (saved != null) result(saved) else "Не удалось сохранить соответствие. Повторите при подключении."
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { "Не удалось сохранить соответствие. Повторите при подключении." }
+    }
+
     private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {}): String = withContext(Dispatchers.IO) {
         val token = requireNotNull(api().auth.currentAccessTokenOrNull())
         val connection = java.net.URL(BuildConfig.SUPABASE_URL + "/rest/v1/rpc/" + method).openConnection() as java.net.HttpURLConnection
