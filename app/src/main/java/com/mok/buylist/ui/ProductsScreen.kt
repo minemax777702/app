@@ -110,11 +110,11 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         com.mok.buylist.data.sharedCatalogIdentities(
             products, customProducts, barcodeRows, customBarcodeRows)
     }
-    val ownRows = remember(customProducts, customBarcodeRows, query) {
-        val key = nameKeyOf(query)
-        customProducts.filter { !it.deleted &&
-            (key.isBlank() || matchesProductName(it.name, query) || customBarcodeRows.any { row -> !row.deleted && row.productId == it.id && com.mok.buylist.sync.barcodeSearchMatches(row.code, key) }) }
-            .sortedBy { nameKeyOf(it.name) }
+    val localIndex = remember(customProducts, customBarcodeRows) {
+        LocalProductSearchIndex(customProducts, customBarcodeRows)
+    }
+    val ownRows = remember(localIndex, query) {
+        localIndex.search(query, showAllWhenBlank = true).sortedBy { nameKeyOf(it.name) }
     }
     val shopPrices = remember(ownRows, rows, stores, storeLinks, knownPurchases, identities, products, address) {
         (ownRows.map { "custom:" + it.id } + rows.map { "lenta:" + it.id }).associateWith { key ->

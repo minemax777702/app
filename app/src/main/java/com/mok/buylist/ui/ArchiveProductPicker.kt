@@ -34,15 +34,8 @@ internal fun ArchiveProductPicker(
     var settings by remember { mutableStateOf(false) }
     val products by viewModel.customProducts.collectAsStateWithLifecycle()
     val barcodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
-    val matches = remember(query, products, barcodes) {
-        val q = query.trim()
-        if (q.length < 2) emptyList() else products.filter { product ->
-            !product.deleted && ((!isBarcodeSearch(q) && matchesProductSearch(product.name, "", q)) ||
-                barcodes.any { !it.deleted && it.productId == product.id && barcodeSearchMatches(it.code, q) } ||
-                (product.barcode.isNotBlank() && barcodeSearchMatches(product.barcode, q) &&
-                    barcodes.none { it.deleted && it.productId == product.id && it.code == product.barcode }))
-        }
-    }
+    val localIndex = remember(products, barcodes) { LocalProductSearchIndex(products, barcodes) }
+    val matches = remember(localIndex, query) { localIndex.search(query, minLength = 2) }
     AppModalSheet(onDismissRequest = onDismiss, containerColor = p.sheet, sheetGesturesEnabled = false) {
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current

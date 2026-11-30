@@ -181,25 +181,15 @@ fun AddItemSheet(
                     }
                 },
             )
-            if (voice.listening) "Остановить запись" else "Голосовой поиск", Modifier.size(24.dp), tint = p.text)
-                }
-                IconButton(onClick = { dismissKeyboard(); scanning = true }, modifier = Modifier.size(UiMetrics.touchTarget)) {
-                    Icon(painterResource(R.drawable.ic_scan_barcode), "Сканировать штрихкод", Modifier.size(24.dp), tint = p.text)
-                }
-            }
             if (voice.listening) {
                 ListeningIndicator(voice.levels)
                 Spacer(Modifier.weight(1f))
             }
 
-            val matches = remember(customProducts, customBarcodes, text) {
-                if (text.isBlank()) emptyList() else customProducts.filter { !it.deleted &&
-                    (matchesProductName(it.name, text) ||
-                        customBarcodes.any { barcode -> !barcode.deleted &&
-                            barcode.productId == it.id && barcode.code == text.trim() } ||
-                        (it.barcode == text.trim() && customBarcodes.none { barcode ->
-                            barcode.productId == it.id && barcode.code == text.trim() && barcode.deleted })) }
+            val localIndex = remember(customProducts, customBarcodes) {
+                LocalProductSearchIndex(customProducts, customBarcodes)
             }
+            val matches = remember(localIndex, text) { localIndex.search(text) }
             if (!voice.listening) {
                 if (text.isBlank()) {
                     Text("Введите название или штрихкод", color = p.textSecondary, fontSize = 13.sp)
