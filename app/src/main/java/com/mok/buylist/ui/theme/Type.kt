@@ -59,6 +59,22 @@ internal object UiTextStyles {
     val shoppingRowTitle = TextStyle(fontFamily = Manrope, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
     val shoppingRowSubtitle = TextStyle(fontFamily = Manrope, fontSize = 12.sp, lineHeight = 16.sp)
     val bodySmall = TextStyle(fontFamily = Manrope, fontSize = 13.sp)
+    val body = TextStyle(fontFamily = Manrope, fontSize = 14.sp)
+    val bodyMedium = body.copy(fontWeight = FontWeight.Medium)
+    val bodyStrong = body.copy(fontWeight = FontWeight.SemiBold)
+    val smallStrong = bodySmall.copy(fontWeight = FontWeight.SemiBold)
+    val captionMedium = caption.copy(fontWeight = FontWeight.Medium)
+    val captionStrong = caption.copy(fontWeight = FontWeight.SemiBold)
+    val micro = TextStyle(fontFamily = Manrope, fontSize = 11.sp)
+    val compactTitle = TextStyle(fontFamily = Manrope, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    val panelTitle = TextStyle(fontFamily = Manrope, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+    val metricValue = TextStyle(fontFamily = Manrope, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+    val metricLabel = caption
+    val summaryValue = TextStyle(fontFamily = Manrope, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+    val totalValue = TextStyle(fontFamily = Manrope, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
+    val emptyTitle = TextStyle(fontFamily = Manrope, fontSize = 23.sp, lineHeight = 28.sp,
+        letterSpacing = 0.5.sp, fontWeight = FontWeight.SemiBold)
+    val emptyDescription = body.copy(lineHeight = 24.sp, letterSpacing = 0.5.sp, fontWeight = FontWeight.Normal)
     val action = TextStyle(fontFamily = Manrope, fontSize = 16.sp, lineHeight = 24.sp,
         fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
     val fieldLabel = TextStyle(fontFamily = Manrope, fontSize = 12.sp, lineHeight = 24.sp,

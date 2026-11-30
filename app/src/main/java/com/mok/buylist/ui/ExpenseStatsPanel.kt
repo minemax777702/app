@@ -22,6 +22,7 @@ import com.mok.buylist.data.ShoppingStore
 import com.mok.buylist.R
 import com.mok.buylist.data.lentaStoreId
 import com.mok.buylist.ui.theme.LocalPalette
+import com.mok.buylist.ui.theme.UiTextStyles
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.DayOfWeek
@@ -56,16 +57,16 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
     var impulseLimit by rememberSaveable { mutableIntStateOf(3) }
 
     if (section == 0) PanelCard {
-        Text("Расходы за выбранный период", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        Text(tripCountLabel(closedTrips.size), color = p.textSecondary, fontSize = 12.sp)
+        Text("Расходы за выбранный период", color = p.textSecondary, style = UiTextStyles.bodySmall, fontWeight = FontWeight.Medium)
+        Text(tripCountLabel(closedTrips.size), color = p.textSecondary, style = UiTextStyles.caption)
         if (coverage.priced == 0) {
-            Text(stringResource(R.string.stats_no_prices_title), color = p.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.stats_no_prices_description), color = p.textSecondary, fontSize = 13.sp)
+            Text(stringResource(R.string.stats_no_prices_title), color = p.text, style = UiTextStyles.panelTitle)
+            Text(stringResource(R.string.stats_no_prices_description), color = p.textSecondary, style = UiTextStyles.bodySmall)
         } else {
         Text(money(coverage.amount), color = p.text, fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold)
         if (coverage.unpriced > 0) Text(
             stringResource(R.string.stats_partial_prices, coverage.priced, coverage.purchases),
-            color = p.textSecondary, fontSize = 13.sp)
+            color = p.textSecondary, style = UiTextStyles.bodySmall)
         val first = start ?: selected.minOfOrNull { expenseDate(it, zone) } ?: today
         val length = (java.time.temporal.ChronoUnit.DAYS.between(first, today) + 1).coerceAtLeast(1L)
         val bucketCount = minOf(7L, length).toInt()
@@ -104,7 +105,7 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
             Text(first.format(label), color = p.textSecondary, fontSize = 11.sp)
             Text(today.format(label), color = p.textSecondary, fontSize = 11.sp)
         }
-        buckets.getOrNull(activeBucket)?.third?.let { Text(money(it), color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+        buckets.getOrNull(activeBucket)?.third?.let { Text(money(it), color = p.text, style = UiTextStyles.bodyStrong) }
         }
     }
     if (section == 0 && coverage.purchases > 0) {
@@ -180,7 +181,7 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
             val priced = rows.filter { it.total != null }
             Text(listOfNotNull(name, rows.size.toString(),
                 priced.takeIf { it.isNotEmpty() }?.let { money(expenseSum(it)) })
-                .joinToString(" · "), color = p.textSecondary, fontSize = 14.sp)
+                .joinToString(" · "), color = p.textSecondary, style = UiTextStyles.body)
         }
         if (groups.size > impulseLimit) FreshCutSecondaryButton("Показать ещё", { impulseLimit += 10 })
     }
@@ -217,7 +218,7 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
         val peak = totals.filterNotNull().maxOrNull() ?: 0
         if (totals.none { it != null }) {
             Text(stringResource(R.string.stats_no_prices_title), color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.stats_no_prices_description), color = p.textSecondary, fontSize = 13.sp)
+            Text(stringResource(R.string.stats_no_prices_description), color = p.textSecondary, style = UiTextStyles.bodySmall)
         }
         if (totals.any { it != null }) {
             var selectedBucket by remember(buckets, allGrouped) {
@@ -234,7 +235,7 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
                 val dateFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy")
                 val label = from.format(dateFormat) + if (from == until) "" else " – ${until.format(dateFormat)}"
                 Text("$label · ${money(totals[selectedBucket]!!)}",
-                    color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    color = p.text, style = UiTextStyles.body, fontWeight = FontWeight.Bold)
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
             val gap = 4.dp
@@ -270,20 +271,15 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
 
 @Composable
 private fun ExpenseMetric(label: String, value: String, modifier: Modifier = Modifier) {
-    val p = LocalPalette.current
-    Column(modifier.heightIn(min = 86.dp).clip(RoundedCornerShape(UiMetrics.compactCardRadius)).background(p.card).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp, androidx.compose.ui.Alignment.CenterVertically)) {
-        Text(value, color = p.text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Text(label, color = p.textSecondary, fontSize = 12.sp)
-    }
+    AppMetricCard(label, value, modifier = modifier, minHeight = 86.dp, centerVertically = true)
 }
 
 @Composable
 private fun MetricBar(label: String, value: String, fraction: Float) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(label, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text(value, color = p.textSecondary, fontSize = 13.sp)
+        Text(label, color = p.text, style = UiTextStyles.bodyStrong)
+        Text(value, color = p.textSecondary, style = UiTextStyles.bodySmall)
         Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(p.boughtBg)) {
             Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(6.dp).background(p.accent))
         }

@@ -59,6 +59,7 @@ internal fun AppFieldFrame(
     label: String,
     rowModifier: Modifier = Modifier,
     verticalPadding: Dp = 0.dp,
+    horizontalPadding: Dp = UiMetrics.sectionGap,
     content: @Composable RowScope.() -> Unit,
 ) {
     val p = LocalPalette.current
@@ -68,7 +69,7 @@ internal fun AppFieldFrame(
         Row(Modifier.fillMaxWidth().heightIn(min = UiMetrics.fieldHeight).clip(shape)
             .background(p.card).border(1.dp, p.controlOutline, shape)
             .then(rowModifier)
-            .padding(horizontal = UiMetrics.sectionGap, vertical = verticalPadding),
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap), content = content)
     }

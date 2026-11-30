@@ -156,7 +156,7 @@ fun ArchiveScreen(
             }
         }
         receiptImportWarning?.let {
-            Text("Архив создан, но чек не прикреплён: $it", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = p.error, fontSize = 12.sp)
+            Text("Архив создан, но чек не прикреплён: $it", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = p.error, style = UiTextStyles.caption)
         }
         if (archive.isEmpty()) {
             EmptyArchive(Modifier.weight(1f))
@@ -321,9 +321,9 @@ private fun ArchiveCard(
         ) {
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(date, color = p.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text(date, color = p.text, style = UiTextStyles.panelTitle)
                     val subtitle = (storeNames + listOfNotNull(listLabel)).joinToString(" · ")
-                    if (subtitle.isNotBlank()) Text(subtitle, color = p.textSecondary, fontSize = 13.sp)
+                    if (subtitle.isNotBlank()) Text(subtitle, color = p.textSecondary, style = UiTextStyles.bodySmall)
                 }
                 Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = if (expanded) "Свернуть" else "Развернуть",
                     Modifier.size(24.dp).graphicsLayer { rotationZ = arrow.value }, tint = p.textSecondary)
@@ -335,11 +335,11 @@ private fun ArchiveCard(
                 Column(Modifier.padding(top = 8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Выбрано $chosen из ${names.size}", Modifier.weight(1f),
-                            color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            color = p.textSecondary, style = UiTextStyles.captionMedium)
                         TextButton(onClick = {
                             onSelectionChange(if (chosen == names.size) names.indices.toSet() else emptySet())
                         }, enabled = names.isNotEmpty()) {
-                            Text(if (chosen == names.size) "Снять все" else "Выбрать все", color = p.text, fontSize = 13.sp)
+                            Text(if (chosen == names.size) "Снять все" else "Выбрать все", color = p.text, style = UiTextStyles.bodySmall)
                         }
                     }
                     names.forEachIndexed { index, name ->
@@ -396,9 +396,9 @@ private fun ArchiveItemRow(name: String, store: String?, impulsive: Boolean, che
         Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f)) {
             Text(name, color = if (checked) p.text else p.textSecondary,
-                fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            if (store != null) Text(store, color = p.textSecondary, fontSize = 12.sp)
-            if (impulsive) Text("Импульсивная покупка", color = p.accent, fontSize = 12.sp)
+                style = UiTextStyles.bodyMedium)
+            if (store != null) Text(store, color = p.textSecondary, style = UiTextStyles.caption)
+            if (impulsive) Text("Импульсивная покупка", color = p.accent, style = UiTextStyles.caption)
         }
         IconButton(onClick = onInfo) {
             Icon(painterResource(R.drawable.ic_info), contentDescription = "Информация о товаре: $name", tint = p.iconMuted, modifier = Modifier.size(22.dp))
@@ -444,13 +444,12 @@ private fun ArchiveProductDetails(list: ArchivedList, index: Int, userNames: Map
                     Text(name, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp)
                     Text(java.time.format.DateTimeFormatter.ofPattern("d MMMM, HH:mm", java.util.Locale.forLanguageTag("ru-RU"))
                         .format(java.time.Instant.ofEpochMilli(list.completedAt).atZone(ZoneId.systemDefault())),
-                        color = p.textSecondary, fontSize = 13.sp)
+                        color = p.textSecondary, style = UiTextStyles.bodySmall)
                 }
             }
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.featureCardRadius)).background(p.card).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("СТОИМОСТЬ ПОКУПКИ", color = p.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Text(total?.let(::money) ?: "Цена не указана", color = p.text, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
+            AppCard(radius = UiMetrics.featureCardRadius) {
+                Text("СТОИМОСТЬ ПОКУПКИ", color = p.textSecondary, style = UiTextStyles.micro.copy(fontWeight = FontWeight.SemiBold))
+                Text(total?.let(::money) ?: "Цена не указана", color = p.text, style = UiTextStyles.totalValue)
             }
             Spacer(Modifier.height(12.dp))
             Column {

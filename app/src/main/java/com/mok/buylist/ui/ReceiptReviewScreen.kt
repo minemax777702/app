@@ -174,14 +174,14 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                     }
                     itemsIndexed(group, key = { _, row -> row.key }) { _, row ->
                         val data = remember(row) { runCatching { parseReceiptJson(row.json) }.getOrNull() }
-                        if (data != null) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.featureCardRadius)).background(p.card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (data != null) AppCard(radius = UiMetrics.featureCardRadius, inset = UiMetrics.sectionGap, gap = UiMetrics.tightGap) {
                             val reserved = effectiveLinks.filter { it.receiptKey == row.key && it.ids.isNotEmpty() }
                             val options = availableReceiptPurchases(archive, row, allReceipts, allLinks, codes)
                             val linesForReceipt = receiptLines(data)
                             val complete = reserved.count { link -> linesForReceipt.getOrNull(link.lineIndex)?.let { line -> options.firstOrNull { it.key == link.eventIds }?.let { !compareReceiptLine(line, it).differs } } == true }
                             Text("Чек № " + data.fd, color = p.text, fontWeight = FontWeight.SemiBold)
-                            Text(formatUiReceiptDate(data.date) + " · " + receiptMoney(data.total), color = p.textSecondary, fontSize = 13.sp)
-                            Text(if (complete == linesForReceipt.size) "Сверен" else "Сверено: $complete из ${linesForReceipt.size}", color = p.textSecondary, fontSize = 12.sp)
+                            Text(formatUiReceiptDate(data.date) + " · " + receiptMoney(data.total), color = p.textSecondary, style = UiTextStyles.bodySmall)
+                            Text(if (complete == linesForReceipt.size) "Сверен" else "Сверено: $complete из ${linesForReceipt.size}", color = p.textSecondary, style = UiTextStyles.caption)
                             FreshCutSecondaryButton("Открыть чек", { selectedKey = row.key }, enabled = !busy)
                         }
                     }
@@ -208,10 +208,10 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                             editReceiptStore = true
                         }, enabled = !busy)
                         if (allLinks.any { it.receiptKey == selectedKey && it.eventIds.isNotBlank() && it !in effectiveLinks })
-                            Text("Есть конфликт привязок с другим устройством. Проверьте соответствия.", color = p.error, fontSize = 13.sp)
+                            Text("Есть конфликт привязок с другим устройством. Проверьте соответствия.", color = p.error, style = UiTextStyles.bodySmall)
                         FreshCutSecondaryButton("Чек приложения", { showAppReceipt = true }, enabled = !busy)
                         FreshCutSecondaryButton("Кассовый чек", { printSource = 1 }, enabled = !busy)
-                        Text("Расхождений: $differences · Без соответствия: $missing", color = if (differences > 0) p.error else p.accent, fontSize = 14.sp)
+                        Text("Расхождений: $differences · Без соответствия: $missing", color = if (differences > 0) p.error else p.accent, style = UiTextStyles.body)
                         TextButton(onClick = { detach = true }, enabled = !busy) { Text("Открепить чек", color = p.textSecondary) }
                     }
                 }
@@ -220,18 +220,18 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                     val candidate = result.candidate
                     AppCard(radius = UiMetrics.nestedRadius, inset = UiMetrics.sectionGap, gap = 5.dp,
                         background = if (result.differs) p.error.copy(alpha = 0.08f) else p.card) {
-                        Text(line.name, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(line.name, color = p.text, style = UiTextStyles.compactTitle)
                         val resolved = candidate?.let { line.forCandidate(it) } ?: line
-                        Text("Чек: ${amount(resolved)} × ${formatUiMoney(line.price)}${if (resolved.weighted) "/кг" else ""} = ${formatUiMoney(line.sum)}", color = p.text, fontSize = 13.sp)
+                        Text("Чек: ${amount(resolved)} × ${formatUiMoney(line.price)}${if (resolved.weighted) "/кг" else ""} = ${formatUiMoney(line.sum)}", color = p.text, style = UiTextStyles.bodySmall)
                         if (candidate != null) {
-                            Text("Архив: ${candidate.name}", color = p.textSecondary, fontSize = 12.sp)
+                            Text("Архив: ${candidate.name}", color = p.textSecondary, style = UiTextStyles.caption)
                             val oldPrices = candidate.events.map { it.unitPrice }.distinct()
                                 .joinToString(" / ") { it?.let(::formatUiMoney) ?: "Без цены" }
                             Text("${oldAmount(candidate)} × $oldPrices = ${candidate.sum?.let(::formatUiMoney) ?: "Без цены"}",
-                                color = if (result.differs) p.error else p.textSecondary, fontSize = 13.sp)
+                                color = if (result.differs) p.error else p.textSecondary, style = UiTextStyles.bodySmall)
                         }
                         Text(result.issue ?: if (result.differs) "Есть расхождение" else "Совпадает",
-                            color = if (result.differs) p.error else p.accent, fontSize = 12.sp)
+                            color = if (result.differs) p.error else p.accent, style = UiTextStyles.caption)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { choosing = index }, enabled = !busy, modifier = Modifier.weight(1f)) {
                                 Text(if (candidate == null) "Выбрать товар" else "Изменить соответствие", color = p.text)
@@ -239,7 +239,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                             if (result.differs && result.changes != null) {
                                 Checkbox(checked = excluded[index] != true, enabled = !busy,
                                     onCheckedChange = { excluded[index] = !it })
-                                Text("Исправить", color = p.text, fontSize = 12.sp)
+                                Text("Исправить", color = p.text, style = UiTextStyles.caption)
                             }
                         }
                         if (canSplitReceiptLine(line, candidate)) FreshCutSecondaryButton("Выделить часть покупки для чека", { splitIndex = index }, enabled = !busy)
@@ -250,15 +250,15 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                     item { FreshCutSectionTitle("Не привязано к этому чеку") }
                     itemsIndexed(unmatched, key = { _, candidate -> "extra:" + candidate.key }) { _, candidate ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${candidate.name} · ${oldAmount(candidate)} · ${candidate.sum?.let(::formatUiMoney) ?: "Без цены"}", color = p.text, fontSize = 13.sp)
-                            Text("Покупка может относиться к другому чеку.", color = p.textSecondary, fontSize = 12.sp)
+                            Text("${candidate.name} · ${oldAmount(candidate)} · ${candidate.sum?.let(::formatUiMoney) ?: "Без цены"}", color = p.text, style = UiTextStyles.bodySmall)
+                            Text("Покупка может относиться к другому чеку.", color = p.textSecondary, style = UiTextStyles.caption)
                         }
                     }
                 }
                 item { Text("Недостающие позиции можно добавить вручную. Цена каталога не изменится.",
-                    color = p.textSecondary, fontSize = 12.sp) }
+                    color = p.textSecondary, style = UiTextStyles.caption) }
             }
-            message?.let { issue -> item { Text(issue, color = p.text, fontSize = 14.sp) } }
+            message?.let { issue -> item { Text(issue, color = p.text, style = UiTextStyles.body) } }
         }
         if (document != null) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
             SheetActionButton(enabled = !busy && (changes.isNotEmpty() || comparisons.any { it.candidate != null && !it.differs }), onClick = {

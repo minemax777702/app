@@ -37,6 +37,7 @@ import com.mok.buylist.R
 import com.mok.buylist.data.AppUser
 import com.mok.buylist.data.nameKeyOf
 import com.mok.buylist.ui.theme.LocalPalette
+import com.mok.buylist.ui.theme.UiTextStyles
 import com.mok.buylist.lentaCatalog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.math.BigDecimal
@@ -379,7 +380,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             title = { SheetHeader("Цена и магазин") }, minBodyHeight = 430.dp,
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(product?.name ?: ownProduct?.name.orEmpty(), color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(product?.name ?: ownProduct?.name.orEmpty(), color = p.text, style = UiTextStyles.receiptTitle)
                     SheetTextField(linkedPrice, { linkedPrice = it; linkError = null }, "Цена, ₽", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     StoreSelectField(
                         stores,
@@ -387,7 +388,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                         onSelected = { linkedStore = it; linkError = null },
                         onCreate = viewModel::createStore,
                     )
-                    if (linkedStore?.id == com.mok.buylist.data.lentaStoreId()) Text("Очистите цену, чтобы снова использовать каталог.", color = p.textSecondary, fontSize = 12.sp)
+                    if (linkedStore?.id == com.mok.buylist.data.lentaStoreId()) Text("Очистите цену, чтобы снова использовать каталог.", color = p.textSecondary, style = UiTextStyles.caption)
                     SheetFormError(linkError)
                 }
             },
@@ -463,8 +464,8 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             title = { SheetHeader("Редактировать покупку") }, minBodyHeight = 430.dp,
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(row.name, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text(formatter.format(Instant.ofEpochMilli(row.at).atZone(zone)), color = p.textSecondary, fontSize = 12.sp)
+                    Text(row.name, color = p.text, style = UiTextStyles.receiptTitle)
+                    Text(formatter.format(Instant.ofEpochMilli(row.at).atZone(zone)), color = p.textSecondary, style = UiTextStyles.caption)
                     SheetTextField(amountText, { amountText = it; purchaseError = null },
                         if (weighted) "Вес, кг" else "Количество, шт.",
                         keyboardOptions = KeyboardOptions(keyboardType = if (weighted) KeyboardType.Decimal else KeyboardType.Number),
@@ -473,7 +474,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                         if (row.weightGrams != null) "Цена за кг, ₽" else "Цена за единицу, ₽",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         isError = purchasePrice.isNotBlank() && parsed == null)
-                    Text("Укажите фактическую цену из чека. Цена каталога не изменится. Неуказанная цена не участвует в расходах.", color = p.textSecondary, fontSize = 12.sp)
+                    Text("Укажите фактическую цену из чека. Цена каталога не изменится. Неуказанная цена не участвует в расходах.", color = p.textSecondary, style = UiTextStyles.caption)
                     if (fixedLenta) {
                         SheetFixedValue("Магазин", "Лента")
                     } else {
@@ -591,7 +592,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(cost?.plus(if (ownProduct?.isWeighted == true) " /кг" else "") ?: "—",
                                     color = p.text, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold)
-                                best?.let { Text(it.storeName, color = p.textSecondary, fontSize = 12.sp) }
+                                best?.let { Text(it.storeName, color = p.textSecondary, style = UiTextStyles.caption) }
                             }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
@@ -627,8 +628,8 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                             Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button) { barcodeExpanded = !barcodeExpanded },
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(if (barcodes.size > 1) "Штрихкоды · ${barcodes.size}" else "Штрихкод",
-                                    Modifier.weight(1f), color = p.textSecondary, fontSize = 13.sp)
-                                Text(barcodes.firstOrNull() ?: "Добавить", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Modifier.weight(1f), color = p.textSecondary, style = UiTextStyles.bodySmall)
+                                Text(barcodes.firstOrNull() ?: "Добавить", color = p.text, style = UiTextStyles.bodySmall, fontWeight = FontWeight.Medium)
                                 Icon(painterResource(R.drawable.ic_chevron_down), if (barcodeExpanded) "Свернуть" else "Раскрыть",
                                     Modifier.size(20.dp).then(if (barcodeExpanded) Modifier.rotate(180f) else Modifier), tint = p.textSecondary)
                             }
@@ -636,7 +637,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                                 barcodes.forEach { code ->
                                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.nestedRadius)).background(p.field).padding(start = 12.dp),
                                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                        Text(code, Modifier.weight(1f), color = p.text, fontSize = 14.sp)
+                                        Text(code, Modifier.weight(1f), color = p.text, style = UiTextStyles.body)
                                         IconButton(onClick = { editingBarcode = code; barcodeInput = code; barcodeError = null; barcodeEditorOpen = true }) {
                                             Icon(painterResource(R.drawable.ic_edit), "Изменить $code", Modifier.size(20.dp), tint = p.text)
                                         }
@@ -700,11 +701,8 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             if (historyOpen) item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Походов" to closedTripCount(rows).toString(), "Интервал" to (interval?.let { "$it дн." } ?: "—")).forEach { (label, value) ->
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(UiMetrics.compactCardRadius)).background(p.card).padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(value, color = p.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                            Text(label, color = p.textSecondary, fontSize = 12.sp)
-                        }
+                        AppMetricCard(label, value, modifier = Modifier.weight(1f),
+                            valueStyle = UiTextStyles.summaryValue, gap = UiMetrics.tightGap)
                     }
                 }
             }
@@ -715,10 +713,10 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                 }
                 HistoryCard {
                     Text("${pricePeriod.title} · ${storeLabel(priceStoreFilter)} · ${if (effectiveUnit == "kg") "за кг" else "за шт."}",
-                        color = p.textSecondary, fontSize = 12.sp)
+                        color = p.textSecondary, style = UiTextStyles.caption)
                     if (points.isEmpty()) {
                         Text(stringResource(R.string.stats_no_prices_title), color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(R.string.empty_period_description), color = p.textSecondary, fontSize = 13.sp)
+                        Text(stringResource(R.string.empty_period_description), color = p.textSecondary, style = UiTextStyles.bodySmall)
                     } else PriceChart(points, zone)
                 }
             }
@@ -731,7 +729,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                 rows.take(historyCount).groupBy { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() }.forEach { (day, dayRows) ->
                     item(key = "day:$day") {
                         Text(day.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("ru-RU"))),
-                            color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            color = p.textSecondary, style = UiTextStyles.captionStrong)
                     }
                     items(dayRows, key = { "event:${it.id}" }) { row ->
                         val shop = stores.firstOrNull { it.id == row.storeId }?.name ?: "Без магазина"
@@ -739,9 +737,9 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                         HistoryCard {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(shop, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(shop, color = p.text, style = UiTextStyles.compactTitle)
                                     Text(listOfNotNull(DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(row.at).atZone(zone)), buyers[row.buyer]).joinToString(" · "),
-                                        color = p.textSecondary, fontSize = 12.sp)
+                                        color = p.textSecondary, style = UiTextStyles.caption)
                                 }
                                 Text(row.total?.let(::historyMoney) ?: "—", color = p.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                                 IconButton(onClick = {
@@ -751,7 +749,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                                 }) { Icon(painterResource(R.drawable.ic_edit), "Изменить покупку", Modifier.size(20.dp), tint = p.text) }
                             }
                             Text("$amount · ${row.unitPrice?.let(::historyMoney) ?: "—"}" + if (row.impulsive) " · Вне списка" else "",
-                                color = p.textSecondary, fontSize = 13.sp)
+                                color = p.textSecondary, style = UiTextStyles.bodySmall)
                             if (row.trip != "active") TextButton(onClick = { openedTrip = row.trip }) { Text("Открыть список", color = p.text) }
                         }
                     }
@@ -761,7 +759,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                 if (storePrices.isNotEmpty()) item {
                     HistoryCard {
                         Row(Modifier.fillMaxWidth().clickable { historyStoresExpanded = !historyStoresExpanded }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text("Цены прошлых покупок", Modifier.weight(1f), color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Цены прошлых покупок", Modifier.weight(1f), color = p.text, style = UiTextStyles.compactTitle)
                             Icon(painterResource(R.drawable.ic_chevron_down), if (historyStoresExpanded) "Свернуть" else "Раскрыть", Modifier.size(20.dp).rotate(if (historyStoresExpanded) 180f else 0f), tint = p.text)
                         }
                         if (historyStoresExpanded) storePrices.forEach { (id, purchases) ->
@@ -774,7 +772,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                 if (trips.isNotEmpty()) item {
                     HistoryCard {
                         Row(Modifier.fillMaxWidth().clickable { historyTripsExpanded = !historyTripsExpanded }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text("Походы с товаром · ${trips.size}", Modifier.weight(1f), color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Походы с товаром · ${trips.size}", Modifier.weight(1f), color = p.text, style = UiTextStyles.compactTitle)
                             Icon(painterResource(R.drawable.ic_chevron_down), if (historyTripsExpanded) "Свернуть" else "Раскрыть", Modifier.size(20.dp).rotate(if (historyTripsExpanded) 180f else 0f), tint = p.text)
                         }
                         if (historyTripsExpanded) {
@@ -803,20 +801,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
 
 @Composable
 private fun CompactProductLine(label: String, value: String) {
-    val p = LocalPalette.current
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        if (maxWidth < 300.dp || LocalDensity.current.fontScale >= UiMetrics.stackedFontScale) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(label, color = p.textSecondary, fontSize = 13.sp)
-                Text(value, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(label, Modifier.weight(1f), color = p.textSecondary, fontSize = 13.sp)
-                Text(value, Modifier.weight(1f), color = p.text, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-            }
-        }
-    }
+    FreshCutDetailLine(label, value, compact = true)
 }
 
 @Composable

@@ -59,6 +59,7 @@ import com.mok.buylist.data.AppUser
 import com.mok.buylist.data.ArchivedList
 import com.mok.buylist.data.ShoppingItem
 import com.mok.buylist.ui.theme.LocalPalette
+import com.mok.buylist.ui.theme.UiTextStyles
 import com.mok.buylist.ui.theme.Motion
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -152,7 +153,7 @@ fun StatsScreen(
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(period.title + " · " + (buyers.firstOrNull { it.id == userId }?.name ?: "Все покупатели"), Modifier.weight(1f), color = p.textSecondary, fontSize = 13.sp)
+            Text(period.title + " · " + (buyers.firstOrNull { it.id == userId }?.name ?: "Все покупатели"), Modifier.weight(1f), color = p.textSecondary, style = UiTextStyles.bodySmall)
             FreshCutFilterAction(onClick = { filterOpen = true })
         }
         FreshCutTabs(listOf("Обзор", "Магазины", "Товары", "Динамика"), section, { section = it },
@@ -173,7 +174,7 @@ fun StatsScreen(
                         onProductClick = { selectedProduct = it }, section = section) { period = it }
                 } }
                 if (section == 0 && stats.lists > 0) item { Card {
-                    Text(stringResource(R.string.stats_overview), color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.stats_overview), color = p.textSecondary, style = UiTextStyles.bodySmall, fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         NumberCard(stats.items.toString(), stringResource(R.string.stats_items), Modifier.weight(1f))
                         NumberCard(stats.averageItems.toString(), stringResource(R.string.stats_average_label), Modifier.weight(1f))
@@ -188,7 +189,7 @@ fun StatsScreen(
                         Text(
                             stringResource(R.string.stats_busiest_day),
                             color = p.textSecondary,
-                            fontSize = 14.sp,
+                            style = UiTextStyles.body,
                             fontWeight = FontWeight.Medium,
                         )
                         Text(
@@ -257,8 +258,9 @@ private fun NumberCard(value: String, label: String, modifier: Modifier = Modifi
         modifier,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(value, color = p.text, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(label, color = p.textSecondary, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+        AppMetricText(label, value,
+            valueStyle = UiTextStyles.metricValue.copy(lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold),
+            labelStyle = UiTextStyles.bodySmall.copy(lineHeight = 17.sp, fontWeight = FontWeight.Medium))
     }
 }
 
@@ -266,13 +268,13 @@ private fun NumberCard(value: String, label: String, modifier: Modifier = Modifi
 private fun TripCard(averageMinutes: Int, totalMinutes: Int) {
     val p = LocalPalette.current
     Card {
-        Text(stringResource(R.string.stats_trip_average), color = p.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(stringResource(R.string.stats_trip_average), color = p.textSecondary, style = UiTextStyles.bodyMedium)
         Text(durationText(averageMinutes), color = p.accent, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
         Text(
             stringResource(R.string.stats_trip_total, durationText(totalMinutes)),
             Modifier.padding(top = 4.dp),
             color = p.textSecondary,
-            fontSize = 14.sp,
+            style = UiTextStyles.body,
             fontWeight = FontWeight.Medium,
         )
     }
@@ -290,9 +292,9 @@ private fun WeeksCard(weeks: List<WeekBar>, shown: Boolean, monthly: Boolean, on
             PeriodChip(stringResource(R.string.stats_by_week), !monthly) { onMonthlyChange(false) }
             PeriodChip(stringResource(R.string.stats_by_month), monthly) { onMonthlyChange(true) }
         }
-        Text(stringResource(if (monthly) R.string.stats_months_subtitle else R.string.stats_weeks_subtitle), color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(stringResource(if (monthly) R.string.stats_months_subtitle else R.string.stats_weeks_subtitle), color = p.textSecondary, style = UiTextStyles.bodySmall, fontWeight = FontWeight.Medium)
         if (weeks.none { it.lists > 0 }) {
-            Text(stringResource(R.string.stats_no_completed_lists), color = p.textSecondary, fontSize = 13.sp)
+            Text(stringResource(R.string.stats_no_completed_lists), color = p.textSecondary, style = UiTextStyles.bodySmall)
             return@Card
         }
         Spacer(Modifier.height(12.dp))
@@ -315,7 +317,7 @@ private fun WeeksCard(weeks: List<WeekBar>, shown: Boolean, monthly: Boolean, on
                                 Text(
                                     week.lists.toString(),
                                     color = p.text,
-                                    fontSize = 12.sp,
+                                    style = UiTextStyles.caption,
                                     fontWeight = FontWeight.ExtraBold,
                                     textAlign = TextAlign.Center,
                                 )
@@ -349,7 +351,7 @@ private fun PeriodChip(text: String, selected: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
     Box(Modifier.height(48.dp).clip(CircleShape).background(if (selected) p.accent else p.chipBg)
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = if (selected) p.onAccent else p.chipText, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(text, color = if (selected) p.onAccent else p.chipText, style = UiTextStyles.caption, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

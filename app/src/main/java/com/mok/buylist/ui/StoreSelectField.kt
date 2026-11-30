@@ -40,14 +40,10 @@ internal fun StoreSelectField(
     val available = remember(stores) { stores.filterNot { it.deleted }.distinctBy { it.id }.sortedBy { it.nameKey } }
     fun close() { expanded = false; adding = false; newName = ""; error = false }
     fun choose(store: ShoppingStore?) { close(); onSelected(store) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Магазин", color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(UiMetrics.controlRadius)).background(p.card)
-            .border(1.dp, p.controlOutline, RoundedCornerShape(UiMetrics.controlRadius)).clickable { expanded = true }.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(selectedStore?.name ?: "Без магазина", Modifier.weight(1f), color = p.text, fontSize = 15.sp)
-            Icon(painterResource(R.drawable.ic_chevron_down), "Выбрать магазин", Modifier.size(20.dp), tint = p.textSecondary)
-        }
+    AppFieldFrame("Магазин", rowModifier = Modifier.clickable(enabled = !saving) { expanded = true },
+        horizontalPadding = UiMetrics.cardInset) {
+        Text(selectedStore?.name ?: "Без магазина", Modifier.weight(1f), color = p.text, fontSize = 15.sp)
+        Icon(painterResource(R.drawable.ic_chevron_down), "Выбрать магазин", Modifier.size(20.dp), tint = p.textSecondary)
     }
     if (expanded && !adding) AppModalSheet(onDismissRequest = { close() }, containerColor = p.sheet) {
         Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().verticalScroll(rememberScrollState())

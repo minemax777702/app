@@ -22,11 +22,13 @@ internal fun AppCard(
     inset: Dp = UiMetrics.cardInset,
     gap: Dp = UiMetrics.gap,
     background: Color = LocalPalette.current.card,
+    centerVertically: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(radius)).background(background).padding(inset),
-        verticalArrangement = Arrangement.spacedBy(gap),
+        verticalArrangement = if (centerVertically) Arrangement.spacedBy(gap, androidx.compose.ui.Alignment.CenterVertically)
+            else Arrangement.spacedBy(gap),
         content = content,
     )
 }

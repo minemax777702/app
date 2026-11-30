@@ -262,10 +262,10 @@ private fun SwipeBackground(offset: androidx.compose.runtime.FloatState, modifie
             if (buying) {
                 Icon(painterResource(R.drawable.ic_check), null, Modifier.size(24.dp), tint = p.actionInk)
                 Spacer(Modifier.width(10.dp))
-                Text(if (armed) "Отпустите" else "Куплено", color = p.actionInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (armed) "Отпустите" else "Куплено", color = p.actionInk, style = UiTextStyles.compactTitle)
             } else {
                 Text(stringResource(if (armed) R.string.swipe_release else R.string.swipe_delete),
-                    color = p.onDanger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    color = p.onDanger, style = UiTextStyles.compactTitle)
                 Spacer(Modifier.width(10.dp))
                 Icon(painterResource(R.drawable.ic_trash), null, Modifier.size(24.dp), tint = p.onDanger)
             }
@@ -426,7 +426,7 @@ private fun ShoppingRowActions(
     val weight = row.item.weightGrams
     if (finished) {
         androidx.compose.material3.TextButton(onClick = onUndo) {
-            Text(stringResource(R.string.undo), color = p.accent, fontSize = 13.sp)
+            Text(stringResource(R.string.undo), color = p.accent, style = UiTextStyles.bodySmall)
         }
     } else {
         AppQuantityControl(

@@ -43,6 +43,8 @@ internal object UiMetrics {
     val screenInset = 20.dp
     val shoppingInlineWidth = 340.dp
     val catalogInlineWidth = 340.dp
+    val compactDetailInlineWidth = 300.dp
+    val metricInset = 14.dp
     const val stackedFontScale = 1.3f
     val nestedRadius = 12.dp
     val compactCardRadius = 16.dp
@@ -122,10 +124,7 @@ internal fun FreshCutEmptyState(
                     title,
                     modifier = Modifier.fillMaxWidth(),
                     color = p.text,
-                    fontSize = 23.sp,
-                    lineHeight = 28.sp,
-                    letterSpacing = 0.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = UiTextStyles.emptyTitle,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
                 if (description != null) {
@@ -133,10 +132,7 @@ internal fun FreshCutEmptyState(
                         description,
                         modifier = Modifier.fillMaxWidth(),
                         color = p.textSecondary,
-                        fontSize = 14.sp,
-                        lineHeight = 24.sp,
-                        letterSpacing = 0.5.sp,
-                        fontWeight = FontWeight.Normal,
+                        style = UiTextStyles.emptyDescription,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
@@ -316,11 +312,17 @@ internal fun FreshCutSecondaryButton(title: String, onClick: () -> Unit, modifie
 internal fun FreshCutDetailLine(label: String, value: String, compact: Boolean = false) {
     val p = LocalPalette.current
     if (compact) {
-        Row(Modifier.fillMaxWidth().padding(vertical = UiMetrics.textRowGap),
-            horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-            Text(label, Modifier.weight(1f), color = p.textSecondary, style = UiTextStyles.bodySmall)
-            Text(value, Modifier.weight(1f), color = p.text, style = UiTextStyles.bodySmall,
-                textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = UiMetrics.textRowGap)) {
+            if (maxWidth < UiMetrics.compactDetailInlineWidth || LocalDensity.current.fontScale >= UiMetrics.stackedFontScale) {
+                Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.tightGap)) {
+                    Text(label, color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    Text(value, color = p.text, style = UiTextStyles.bodySmall.copy(fontWeight = FontWeight.Medium))
+                }
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                Text(label, Modifier.weight(1f), color = p.textSecondary, style = UiTextStyles.bodySmall)
+                Text(value, Modifier.weight(1f), color = p.text, style = UiTextStyles.bodySmall,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
         }
         return
     }
@@ -437,7 +439,7 @@ internal fun FreshCutCount(count: Int, modifier: Modifier = Modifier) {
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val diameter = (if (digits <= 2) 24.dp else 32.dp) * fontScale
     Box(modifier.size(diameter).clip(CircleShape).background(p.field), contentAlignment = Alignment.Center) {
-        Text(count.toString(), color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(count.toString(), color = p.textSecondary, style = UiTextStyles.captionMedium, maxLines = 1)
     }
 }
 
@@ -451,7 +453,7 @@ internal fun FilterSelect(label: String, value: String, options: List<String>, o
             rowModifier = Modifier.clickable(enabled = options.size > 1, role = Role.Button,
                 onClickLabel = "Выбрать $label") { expanded = true },
             verticalPadding = UiMetrics.sectionGap) {
-            Text(value, Modifier.weight(1f), color = p.text, fontSize = 14.sp)
+            Text(value, Modifier.weight(1f), color = p.text, style = UiTextStyles.body)
             if (options.size > 1) Icon(painterResource(R.drawable.ic_chevron_down), null,
                 Modifier.size(20.dp).rotate(if (expanded) 180f else 0f), tint = p.textSecondary)
         }
@@ -487,7 +489,7 @@ internal fun FreshCutStatusCard(
     ) {
         Text(title, color = if (warning) p.error else p.text, style = UiTextStyles.sectionTitle,
             modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
-        Text(description, color = p.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+        Text(description, color = p.textSecondary, style = UiTextStyles.body, lineHeight = 20.sp)
         FreshCutSecondaryButton(actionLabel, onAction, enabled = enabled)
     }
 }
@@ -507,11 +509,11 @@ internal fun FreshCutLoading(
         if (compact) Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
             AppSpinner(20.dp)
-            Text(message, color = p.textSecondary, fontSize = 13.sp)
+            Text(message, color = p.textSecondary, style = UiTextStyles.bodySmall)
         } else Column(horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(UiMetrics.sectionGap)) {
             AppSpinner(32.dp, strokeWidth = 3.dp)
-            Text(message, color = p.textSecondary, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text(message, color = p.textSecondary, style = UiTextStyles.body, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
@@ -538,7 +540,7 @@ internal fun FreshCutSyncStatus(pending: Int, status: String?, syncing: Boolean,
                 Modifier.size(18.dp), tint = p.textSecondary)
             Spacer(Modifier.width(6.dp))
             Text(if (syncing) "Синхронизация…" else status ?: "Ожидают синхронизации",
-                color = p.textSecondary, fontSize = 12.sp)
+                color = p.textSecondary, style = UiTextStyles.caption)
             if (pending > 0) { Spacer(Modifier.width(6.dp)); FreshCutCount(pending) }
         }
     }

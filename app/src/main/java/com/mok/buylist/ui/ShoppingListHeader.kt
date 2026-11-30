@@ -128,7 +128,7 @@ internal fun ShoppingQuickActions(
                 Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp),
                     tint = if (finishEnabled) p.text else p.textSecondary)
                 Text("Завершить покупки", color = if (finishEnabled) p.text else p.textSecondary,
-                    fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
+                    style = UiTextStyles.bodySmall, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
             }
         } else Spacer(Modifier.weight(1f))
 
@@ -152,7 +152,7 @@ internal fun ShoppingQuickActions(
             Icon(painterResource(R.drawable.ic_plus), if (allPurchased) "Добавить товар" else null,
                 Modifier.size(26.dp), tint = p.actionInk)
             if (!allPurchased) Text("Добавить", color = p.actionInk,
-                fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                style = UiTextStyles.compactTitle)
         }
     }
 }
@@ -203,8 +203,8 @@ internal fun ShoppingListHeader(
             AppCard(inset = UiMetrics.sectionGap) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Куплено ${progress.bought} из ${progress.total}", Modifier.weight(1f),
-                        color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("${if (progress.total > 0) (100f * progress.bought / progress.total).roundToInt().coerceIn(0, 100) else 0}%", color = p.textSecondary, fontSize = 12.sp)
+                        color = p.text, style = UiTextStyles.smallStrong)
+                    Text("${if (progress.total > 0) (100f * progress.bought / progress.total).roundToInt().coerceIn(0, 100) else 0}%", color = p.textSecondary, style = UiTextStyles.caption)
                 }
                 Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.field)
                     .drawBehind {
@@ -237,7 +237,7 @@ internal fun SummaryAmount(icon: Int, label: String, amount: PartialAmount?, col
     Row(Modifier.semantics { contentDescription = "$label, $detail" }, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(16.dp), tint = color)
-        Text("$label · $value", Modifier.clearAndSetSemantics {}, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text("$label · $value", Modifier.clearAndSetSemantics {}, color = color, style = UiTextStyles.captionStrong)
     }
 }
 
