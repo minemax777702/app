@@ -146,7 +146,7 @@ class ScopeTests(unittest.TestCase):
 
     def test_scenario_evidence_migrates_without_claiming_other_screens(self):
         old = scope.expand_ui_evidence({"schema": 1, "passed": {"archive": BASE}})
-        self.assertEqual(old, {name: BASE for name in scope.UI["archive"]})
+        self.assertEqual(old, {name: BASE for name in scope.UI["archive"] if name not in scope.NEW_SCENARIOS})
         self.assertEqual(scope.expand_ui_evidence({"schema": 2, "passed": {"archive-expanded": HEAD}}),
                          {"archive-expanded": HEAD})
 
@@ -155,7 +155,7 @@ class ScopeTests(unittest.TestCase):
         old = "package ui\n\nprivate fun ArchiveCard() { old() }\n"
         new = old.replace("old()", "new()")
         with patch.object(scope, "git", side_effect=[old, new]):
-            self.assertEqual(scope.scenario_affected(path, BASE, HEAD), {"archive-expanded"})
+            self.assertEqual(scope.scenario_affected(path, BASE, HEAD), {"archive-expanded", "archive-edit", "receipt-print"})
 
     def test_shared_root_header_checks_representative_states(self):
         path = scope.BASE + "ui/FreshCutComponents.kt"
@@ -176,8 +176,8 @@ class ScopeTests(unittest.TestCase):
         with patch.object(scope, "git", side_effect=git):
             selected, reused = scope.selected({n: BASE for n in scope.SCENARIOS},
                                               scope.SCENARIOS, scope.scenario_affected, HEAD)
-        self.assertEqual(selected, ["archive-expanded"])
-        self.assertEqual(len(reused), len(scope.SCENARIOS) - 1)
+        self.assertEqual(set(selected), {"archive-expanded", "archive-edit", "receipt-print"})
+        self.assertEqual(len(reused), len(scope.SCENARIOS) - 3)
 
     def test_stable_still_selects_every_scenario(self):
         selected, reused = scope.selected({n: BASE for n in scope.SCENARIOS},
@@ -191,6 +191,83 @@ class ScopeTests(unittest.TestCase):
         new = "package ui\nimport unknown.Extension\nfun HeaderButton() {}"
         with patch.object(scope, "git", side_effect=[old, new]):
             self.assertEqual(scope.scenario_affected(path, BASE, HEAD), scope.SCENARIOS)
+
+    def test_archive_member_change_narrows_both_suites(self):
+        path = scope.BASE + "data/ShoppingRepository.kt"
+        old = 'class Repo {\n    fun unchanged() = "}"\n\n    internal suspend fun editArchivePurchase() {\n        old()\n    }\n}\n'
+        new = old.replace("old()", "new()")
+        with patch.object(scope, "git", side_effect=[old, new]):
+            self.assertEqual(scope.scenario_affected(path, BASE, HEAD),
+                             set(scope.CONFIG["domains"]["archive_write"]["ui"]))
+        with patch.object(scope, "git", side_effect=[old, new]):
+            self.assertEqual(scope.unit_scenario_affected(path, BASE, HEAD), {"data", "ui", "sync"})
+
+    def test_unknown_member_or_import_does_not_narrow(self):
+        path = scope.BASE + "data/ShoppingRepository.kt"
+        old = 'package x\nclass Repo {\n    fun unchanged() = 1\n\n    fun editArchivePurchase() = 2\n}\n'
+        for new in (old.replace("= 1", "= 3"), old.replace("package x", "package x\nimport y.z")):
+            with patch.object(scope, "git", side_effect=[old, new]):
+                self.assertEqual(scope.scenario_affected(path, BASE, HEAD), scope.SCENARIOS)
+
+    def test_added_receipt_methods_preserve_unrelated_members(self):
+        before = 'class Cloud {\n    private fun sessionRpc() = 1\n}\n'
+        after = before.replace("    private fun sessionRpc", "    suspend fun receiptApiConfigured() = true\n\n    private fun sessionRpc")
+        self.assertEqual(scope.MEMBER_SCOPE.changed_members(before, after, {"receiptApiConfigured"}),
+                         {"receiptApiConfigured"})
+
+    def test_member_scope_preserves_multiline_literal_changes(self):
+        before = 'class Repo {\n    val text = """first\n\nsecond"""\n    fun editArchivePurchase() = 1\n}\n'
+        after = before.replace("first\n\nsecond", "first\nsecond").replace("= 1", "= 2")
+        self.assertIsNone(scope.MEMBER_SCOPE.changed_members(before, after, {"editArchivePurchase"}))
+
+    def test_actual_receipt_member_changes_when_history_available(self):
+        cases = [
+            ("data/ShoppingRepository.kt", "a50887c706fc1709d661b944933db0fbd39d6b3d",
+             "4aff4b0d4cf795221203549dfb4091e121ecd47d", {"editArchivePurchase"}),
+            ("ui/ShoppingViewModel.kt", "a50887c706fc1709d661b944933db0fbd39d6b3d",
+             "0a82b68b23ca4ed0708aeebd903a271540bc2d34",
+             {"receiptToken", "hasReceiptApiToken", "saveReceiptApiToken", "removeReceiptApiToken", "fetchReceipt", "editArchivePurchase"}),
+            ("cloud/SupabaseCloud.kt", "4aff4b0d4cf795221203549dfb4091e121ecd47d",
+             "0a82b68b23ca4ed0708aeebd903a271540bc2d34",
+             {"receiptApiCall", "receiptApiConfigured", "setReceiptApiToken", "fetchSharedReceipt"}),
+        ]
+        for path, base, head, expected in cases:
+            full_path = scope.BASE + path
+            try:
+                before, after = (scope.git("show", revision + ":" + full_path) for revision in (base, head))
+            except subprocess.CalledProcessError:
+                self.skipTest("Historical commits unavailable in shallow checkout")
+            self.assertEqual(scope.MEMBER_SCOPE.changed_members(before, after, set(scope.CONFIG["member_domains"][path])), expected)
+
+    def test_unmapped_member_with_nonstandard_indentation_is_not_swallowed(self):
+        before = 'class Repo {\n    fun editArchivePurchase() = 1\n        fun other() = 2\n}\n'
+        after = before.replace("= 1", "= 3").replace("= 2", "= 4")
+        self.assertIsNone(scope.MEMBER_SCOPE.changed_members(before, after, {"editArchivePurchase"}))
+
+    def test_overloaded_member_falls_back(self):
+        before = 'class Repo {\n    fun editArchivePurchase() = 1\n}\n'
+        after = before.replace("\n}", "\n    fun editArchivePurchase(n: Int) = n\n}")
+        self.assertIsNone(scope.MEMBER_SCOPE.changed_members(before, after, {"editArchivePurchase"}))
+
+    def test_receipt_migration_and_edge_do_not_select_every_screen(self):
+        for path in ("supabase/functions/receipt-api/index.ts",
+                     "supabase/migrations/20261130110434_shared_receipt_api_config.sql"):
+            self.assertEqual(scope.scenario_affected(path, BASE, HEAD),
+                             {"receipt-create", "receipt-list", "profile-admin-receipt-api"})
+            self.assertEqual(scope.unit_scenario_affected(path, BASE, HEAD), {"data", "cloud", "ui"})
+
+    def test_reviewed_tooling_transition_requires_both_exact_blobs(self):
+        path = "scripts/capture-ui.py"
+        rule = scope.TRANSITIONS[path]
+        def tree_entry(sha):
+            return "100644 blob " + sha + "\t" + path
+        with patch.object(scope, "git", side_effect=[tree_entry(rule["before"]), tree_entry(rule["after"])]):
+            self.assertEqual(scope.reviewed_transition(path, BASE, HEAD, "ui"), set(rule["ui"]))
+        with patch.object(scope, "git", side_effect=[tree_entry(rule["before"]), tree_entry("c" * 40)]):
+            self.assertIsNone(scope.reviewed_transition(path, BASE, HEAD, "ui"))
+
+    def test_unknown_migration_remains_full(self):
+        self.assertEqual(scope.scenario_affected("supabase/migrations/new.sql", BASE, HEAD), scope.SCENARIOS)
 
     def test_failed_group_does_not_reuse(self):
         rows = [{"theme": t, "screen": n, "status": "captured"}

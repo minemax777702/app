@@ -5,6 +5,9 @@ on:
     paths:
       - "app/**"
       - "scripts/ci-scope.py"
+      - "scripts/ci-member-scope.py"
+      - "scripts/ci-evidence-transitions.json"
+      - "design/pixso-sync.json"
       - "scripts/test-ci-scope.py"
       - "scripts/ci-ui-dependencies.json"
       - "scripts/capture-ui.py"
@@ -27,27 +30,47 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - name: Regression tests for incremental CI planner
         run: |
           python3 scripts/test-ci-scope.py
           python3 scripts/test-capture-ui.py
           python3 scripts/test-ui-release-gate.py
+      - name: Detect Android source changes
+        id: android_scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          required=true
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            changed="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+            if ! grep -Eq '^(app/|gradle/|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|gradlew($|\.bat$))' <<< "$changed"; then
+              required=false
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v5
+        if: steps.android_scope.outputs.required == 'true'
         with:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v5
+        if: steps.android_scope.outputs.required == 'true'
       - name: Install Android SDK for source validation
+        if: steps.android_scope.outputs.required == 'true'
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
       - name: Test and compile (CI SDK 36 fallback only)
+        if: steps.android_scope.outputs.required == 'true'
         run: |
           sed -i 's/release(37)/release(36)/g' app/build.gradle.kts
           chmod +x ./gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:kspDebugKotlin -x :app:checkDebugAarMetadata --stacktrace --no-daemon
       - name: Upload generated Room schema
-        if: always()
+        if: always() && steps.android_scope.outputs.required == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: room-schema-v24

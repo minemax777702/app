@@ -107,8 +107,12 @@
     "ReceiptCreateScreen.kt": [
       "archive"
     ],
-    "ArchiveProductPicker.kt": ["archive"],
-    "ReceiptMissingProductSheet.kt": ["archive"],
+    "ArchiveProductPicker.kt": [
+      "archive"
+    ],
+    "ReceiptMissingProductSheet.kt": [
+      "archive"
+    ],
     "ReceiptQrActions.kt": [
       "archive"
     ],
@@ -144,12 +148,14 @@
     "LentaUi.kt": [
       "shopping",
       "catalog",
-      "stores"
+      "stores",
+      "archive"
     ],
     "LentaSearchController.kt": [
       "shopping",
       "catalog",
-      "stores"
+      "stores",
+      "archive"
     ],
     "ProductSearchSort.kt": [
       "shopping",
@@ -164,7 +170,8 @@
     "BarcodeScannerSheet.kt": [
       "shopping",
       "catalog",
-      "stores"
+      "stores",
+      "archive"
     ],
     "VoiceInput.kt": [
       "shopping"
@@ -189,10 +196,17 @@
   "declarations": {
     "ArchiveScreen.kt": {
       "ArchiveScreen": [
-        "archive-populated"
+        "archive-populated",
+        "archive-edit",
+        "archive-product-picker",
+        "receipt-create",
+        "receipt-print",
+        "receipt-list"
       ],
       "ArchiveCard": [
-        "archive-expanded"
+        "archive-expanded",
+        "archive-edit",
+        "receipt-print"
       ],
       "ArchiveItemRow": [
         "archive-expanded"
@@ -217,7 +231,8 @@
         "archive-populated",
         "product-detail",
         "group-detail",
-        "store-detail"
+        "store-detail",
+        "receipt-create"
       ],
       "durationText": [
         "archive-expanded",
@@ -295,14 +310,20 @@
         "catalog-populated",
         "statistics-populated",
         "store-product-picker"
+      ],
+      "FreshCutTabs": [
+        "statistics-populated",
+        "receipt-list",
+        "archive-edit"
       ]
     },
     "SyncScreen.kt": {
       "SyncScreen": [
         "profile",
+        "profile-admin-receipt-api",
         "authenticated",
-        "administration",
-        "account"
+        "account",
+        "administration"
       ],
       "ProfileMenuRow": [
         "profile",
@@ -340,6 +361,160 @@
       "PeriodChip": [
         "statistics-populated"
       ]
+    },
+    "LentaUi.kt": {
+      "LentaSuggestions": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker"
+      ],
+      "LentaResult": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker"
+      ]
     }
+  },
+  "domains": {
+    "archive_write": {
+      "ui": [
+        "archive-expanded",
+        "archive-edit",
+        "archive-product-picker",
+        "receipt-print",
+        "receipt-list",
+        "catalog-populated",
+        "store-detail",
+        "statistics-populated",
+        "shopping-populated",
+        "receipt-create"
+      ],
+      "unit": [
+        "data",
+        "ui",
+        "sync"
+      ]
+    },
+    "receipt_api": {
+      "ui": [
+        "receipt-create",
+        "receipt-list",
+        "profile-admin-receipt-api"
+      ],
+      "unit": [
+        "data",
+        "cloud",
+        "ui"
+      ]
+    },
+    "receipt_ui": {
+      "ui": [
+        "receipt-create",
+        "receipt-print",
+        "receipt-list",
+        "archive-product-picker"
+      ],
+      "unit": [
+        "data",
+        "ui"
+      ]
+    },
+    "archive_picker": {
+      "ui": [
+        "archive-edit",
+        "archive-product-picker",
+        "receipt-list"
+      ],
+      "unit": [
+        "data",
+        "ui"
+      ]
+    },
+    "search": {
+      "ui": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker"
+      ],
+      "unit": [
+        "data",
+        "ui"
+      ]
+    },
+    "profile_receipt": {
+      "ui": [
+        "profile",
+        "profile-admin-receipt-api",
+        "authenticated",
+        "account",
+        "administration"
+      ],
+      "unit": [
+        "cloud",
+        "ui",
+        "root"
+      ]
+    }
+  },
+  "member_domains": {
+    "data/ShoppingRepository.kt": {
+      "editArchivePurchase": "archive_write",
+      "archiveCatalogProduct": "archive_write",
+      "createArchiveFromReceipt": "archive_write",
+      "addReceiptPurchase": "archive_write",
+      "addArchiveBarcode": "archive_write",
+      "saveReceiptLink": "archive_write",
+      "splitReceiptPurchase": "archive_write",
+      "removeReceiptExtra": "archive_write",
+      "applyReceiptCorrections": "archive_write",
+      "attachReceipt": "archive_write",
+      "detachReceipt": "archive_write",
+      "prepareReceipts": "archive_write"
+    },
+    "ui/ShoppingViewModel.kt": {
+      "editArchivePurchase": "archive_write",
+      "createArchiveFromReceipt": "archive_write",
+      "addReceiptPurchase": "archive_write",
+      "addArchiveBarcode": "archive_write",
+      "saveReceiptLink": "archive_write",
+      "splitReceiptPurchase": "archive_write",
+      "removeReceiptExtra": "archive_write",
+      "applyReceiptCorrections": "archive_write",
+      "attachReceipt": "archive_write",
+      "detachReceipt": "archive_write",
+      "prepareReceipts": "archive_write",
+      "receiptToken": "receipt_api",
+      "hasReceiptApiToken": "receipt_api",
+      "saveReceiptApiToken": "receipt_api",
+      "removeReceiptApiToken": "receipt_api",
+      "fetchReceipt": "receipt_api"
+    },
+    "cloud/SupabaseCloud.kt": {
+      "receiptApiCall": "receipt_api",
+      "receiptApiConfigured": "receipt_api",
+      "setReceiptApiToken": "receipt_api",
+      "fetchSharedReceipt": "receipt_api"
+    }
+  },
+  "path_domains": {
+    "app/src/main/java/com/mok/buylist/data/ReceiptApi.kt": "receipt_api",
+    "app/src/main/java/com/mok/buylist/data/ReceiptApiToken.kt": "receipt_api",
+    "app/src/main/java/com/mok/buylist/ui/ReceiptApiSettingsSheet.kt": "receipt_api",
+    "app/src/main/java/com/mok/buylist/ui/ReceiptQrActions.kt": "receipt_api",
+    "app/src/main/java/com/mok/buylist/ui/ReceiptCreateScreen.kt": "receipt_ui",
+    "app/src/main/java/com/mok/buylist/ui/ReceiptReviewScreen.kt": "receipt_ui",
+    "app/src/main/java/com/mok/buylist/ui/ReceiptPrintScreen.kt": "receipt_ui",
+    "app/src/main/java/com/mok/buylist/ui/ArchiveEditScreen.kt": "archive_picker",
+    "app/src/main/java/com/mok/buylist/ui/ArchiveProductPicker.kt": "archive_picker",
+    "app/src/main/java/com/mok/buylist/ui/ReceiptMissingProductSheet.kt": "archive_picker",
+    "app/src/main/java/com/mok/buylist/ui/LentaSearchController.kt": "search",
+    "supabase/functions/receipt-api/index.ts": "receipt_api",
+    "supabase/migrations/20261130110434_shared_receipt_api_config.sql": "receipt_api"
   }
 }
