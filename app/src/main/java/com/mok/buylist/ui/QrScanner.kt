@@ -23,8 +23,8 @@ import com.mok.buylist.sync.QrDecoder
 import java.util.concurrent.Executors
 
 /**
- * Камера с чтением QR. Каждый распознанный код отдаётся в [onText] с фонового потока; одинаковые коды подряд
- * не отсеиваются — это делает получатель (кадры принимаются в любом порядке и с повторами).
+ * QR-режим передаёт распознанные кадры без изменений. Товарный режим
+ * анализирует только центральную рамку и подтверждает стабильный код.
  */
 @Composable
 fun QrScanner(useFront: Boolean, onText: (String) -> Unit, modifier: Modifier = Modifier, barcode: Boolean = false,
@@ -85,6 +85,7 @@ fun QrScanner(useFront: Boolean, onText: (String) -> Unit, modifier: Modifier = 
 private class QrAnalyzer(private val barcode: Boolean, private val onText: (String) -> Unit) : ImageAnalysis.Analyzer {
     private val decoder = QrDecoder()
     private val barcodeDecoder = com.mok.buylist.sync.ProductBarcodeDecoder()
+    private val confirmation = com.mok.buylist.sync.BarcodeFrameConfirmation()
 
     override fun analyze(image: ImageProxy) {
         try {
@@ -92,9 +93,12 @@ private class QrAnalyzer(private val barcode: Boolean, private val onText: (Stri
             val buffer = plane.buffer
             val data = ByteArray(maxOf(buffer.remaining(), plane.rowStride * image.height))
             buffer.get(data, 0, buffer.remaining())
-            val value = if (barcode) barcodeDecoder.decode(data, plane.rowStride, image.width, image.height)
-                else decoder.decode(data, plane.rowStride, image.width, image.height)
-            // ProductBarcodeDecoder validates the checksum; the sheet accepts only one result.
+            val value = if (barcode) {
+                val region = com.mok.buylist.sync.ProductBarcodeRegion.extract(
+                    data, plane.rowStride, image.width, image.height, image.imageInfo.rotationDegrees)
+                val decoded = region?.let { barcodeDecoder.decode(it.bytes, it.width, it.width, it.height) }
+                confirmation.observe(decoded, image.imageInfo.timestamp / 1_000_000L)
+            } else decoder.decode(data, plane.rowStride, image.width, image.height)
             value?.let(onText)
         } finally {
             image.close()

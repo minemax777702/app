@@ -58,16 +58,19 @@ class ProductBarcodeDecoder {
     private val reader = MultiFormatReader().apply {
         setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(
             BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E, BarcodeFormat.ITF),
+            DecodeHintType.ALLOWED_LENGTHS to intArrayOf(14),
             DecodeHintType.TRY_HARDER to true))
     }
 
     fun decode(luma: ByteArray, rowStride: Int, width: Int, height: Int): String? {
+        if (width <= 0 || height <= 0 || rowStride < width ||
+            luma.size.toLong() < (height - 1L) * rowStride + width) return null
         fun read(data: ByteArray, stride: Int, w: Int, h: Int): String? = try {
             val source = PlanarYUVLuminanceSource(data, stride, h, 0, 0, w, h, false)
             val result = reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))
             val code = if (result.barcodeFormat == BarcodeFormat.UPC_E)
                 com.google.zxing.oned.UPCEReader.convertUPCEtoUPCA(result.text) else result.text
-            code.takeIf { validProductBarcode(it) &&
+            code.takeIf { validProductBarcode(it) && it.any { digit -> digit != '0' } &&
                 (result.barcodeFormat != BarcodeFormat.ITF || it.length == 14) }
         } catch (_: ReaderException) { null } finally { reader.reset() }
 

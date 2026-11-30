@@ -53,6 +53,7 @@ internal fun BarcodeScannerSheet(onCode: (String) -> Unit, onDismiss: () -> Unit
     val p = LocalPalette.current
     var manual by remember { mutableStateOf(false) }
     var manualCode by remember { mutableStateOf("") }
+    val cameraEnabled by rememberUpdatedState(!manual && granted && !cameraError)
     AppModalSheet(onDismissRequest = onDismiss, containerColor = p.sheet) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp),
@@ -67,14 +68,18 @@ internal fun BarcodeScannerSheet(onCode: (String) -> Unit, onDismiss: () -> Unit
                 }) { Text("Подтвердить") }
                 SearchModeActionForScanner("Вернуться к камере") { manual = false }
             } else {
-                Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RoundedCornerShape(24.dp))
+                Box(Modifier.fillMaxWidth().aspectRatio(com.mok.buylist.sync.ProductBarcodeRegion.PREVIEW_ASPECT).clip(RoundedCornerShape(24.dp))
                     .background(Color(0xFF141916)), contentAlignment = Alignment.Center) {
                     if (granted && !cameraError) {
                         QrScanner(useFront = false, barcode = true, modifier = Modifier.fillMaxSize(),
                             onCameraError = { cameraError = true }, onText = { code ->
-                                if (accepted.compareAndSet(false, true)) handler.post { if (active.get()) currentOnCode(code) }
+                                handler.post {
+                                    if (active.get() && cameraEnabled && validProductBarcode(code) &&
+                                        accepted.compareAndSet(false, true)) currentOnCode(code)
+                                }
                             })
-                        Box(Modifier.fillMaxWidth(0.90f).height(92.dp)
+                        Box(Modifier.fillMaxWidth(com.mok.buylist.sync.ProductBarcodeRegion.WIDTH_FRACTION)
+                            .fillMaxHeight(com.mok.buylist.sync.ProductBarcodeRegion.HEIGHT_FRACTION)
                             .border(2.dp, Color.White, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                             Box(Modifier.fillMaxWidth(0.94f).height(2.dp).background(p.actionFill))
                         }
@@ -90,7 +95,7 @@ internal fun BarcodeScannerSheet(onCode: (String) -> Unit, onDismiss: () -> Unit
                         }
                     }
                 }
-                Text("Наведите камеру на штрихкод", Modifier.fillMaxWidth(),
+                Text("Поместите весь штрихкод в рамку и удерживайте камеру неподвижно", Modifier.fillMaxWidth(),
                     color = p.textSecondary, fontSize = 14.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
                 SheetActionButton(onClick = { manual = true }) { Text("Ввести вручную") }
