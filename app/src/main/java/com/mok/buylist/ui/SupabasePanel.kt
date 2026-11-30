@@ -2,6 +2,7 @@ package com.mok.buylist.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
@@ -17,9 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -474,14 +477,47 @@ internal fun SupabasePanel(authOnly: Boolean = false, adminOnly: Boolean = false
         val personChanged = profileChanged || groupsChanged
         AppSheet(onDismissRequest={person=null},hasUnsavedChanges=personChanged,required=busy,containerColor=p.sheet,title={SheetHeader(row.name)},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-                SheetTextField(personName, { personName = it.take(50) }, "Имя", readOnly = busy)
-                FreshCutSecondaryButton("Завершить все сеансы", { revokePerson = row }, enabled = !busy && !personChanged)
-                FilterSelect("Роль", if (admin) "Администратор" else "Пользователь", listOf("Пользователь", "Администратор")) { if (!busy) admin = it == 1 }
-                Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-                    Text("Доступ", color = p.textSecondary, style = UiTextStyles.fieldLabel)
-                    Row(Modifier.fillMaxWidth().heightIn(min = UiMetrics.fieldHeight), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (active) "Разрешён" else "Заблокирован", Modifier.weight(1f), color = p.text, style = UiTextStyles.fieldValue)
-                        Switch(checked = active, onCheckedChange = { active = it }, enabled = !busy)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap),
+                    verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.weight(1f)) {
+                        SheetTextField(personName, { personName = it.take(50) }, "Имя", readOnly = busy)
+                    }
+                    Box(Modifier.heightIn(min = UiMetrics.fieldHeight), contentAlignment = Alignment.Center) {
+                        FreshCutToolbarAction(R.drawable.ic_log_out, "Завершить все сеансы",
+                            { revokePerson = row }, enabled = !busy && !personChanged)
+                    }
+                }
+                val roleField: @Composable () -> Unit = {
+                    FilterSelect("Роль", if (admin) "Администратор" else "Пользователь",
+                        listOf("Пользователь", "Администратор")) { if (!busy) admin = it == 1 }
+                }
+                val accessField: @Composable () -> Unit = {
+                    val shape = RoundedCornerShape(UiMetrics.controlRadius)
+                    Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                        Text("Доступ", color = p.textSecondary, style = UiTextStyles.fieldLabel)
+                        Row(Modifier.fillMaxWidth().heightIn(min = UiMetrics.fieldHeight)
+                            .clip(shape).background(p.card).border(1.dp, p.controlOutline, shape)
+                            .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(if (active) "Разрешён" else "Запрещён", Modifier.weight(1f),
+                                color = p.text, fontSize = 14.sp)
+                            Switch(checked = active, onCheckedChange = { active = it }, enabled = !busy,
+                                modifier = Modifier.semantics { contentDescription = "Доступ к приложению" })
+                        }
+                    }
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth >= 336.dp && LocalDensity.current.fontScale <= 1.15f) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                            Box(Modifier.weight(1f)) { roleField() }
+                            Box(Modifier.weight(1f)) { accessField() }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                            roleField()
+                            accessField()
+                        }
                     }
                 }
                 if(row.active) {
