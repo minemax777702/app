@@ -24,6 +24,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     var limit by remember(query, tab) { mutableIntStateOf(20) }
     var editor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<StoreAliasEntry?>(null) }
+    var merge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
     suspend fun reload() {
         directory = cloud.adminCatalogDirectory()
     }
@@ -76,10 +77,52 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                 Text(candidate.label, color = p.text, style = UiTextStyles.bodyStrong)
                 Text(if (candidate.kind == "store") "Магазины" else "Товары", color = p.textSecondary, style = UiTextStyles.caption)
                 candidate.names.forEach { Text(it, color = p.text, style = UiTextStyles.body) }
+                if (candidate.kind == "store") FreshCutSecondaryButton("Объединить магазины", { merge = candidate }, enabled = !busy)
+                else Text("Проверьте штрихкоды и фасовку перед объединением", color = p.textSecondary, style = UiTextStyles.caption)
             }
         }
         if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_package, "Дубликаты не найдены", fillAvailable = false, compact = true)
         if (rows.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
+    }
+    merge?.let { candidate ->
+        val choices = activeStores.filter { it.id in candidate.keys && it.id != lentaStoreId() }
+        var source by remember(candidate) { mutableStateOf(choices.firstOrNull()?.id.orEmpty()) }
+        var target by remember(candidate) { mutableStateOf(choices.getOrNull(1)?.id.orEmpty()) }
+        var preview by remember(source, target) { mutableStateOf<StoreMergePlan?>(null) }
+        val valid = source.isNotBlank() && target.isNotBlank() && source != target
+        AppSheet(onDismissRequest = { merge = null }, containerColor = p.sheet, required = busy,
+            title = { SheetHeader("Объединить магазины") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                    FilterSelect("Перенести из", choices.firstOrNull { it.id == source }?.name.orEmpty(), choices.map { it.name }) {
+                        source = choices[it].id
+                    }
+                    FilterSelect("Перенести в", choices.firstOrNull { it.id == target }?.name.orEmpty(), choices.map { it.name }) {
+                        target = choices[it].id
+                    }
+                    Text("Товары и цены будут перенесены. Исходный магазин будет скрыт; история покупок сохранится.", color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    preview?.let { plan ->
+                        Text("Связей для переноса: ${plan.movedProducts}", color = p.text)
+                        if (plan.conflictNames.isNotEmpty()) {
+                            Text("Разные цены. Сначала устраните конфликт:", color = p.error)
+                            plan.conflictNames.forEach { Text(it, color = p.text) }
+                        }
+                    }
+                    SheetFormError(issue)
+                }
+            },
+            confirmButton = {
+                val checked = preview
+                SheetSaveAction(valid = valid && (checked == null || checked.conflictNames.isEmpty()), busy = busy,
+                    label = if (checked == null) "Проверить" else "Объединить", onSave = {
+                        val from = source; val to = target
+                        perform {
+                            val plan = cloud.adminMergeStores(from, to, checked == null)
+                            preview = plan
+                            if (checked != null && plan.conflictNames.isEmpty()) { reload(); merge = null }
+                        }
+                    })
+            })
     }
     if (editor) {
         val row = editing

@@ -401,6 +401,36 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         prefs.edit().putString("seller_alias:$uid:$key", if (deleted) null else storeId).apply()
     }
 
+    suspend fun adminMergeStores(sourceId: String, targetId: String, previewOnly: Boolean): com.mok.buylist.data.StoreMergePlan {
+        val uid = requireCatalogAdmin()
+        if (!previewOnly) {
+            refresh()
+            check(_status.value == null) { "Сначала синхронизируйте каталог" }
+        }
+        return refreshMutex.withLock {
+            check(requireCatalogAdmin() == uid)
+            val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
+            val revision = row.getValue("revision").jsonPrimitive.long
+            val snapshot = SharedCatalog.only(decodeSnapshot(row.string("payload").orEmpty()))
+            MutationClock.observe(snapshot)
+            val plan = com.mok.buylist.data.planStoreMerge(snapshot, sourceId, targetId, MutationClock.next())
+            if (!previewOnly && plan.conflictNames.isEmpty()) {
+                val source = snapshot.stores.single { it.id == sourceId }
+                val data = Base64.encodeToString(SyncCodec.encode(plan.snapshot), Base64.NO_WRAP)
+                check(requireCatalogAdmin() == uid)
+                val saved = sessionRpc("merge_catalog_stores", buildJsonObject {
+                    put("expected_revision", revision); put("merged_payload", data)
+                    put("source_store", sourceId); put("target_store", targetId)
+                    put("source_alias", com.mok.buylist.data.receiptNameKey(source.name))
+                }).trim().toBooleanStrict()
+                check(saved) { "Каталог изменился. Повторите объединение." }
+                check(requireCatalogAdmin() == uid)
+                signal()
+            }
+            plan
+        }
+    }
+
     private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {}): String = withContext(Dispatchers.IO) {
         val token = requireNotNull(api().auth.currentAccessTokenOrNull())
         val connection = java.net.URL(BuildConfig.SUPABASE_URL + "/rest/v1/rpc/" + method).openConnection() as java.net.HttpURLConnection
