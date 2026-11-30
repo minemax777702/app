@@ -309,6 +309,8 @@
         "profile"
       ]
     },
+    "AppCard.kt": ["stats", "catalog", "archive"],
+    "ProductSearchField.kt": ["shopping", "catalog", "stores", "archive"],
     "FreshCutComponents.kt": {
       "FreshCutRootHeader": [
         "profile",

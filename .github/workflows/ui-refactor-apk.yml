@@ -1,0 +1,124 @@
+name: UI refactor APK (fast)
+
+on:
+  push:
+    branches: [refactor/ui-unification]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ui-refactor-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    if: github.ref == 'refs/heads/refactor/ui-unification' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apk]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Determine experimental version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -eu
+          base="$(sed -n 's/^buylist.version=//p' gradle.properties)"
+          [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/figma-redesign-apk.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number')"
+          [[ "$latest" =~ ^[0-9]+$ ]]
+          code=$((1000 + latest))
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "version=$base-ui-refactor.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      # Hosted runners already provide SDK packages. Never extract a tar cache
+      # over their system-owned directories; install missing packages only.
+      - name: Install required Android SDK packages
+        shell: bash
+        run: |
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk_root"
+          sdkmanager="$(command -v sdkmanager || true)"
+          if [ -z "$sdkmanager" ]; then
+            sdkmanager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          test -x "$sdkmanager"
+          if [ ! -x "$sdk_root/cmdline-tools/latest/bin/sdkmanager" ]; then
+            "$sdkmanager" --sdk_root="$sdk_root" --install "cmdline-tools;latest"
+          fi
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          packages=()
+          [ -x "$sdk_root/platform-tools/adb" ] || packages+=("platform-tools")
+          [ -f "$sdk_root/platforms/android-37.0/android.jar" ] || packages+=("platforms;android-37.0")
+          [ -x "$sdk_root/build-tools/37.0.0/apksigner" ] || packages+=("build-tools;37.0.0")
+          if [ "${#packages[@]}" -gt 0 ]; then
+            "$sdkmanager" --sdk_root="$sdk_root" --install "${packages[@]}"
+          fi
+          test -f "$sdk_root/platforms/android-37.0/android.jar"
+          test -x "$sdk_root/build-tools/37.0.0/apksigner"
+          test -x "$sdk_root/build-tools/37.0.0/aapt"
+          test -x "$sdk_root/platform-tools/adb"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+      - name: Build and verify signed release APK
+        shell: bash
+        env:
+          BUYLIST_VERSION_CODE: ${{ steps.version.outputs.code }}
+          BUYLIST_VERSION_NAME: ${{ steps.version.outputs.version }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          BUYLIST_KEYSTORE_BASE64: ${{ secrets.BUYLIST_KEYSTORE_BASE64 }}
+          BUYLIST_STORE_PASSWORD: ${{ secrets.BUYLIST_STORE_PASSWORD }}
+          BUYLIST_KEY_ALIAS: ${{ secrets.BUYLIST_KEY_ALIAS }}
+          BUYLIST_KEY_PASSWORD: ${{ secrets.BUYLIST_KEY_PASSWORD }}
+        run: |
+          set -eu
+          for variable in BUYLIST_KEYSTORE_BASE64 BUYLIST_STORE_PASSWORD BUYLIST_KEY_ALIAS BUYLIST_KEY_PASSWORD; do
+            if [ -z "${!variable}" ]; then
+              echo "::error::Missing GitHub Actions secret: $variable"
+              exit 1
+            fi
+          done
+          umask 077
+          export BUYLIST_STORE_FILE="$RUNNER_TEMP/buylist-release.p12"
+          trap 'rm -f "$BUYLIST_STORE_FILE"' EXIT
+          printf '%s' "$BUYLIST_KEYSTORE_BASE64" | base64 --decode > "$BUYLIST_STORE_FILE"
+          unset BUYLIST_KEYSTORE_BASE64
+          chmod +x ./gradlew
+          tasks=(:app:assembleRelease)
+          ./gradlew "${tasks[@]}" --stacktrace --build-cache
+          "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -jar "${ANDROID_HOME}/build-tools/37.0.0/lib/apksigner.jar" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          # Reject stale version metadata even when Gradle restores cached tasks.
+          badging="$("${ANDROID_HOME}/build-tools/37.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk)"
+          grep -F "versionCode='$BUYLIST_VERSION_CODE'" <<< "$badging"
+          grep -F "versionName='$BUYLIST_VERSION_NAME'" <<< "$badging"
+          test -s app/build/outputs/mapping/release/mapping.txt
+          bytes="$(stat -c %s app/build/outputs/apk/release/app-release.apk)"
+          echo "Signed optimized Release APK: $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload R8 mapping
+        uses: actions/upload-artifact@v6
+        with:
+          name: ui-refactor-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: ui-refactor-release
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
