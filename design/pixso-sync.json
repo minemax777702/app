@@ -1030,7 +1030,7 @@
           "Tab": "Обзор"
         },
         "App / Statistics content": {
-          "Tab": "Обзор"
+          "Tab": "Обзор с ценами"
         }
       }
     },
@@ -1084,7 +1084,7 @@
           "Tab": "Обзор"
         },
         "App / Statistics content": {
-          "Tab": "Обзор"
+          "Tab": "Обзор с ценами"
         }
       }
     },
@@ -3843,7 +3843,7 @@
           "Tab": "Магазины"
         },
         "App / Statistics content": {
-          "Tab": "Магазины"
+          "Tab": "Магазины с ценами"
         }
       }
     },
@@ -3868,7 +3868,7 @@
           "Tab": "Товары"
         },
         "App / Statistics content": {
-          "Tab": "Товары"
+          "Tab": "Товары с ценами"
         }
       }
     },
@@ -3893,7 +3893,7 @@
           "Tab": "Динамика"
         },
         "App / Statistics content": {
-          "Tab": "Динамика"
+          "Tab": "Динамика с ценами"
         }
       }
     },
@@ -3962,7 +3962,7 @@
           "Tab": "Магазины"
         },
         "App / Statistics content": {
-          "Tab": "Магазины"
+          "Tab": "Магазины с ценами"
         }
       }
     },
@@ -3987,7 +3987,7 @@
           "Tab": "Товары"
         },
         "App / Statistics content": {
-          "Tab": "Товары"
+          "Tab": "Товары с ценами"
         }
       }
     },
@@ -4012,7 +4012,7 @@
           "Tab": "Динамика"
         },
         "App / Statistics content": {
-          "Tab": "Динамика"
+          "Tab": "Динамика с ценами"
         }
       }
     },
@@ -5396,11 +5396,17 @@
     "statistics_content": {
       "id": "34:3837",
       "variant": "Tab",
-      "count": 4,
+      "count": 8,
       "instance": "34:3838",
       "compose": "ExpenseStatsPanel / StatsScreen",
       "status": "draft",
-      "note": "Populated tab content; synthetic examples pending new fixture captures. Empty tabs keep shared Empty state."
+      "note": "One component set with four tabs, each with a separate priced fixture variant. Resolve family names through the instance main component's parent, not the instance display name. Empty tabs retain shared Empty state. Actual variant switching checked; visual parity not certified.",
+      "priced_variants": {
+        "Обзор с ценами": "71:4544",
+        "Магазины с ценами": "73:4597",
+        "Товары с ценами": "73:4629",
+        "Динамика с ценами": "73:4677"
+      }
     },
     "group_detail_sheet": {
       "id": "34:4064",

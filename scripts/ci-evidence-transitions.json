@@ -114,7 +114,7 @@
   },
   "design/pixso-sync.json": {
     "before": "7da180b7c2d99892948c532df4e7ada04abd81e9",
-    "after": "0b079d0297e26e78a32abadcb7a9cda3f3cc2490",
+    "after": "f5665ffece5e4ea0826dcc368bf93c584684eca6",
     "ui": [
       "receipt-review",
       "receipt-missing",
@@ -129,6 +129,10 @@
           "receipt-import",
           "receipt-create-preview"
         ],
+        "unit": []
+      },
+      "0b079d0297e26e78a32abadcb7a9cda3f3cc2490": {
+        "ui": [],
         "unit": []
       }
     }
