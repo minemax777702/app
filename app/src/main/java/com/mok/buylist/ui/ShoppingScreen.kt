@@ -1,11 +1,7 @@
 package com.mok.buylist.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -21,24 +17,18 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,7 +46,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -76,33 +65,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.appwidget.updateAll
@@ -111,13 +87,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mok.buylist.R
 import com.mok.buylist.lentaCatalog
 import com.mok.buylist.data.LentaProduct
-import com.mok.buylist.data.PartialAmount
-import java.text.NumberFormat
-import java.util.Locale
 import com.mok.buylist.data.nameKeyOf
 import com.mok.buylist.themeSettings
 import com.mok.buylist.ui.theme.LocalPalette
-import com.mok.buylist.ui.theme.UiTextStyles
 import com.mok.buylist.ui.theme.Motion
 import com.mok.buylist.ui.theme.ThemeMode
 import com.mok.buylist.widget.ShoppingWidget
@@ -243,7 +215,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 onUndo = viewModel::undoAction, onDismiss = viewModel::dismissNotification,
                 onClearAll = viewModel::clearAllNotifications)
         } else Column(Modifier.fillMaxSize()) {
-            Header(
+            ShoppingListHeader(
                 progress = progress,
                 totals = totals,
                 listName = listName,
@@ -296,7 +268,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         items(list, key = { it.item.id }, contentType = { "row" }) { row ->
-                            ItemRow(
+                            ShoppingItemRow(
                                 row = row,
                                 product = lentaById[row.item.productId],
                                 shopPrices = shopPricesByKey[row.item.id].orEmpty(),
@@ -716,608 +688,6 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     }
 }
 
-/** Основные действия в нижней правой зоне: доступны большим пальцем и не перекрывают список. */
-@Composable
-private fun ShoppingQuickActions(
-    allPurchased: Boolean,
-    finishEnabled: Boolean,
-    onFinish: () -> Unit,
-    onAdd: () -> Unit,
-    onScan: () -> Unit,
-) {
-    val p = LocalPalette.current
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (allPurchased) {
-            Row(
-                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(UiMetrics.controlRadius))
-                    .background(if (finishEnabled) p.card else p.field)
-                    .border(1.dp, p.line, RoundedCornerShape(UiMetrics.controlRadius))
-                    .clickable(enabled = finishEnabled, role = Role.Button, onClick = onFinish)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp),
-                    tint = if (finishEnabled) p.text else p.textSecondary)
-                Text("Завершить покупки", color = if (finishEnabled) p.text else p.textSecondary,
-                    fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
-            }
-        } else Spacer(Modifier.weight(1f))
-
-        Box(
-            Modifier.size(54.dp).clip(RoundedCornerShape(UiMetrics.controlRadius))
-                .background(p.card).border(1.dp, p.line, RoundedCornerShape(UiMetrics.controlRadius))
-                .clickable(role = Role.Button, onClickLabel = "Отметить покупку по штрихкоду", onClick = onScan),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(R.drawable.ic_scan_barcode), "Сканер штрихкодов",
-                Modifier.size(26.dp), tint = p.text)
-        }
-        Row(
-            Modifier.height(54.dp).then(if (allPurchased) Modifier.width(54.dp) else Modifier)
-                .clip(RoundedCornerShape(UiMetrics.controlRadius)).background(p.actionFill)
-                .clickable(role = Role.Button, onClickLabel = "Добавить товар", onClick = onAdd)
-                .padding(horizontal = if (allPurchased) 0.dp else 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (allPurchased) Arrangement.Center else Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(painterResource(R.drawable.ic_plus), if (allPurchased) "Добавить товар" else null,
-                Modifier.size(26.dp), tint = p.actionInk)
-            if (!allPurchased) Text("Добавить", color = p.actionInk,
-                fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@Composable
-private fun Header(
-    progress: Progress,
-    totals: com.mok.buylist.data.ShoppingTotals,
-    themeEnabled: Boolean,
-    onToggleTheme: () -> Unit,
-    onNotifications: () -> Unit,
-    canFinish: Boolean,
-    onFinish: () -> Unit,
-    listName: String,
-    groupName: String?,
-    listPicker: @Composable () -> Unit,
-) {
-    val p = LocalPalette.current
-    var expanded by remember { mutableStateOf(false) }
-    val fraction by animateFloatAsState(
-        if (progress.total > 0) (progress.bought.toFloat() / progress.total).coerceIn(0f, 1f) else 0f,
-        animationSpec = Motion.smooth(Motion.Slow), label = "fresh-cut-progress",
-    )
-    Column(Modifier.fillMaxWidth().statusBarsPadding().animateContentSize(Motion.smooth(Motion.Quick))
-        .padding(start = 20.dp, end = 20.dp, top = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (!groupName.isNullOrBlank()) Text(groupName, color = p.textSecondary, style = UiTextStyles.shoppingRowSubtitle,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listName, color = p.text, style = UiTextStyles.shoppingTitle,
-                    maxLines = if (LocalDensity.current.fontScale >= UiMetrics.stackedFontScale) Int.MAX_VALUE else 2,
-                    overflow = TextOverflow.Ellipsis)
-            }
-            listPicker()
-            FreshCutToolbarAction(R.drawable.ic_bell, "Уведомления", onNotifications)
-            Box {
-                FreshCutToolbarAction(R.drawable.ic_more, "Действия со списком", { expanded = true }, enabled = themeEnabled)
-                AppDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    AppDropdownMenuItem(text = { Text("Переключить тему") },
-                        onClick = { expanded = false; onToggleTheme() })
-                    AppDropdownMenuItem(text = { Text("Завершить список") },
-                        enabled = canFinish, onClick = { expanded = false; onFinish() })
-                }
-            }
-        }
-        if (progress.total > 0) {
-            Spacer(Modifier.height(8.dp))
-            AppCard(inset = UiMetrics.sectionGap) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Куплено ${progress.bought} из ${progress.total}", Modifier.weight(1f),
-                        color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("${if (progress.total > 0) (100f * progress.bought / progress.total).roundToInt().coerceIn(0, 100) else 0}%", color = p.textSecondary, fontSize = 12.sp)
-                }
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.field)
-                    .drawBehind {
-                        val width = size.width * fraction
-                        if (width > 0f) drawRoundRect(p.headerFill,
-                            size = androidx.compose.ui.geometry.Size(width, size.height),
-                            cornerRadius = CornerRadius(2.dp.toPx()))
-                    }
-                    .semantics { progressBarRangeInfo = ProgressBarRangeInfo(
-                        if (progress.total > 0) (progress.bought.toFloat() / progress.total).coerceIn(0f, 1f) else 0f,
-                        0f..1f) })
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SummaryAmount(R.drawable.ic_list_check, "Всего", totals.total, p.text)
-                    SummaryAmount(R.drawable.ic_tag, "Осталось", totals.remaining, p.text)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun SummaryAmount(icon: Int, label: String, amount: PartialAmount?, color: Color) {
-    if (amount == null || (amount.known == 0 && amount.unknown == 0)) return
-    val value = if (amount.known == 0) stringResource(R.string.stats_no_prices_short) else formatAmount(amount)
-    val detail = when {
-        amount.unknown > 0 -> "$value, позиций без цены: ${amount.unknown}"
-        else -> value
-    }
-    Row(Modifier.semantics { contentDescription = "$label, $detail" }, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(16.dp), tint = color)
-        Text("$label · $value", Modifier.clearAndSetSemantics {}, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-internal fun formatAmount(amount: PartialAmount): String {
-    val money = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("ru-RU"))
-        .format(java.math.BigDecimal.valueOf(amount.kopecks, 2))
-    return if (amount.unknown > 0) "≥ $money" else money
-}
-
-@Composable
-private fun ProgressRow(progress: Progress, modifier: Modifier = Modifier) {
-    val p = LocalPalette.current
-    // Единственная «длинная» анимация: полоса заметно, но спокойно подтягивается к новому значению.
-    val fraction by animateFloatAsState(
-        if (progress.total > 0) progress.bought.toFloat() / progress.total else 0f,
-        animationSpec = Motion.smooth(Motion.Slow),
-        label = "progress",
-    )
-    val description = stringResource(R.string.progress_description, progress.bought, progress.total)
-    Row(
-        modifier.semantics(mergeDescendants = true) {
-            contentDescription = description
-            progressBarRangeInfo = ProgressBarRangeInfo(
-                progress.bought.toFloat(),
-                0f..progress.total.coerceAtLeast(1).toFloat(),
-            )
-        },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(
-            Modifier
-                .weight(1f)
-                .height(10.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(p.headerTrack),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(fraction)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(p.headerFill),
-            )
-        }
-        // Число «перелистывается»: при росте уезжает вверх, при убывании вниз.
-        AnimatedContent(
-            targetState = progress,
-            transitionSpec = {
-                val up = targetState.bought >= initialState.bought
-                val sign = if (up) 1 else -1
-                (slideInVertically(Motion.smooth()) { sign * it / 2 } + fadeIn(Motion.smooth()))
-                    .togetherWith(slideOutVertically(Motion.smooth()) { -sign * it / 2 } + fadeOut(Motion.smooth(Motion.Quick)))
-                    .using(SizeTransform(clip = false))
-            },
-            label = "progress-count",
-        ) { shown ->
-            Text(
-                stringResource(R.string.progress_format, shown.bought, shown.total),
-                color = p.onHeader,
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
-                fontWeight = FontWeight.ExtraBold,
-            )
-        }
-    }
-}
-
-/** Переключатель «солнце — луна»: короткое нажатие меняет тему, долгое открывает настройки темы. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ThemeToggle(dark: Boolean, enabled: Boolean, onToggle: () -> Unit, onOpenSettings: () -> Unit) {
-    val p = LocalPalette.current
-    val label = stringResource(R.string.theme_toggle)
-    val thumbOffset by animateDpAsState(
-        if (dark) 44.dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
-        label = "thumb",
-    )
-    Box(
-        Modifier
-            .size(width = 88.dp, height = 44.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = if (dark) 0.14f else 0.2f))
-            .combinedClickable(
-                enabled = enabled,
-                role = Role.Switch,
-                onClickLabel = label,
-                onLongClickLabel = stringResource(R.string.theme_open_settings),
-                onLongClick = onOpenSettings,
-                onClick = onToggle,
-            )
-            .semantics { stateDescription = label; contentDescription = label },
-    ) {
-        Box(
-            Modifier
-                .offset { IntOffset((4.dp + thumbOffset).roundToPx(), 4.dp.roundToPx()) }
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(if (dark) p.accent else Color.White),
-        )
-        Row(Modifier.fillMaxSize().padding(4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            ToggleIcon(R.drawable.ic_sun, tint = if (dark) p.onHeader else p.accent)
-            ToggleIcon(R.drawable.ic_moon, tint = if (dark) p.onAccent else p.onHeader)
-        }
-    }
-}
-
-@Composable
-private fun ToggleIcon(drawable: Int, tint: Color) {
-    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-        Icon(painterResource(drawable), contentDescription = null, Modifier.size(20.dp), tint = tint)
-    }
-}
-
-/** Какую долю ширины строки нужно протянуть влево, чтобы удаление сработало. Быстрого «щелчка» недостаточно. */
-
-
-@Composable
-private fun ItemRow(
-    row: ListRow,
-    product: LentaProduct?,
-    shopPrices: List<ProductShopPrice>,
-    plannedStoreId: String?,
-    ownEstimate: Long?,
-    address: String,
-    onQuantity: (Int) -> Unit,
-    canEditWeight: Boolean,
-    onWeight: () -> Unit,
-    onBuy: () -> Unit,
-    onUndo: () -> Unit,
-    onRemove: () -> Unit,
-    onDetails: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Обёртка свайпа есть всегда (просто выключается), чтобы строка не пересоздавалась и её цвет и значок
-    // плавно перетекали из «в списке» в «куплено».
-    SwipeToRemove(enabled = row.state == RowState.ACTIVE, onRemove = onRemove, onBuy = onBuy, modifier = modifier) {
-        ItemRowContent(row, onBuy, onUndo, product, shopPrices, plannedStoreId, ownEstimate,
-            address, onQuantity, canEditWeight, onWeight, onDetails, onRemove)
-    }
-}
-
-/**
- * Удаление свайпом влево. Чтобы не было случайных срабатываний:
- * - строка идёт за пальцем в обе стороны только при явном горизонтальном движении;
- * - удаление или покупка выполняются, только если строку протянули дальше [SWIPE_REMOVE_FRACTION] ширины и отпустили;
- *   скорость жеста не учитывается, поэтому лёгкий «флик» ничего не удаляет;
- * - красный фон с надписью растёт по мере движения, а на пороге надпись меняется на «Отпустите»
- *   и телефон коротко вибрирует.
- *
- * Строк в списке много, и они создаются прямо во время прокрутки, поэтому в покое обёртка почти ничего не стоит:
- * смещение читается только в слоях измерения и рисования (без перекомпоновки), а красный фон существует,
- * лишь пока строку тянут.
- */
-@Composable
-private fun SwipeToRemove(
-    enabled: Boolean,
-    onRemove: () -> Unit,
-    onBuy: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    val offset = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var settling by remember { mutableStateOf(false) }
-    var settleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val swiping by remember { derivedStateOf { offset.floatValue != 0f } }
-    val buyAction = androidx.compose.runtime.rememberUpdatedState(onBuy)
-    val removeAction = androidx.compose.runtime.rememberUpdatedState(onRemove)
-    val removeLabel = stringResource(R.string.swipe_delete)
-
-    LaunchedEffect(enabled) {
-        if (!enabled) {
-            settleJob?.cancel()
-            offset.floatValue = 0f
-            settling = false
-        }
-    }
-
-    Box(
-        modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RowShape)
-            .then(if (enabled) Modifier.semantics {
-                customActions = listOf(
-                    CustomAccessibilityAction(removeLabel) { if (!settling) { onRemove(); true } else false },
-                    CustomAccessibilityAction("Отметить покупку") { if (!settling) { onBuy(); true } else false },
-                )
-            } else Modifier),
-    ) {
-        if (enabled && swiping) SwipeBackground(offset, Modifier.matchParentSize())
-        Box(
-            Modifier.offset { IntOffset(offset.floatValue.roundToInt(), 0) }
-                .pointerInput(enabled) {
-                    if (!enabled) return@pointerInput
-                    var accepted = false
-                    fun settle(commit: Int) {
-                        settling = true
-                        settleJob?.cancel()
-                        settleJob = scope.launch {
-                            try {
-                                // Return to the original position even if purchase opens a form
-                                // or the operation is rejected. Never leave a row off screen.
-                                androidx.compose.animation.core.animate(
-                                    initialValue = offset.floatValue,
-                                    targetValue = 0f,
-                                    animationSpec = Motion.smooth(Motion.Quick),
-                                ) { value, _ -> offset.floatValue = value }
-                                when (commit) {
-                                    -1 -> removeAction.value()
-                                    1 -> buyAction.value()
-                                }
-                            } finally {
-                                settling = false
-                            }
-                        }
-                    }
-                    detectHorizontalDragGestures(
-                        onDragStart = { accepted = !settling },
-                        onHorizontalDrag = { change, delta ->
-                            if (accepted) {
-                                change.consume()
-                                offset.floatValue = (offset.floatValue + delta)
-                                    .coerceIn(-size.width.toFloat(), size.width.toFloat())
-                            }
-                        },
-                        onDragEnd = {
-                            if (accepted) {
-                                settle(resolveSwipeCommit(offset.floatValue, size.width))
-                            }
-                            accepted = false
-                        },
-                        onDragCancel = {
-                            if (accepted) settle(0)
-                            accepted = false
-                        },
-                    )
-                },
-        ) { content() }
-    }
-}
-
-/** Красная подложка под сдвигаемой строкой: чем дальше протянули, тем она плотнее; на пороге — «Отпустите». */
-@Composable
-private fun SwipeBackground(offset: androidx.compose.runtime.FloatState, modifier: Modifier = Modifier) {
-    val p = LocalPalette.current
-    var width by remember { mutableIntStateOf(0) }
-    val threshold = width * SWIPE_REMOVE_FRACTION
-    val progress = remember(threshold) {
-        derivedStateOf { if (threshold > 0f) (kotlin.math.abs(offset.floatValue) / threshold).coerceIn(0f, 1f) else 0f }
-    }
-    val buying by remember { derivedStateOf { offset.floatValue > 0f } }
-    val armed by remember(threshold) { derivedStateOf { progress.value >= 1f } }
-    val haptics = LocalHapticFeedback.current
-    LaunchedEffect(armed) {
-        if (armed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-    }
-    Box(
-        modifier
-            .onSizeChanged { width = it.width }
-            .drawBehind {
-                drawRoundRect(
-                    color = (if (buying) p.actionFill else p.danger).copy(alpha = 0.3f + 0.7f * progress.value),
-                    cornerRadius = CornerRadius(UiMetrics.compactCardRadius.toPx()),
-                )
-            },
-    ) {
-        Row(
-            Modifier
-                .matchParentSize()
-                .graphicsLayer { alpha = progress.value }
-                .padding(horizontal = 22.dp),
-            horizontalArrangement = if (buying) Arrangement.Start else Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (buying) {
-                Icon(painterResource(R.drawable.ic_check), null, Modifier.size(24.dp), tint = p.actionInk)
-                Spacer(Modifier.width(10.dp))
-                Text(if (armed) "Отпустите" else "Куплено", color = p.actionInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            } else {
-                Text(stringResource(if (armed) R.string.swipe_release else R.string.swipe_delete),
-                    color = p.onDanger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.width(10.dp))
-                Icon(painterResource(R.drawable.ic_trash), null, Modifier.size(24.dp), tint = p.onDanger)
-            }
-        }
-    }
-}
-
-private val RowShape = RoundedCornerShape(UiMetrics.compactCardRadius)
-
-/**
- * Строка товара. Все её переходы («в списке» → «куплено»/«удалено») ведёт одно число [done] от 0 до 1:
- * фон и цвет текста. Раньше на каждую строку приходилось по шесть отдельных
- * анимаций и два контейнера переходов — они создавались при прокрутке и заметно её тормозили. Теперь строка в покое
- * состоит из обычных элементов, а то, что нужно только во время перехода, не создаётся вовсе.
- */
-@Composable
-private fun ItemRowContent(
-    row: ListRow,
-    onBuy: () -> Unit,
-    onUndo: () -> Unit,
-    product: LentaProduct?,
-    shopPrices: List<ProductShopPrice>,
-    plannedStoreId: String?,
-    ownEstimate: Long?,
-    address: String,
-    onQuantity: (Int) -> Unit,
-    canEditWeight: Boolean,
-    onWeight: () -> Unit,
-    onDetails: () -> Unit,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val p = LocalPalette.current
-    val state = row.state
-    val finished = state != RowState.ACTIVE
-    val done by animateFloatAsState(if (finished) 1f else 0f, Motion.smooth(), label = "row-done")
-    var actionsExpanded by remember(row.item.id) { mutableStateOf(false) }
-    val buyLabel = stringResource(R.string.buy_action)
-    val shown = product?.takeIf {
-        address.isNotBlank() && it.address == address && it.channel == "locc" &&
-            it.priceType == "card" && com.mok.buylist.data.parsePriceKopecks(it.price) != null
-    }
-    val lowest = displayShopPrice(if (row.item.productId > 0) "lenta:${row.item.productId}" else "custom:${row.item.customProductId}", shopPrices, plannedStoreId)
-    val ownPrice = lowest?.priceKopecks ?: ownEstimate
-    val subtitle = when {
-        ownPrice != null -> {
-            val price = formatUiMoney(ownPrice) + if (product?.isWeighted == true || row.item.weightGrams != null) "/кг" else ""
-            if (lowest != null) "${lowest.storeName} · $price" else price
-        }
-        row.item.customProductId.isNotBlank() && shopPrices.isNotEmpty() ->
-            shopPrices.take(2).joinToString(" · ") { it.storeName }
-        else -> if (!finished && shown == null) "Без цены" else null
-    }
-    BoxWithConstraints(
-        modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RowShape)
-            .background(lerp(p.card, p.boughtBg, done))
-            .semantics {
-                stateDescription = when (state) {
-                    RowState.ACTIVE -> "Не куплено"
-                    RowState.BOUGHT -> "Куплено"
-                    RowState.REMOVED -> "Удалено"
-                }
-                customActions = if (finished) listOf(
-                    CustomAccessibilityAction("Информация о товаре") { onDetails(); true },
-                    CustomAccessibilityAction("Вернуть товар") { onUndo(); true },
-                ) else listOf(
-                    CustomAccessibilityAction("Информация о товаре") { onDetails(); true },
-                ) + (if (canEditWeight) listOf(CustomAccessibilityAction("Изменить вес") { onWeight(); true }) else emptyList()) + listOf(
-                    CustomAccessibilityAction("Удалить товар") { onRemove(); true },
-                )
-            }
-            .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-    ) {
-        val stacked = maxWidth < UiMetrics.shoppingInlineWidth || LocalDensity.current.fontScale >= UiMetrics.stackedFontScale
-        val actions: @Composable () -> Unit = {
-            ShoppingRowActions(row, finished, actionsExpanded, { actionsExpanded = it },
-                onUndo, onQuantity, canEditWeight, onWeight, onDetails, onRemove)
-        }
-        Row(Modifier.fillMaxWidth().heightIn(min = UiMetrics.touchTarget),
-            verticalAlignment = if (stacked) Alignment.Top else Alignment.CenterVertically) {
-            Box(
-                Modifier.size(UiMetrics.touchTarget)
-                    .clickable(enabled = !finished, role = Role.Button, onClickLabel = buyLabel, onClick = onBuy),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.size(24.dp).clip(RoundedCornerShape(UiMetrics.checkboxRadius))
-                        .background(if (finished) p.actionFill else p.card)
-                        .border(1.dp, if (finished) p.actionFill else p.ring, RoundedCornerShape(UiMetrics.checkboxRadius)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (state == RowState.BOUGHT) Icon(painterResource(R.drawable.ic_check),
-                        contentDescription = null, tint = p.actionInk, modifier = Modifier.size(16.dp))
-                    if (state == RowState.REMOVED) Text("−", color = p.actionInk, fontSize = 16.sp)
-                }
-            }
-            Column(Modifier.weight(1f).padding(start = 4.dp, end = 6.dp)) {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .pointerInput(row.item) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        val held = withTimeoutOrNull(3001L) {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
-                                if (!change.pressed || change.isConsumed || (change.position - down.position).getDistance() > viewConfiguration.touchSlop)
-                                    return@withTimeoutOrNull false
-                            }
-                            @Suppress("UNREACHABLE_CODE")
-                            false
-                        } == null
-                        if (held) {
-                            onDetails()
-                            do {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                event.changes.forEach { it.consume() }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
-                }
-                        .clickable(role = Role.Button, onClickLabel = "Информация о товаре", onClick = onDetails),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    AppRowText(
-                        title = row.item.name, subtitle = subtitle.orEmpty(),
-                        titleStyle = UiTextStyles.shoppingRowTitle,
-                        subtitleStyle = UiTextStyles.shoppingRowSubtitle,
-                        titleColor = if (finished) p.textSecondary else p.text,
-                        decoration = if (finished) TextDecoration.LineThrough else null,
-                        gap = UiMetrics.textRowGap,
-                    )
-                }
-                if (stacked) {
-                    Spacer(Modifier.height(UiMetrics.gap))
-                    Box(Modifier.align(Alignment.End)) { actions() }
-                }
-            }
-            if (!stacked) actions()
-        }
-    }
-}
-
-@Composable
-private fun ShoppingRowActions(
-    row: ListRow,
-    finished: Boolean,
-    actionsExpanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onUndo: () -> Unit,
-    onQuantity: (Int) -> Unit,
-    canEditWeight: Boolean,
-    onWeight: () -> Unit,
-    onDetails: () -> Unit,
-    onRemove: () -> Unit,
-) {
-    val p = LocalPalette.current
-    val weight = row.item.weightGrams
-    if (finished) {
-        androidx.compose.material3.TextButton(onClick = onUndo) {
-            Text(stringResource(R.string.undo), color = p.accent, fontSize = 13.sp)
-        }
-    } else {
-        AppQuantityControl(
-            amount = weight?.let { formatUiWeight(it.toLong()) } ?: row.item.quantity.toString(),
-            quantity = row.item.quantity.takeIf { weight == null },
-            onQuantity = onQuantity,
-            onAmountClick = { onExpandedChange(true) },
-        ) {
-            AppDropdownMenu(
-                expanded = actionsExpanded, onDismissRequest = { onExpandedChange(false) },
-            ) {
-                if (canEditWeight) AppDropdownMenuItem(text = { Text("Изменить вес") },
-                    onClick = { onExpandedChange(false); onWeight() })
-                AppDropdownMenuItem(text = { Text("Информация о товаре") },
-                    onClick = { onExpandedChange(false); onDetails() })
-                AppDropdownMenuItem(text = { Text("Удалить") },
-                    onClick = { onExpandedChange(false); onRemove() })
-            }
-        }
-    }
-}
-
 @Composable
 private fun EmptyState(modifier: Modifier = Modifier) {
     FreshCutEmptyState(
@@ -1326,65 +696,4 @@ private fun EmptyState(modifier: Modifier = Modifier) {
         modifier = modifier,
         description = stringResource(R.string.empty_list_description),
     )
-}
-
-/** Кнопка внутри общей панели: отдельная область нажатия и подпись для TalkBack. */
-@Composable
-private fun FreshCutTab(
-    icon: Int,
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val p = LocalPalette.current
-    val color = if (selected) p.text else p.textSecondary
-    Column(
-        modifier.height(56.dp).clip(RoundedCornerShape(UiMetrics.nestedRadius))
-            .clickable(role = Role.Tab, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(Modifier.size(width = 24.dp, height = 3.dp).clip(RoundedCornerShape(2.dp))
-            .background(if (selected) p.text else Color.Transparent))
-        Spacer(Modifier.height(4.dp))
-        Icon(painterResource(icon), contentDescription = null, Modifier.size(24.dp), tint = color)
-        Text(label, color = color, fontSize = 10.sp, maxLines = 1,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val p = LocalPalette.current
-    val label = stringResource(R.string.add_item_description)
-    // При нажатии кнопка чуть «продавливается» — единственная реакция, лишнего не добавляем.
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        if (pressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
-        label = "fab-press",
-    )
-    Box(
-        modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .size(68.dp)
-            .shadow(10.dp, CircleShape, ambientColor = p.accent, spotColor = p.accent)
-            .clip(CircleShape)
-            .background(p.accent)
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(),
-                role = Role.Button,
-                onClickLabel = label,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(R.drawable.ic_plus), contentDescription = label, Modifier.size(32.dp), tint = p.onAccent)
-    }
 }

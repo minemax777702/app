@@ -25,7 +25,6 @@ import com.mok.buylist.ui.theme.LocalPalette
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -294,12 +293,4 @@ private fun MetricBar(label: String, value: String, fraction: Float) {
 @Composable
 private fun PanelCard(content: @Composable ColumnScope.() -> Unit) {
     AppCard(radius = UiMetrics.featureCardRadius, inset = UiMetrics.statsCardInset, content = content)
-}
-
-@Composable
-private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Text(label, Modifier.clip(RoundedCornerShape(24.dp)).background(if (selected) p.accent else p.chipBg)
-        .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
-        color = if (selected) p.onAccent else p.chipText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
 }

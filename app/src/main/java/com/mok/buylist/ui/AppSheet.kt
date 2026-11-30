@@ -33,12 +33,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mok.buylist.R
@@ -323,5 +320,22 @@ internal fun SearchSheetDragHandle(onDismiss: () -> Unit) {
     ) {
         Box(Modifier.padding(top = 10.dp).size(40.dp, 4.dp)
             .clip(RoundedCornerShape(2.dp)).background(p.textSecondary))
+    }
+}
+
+@Composable
+internal fun SheetHeader(title: String) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = UiMetrics.touchTarget),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            Modifier.weight(1f),
+            color = p.text,
+            style = UiTextStyles.subScreenTitle,
+        )
+        LocalSheetClose.current?.let { SheetCloseButton(it) }
     }
 }

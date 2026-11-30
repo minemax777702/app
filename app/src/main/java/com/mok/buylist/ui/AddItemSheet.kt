@@ -1,8 +1,5 @@
 package com.mok.buylist.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,14 +30,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,20 +46,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,10 +64,7 @@ import com.mok.buylist.data.CustomProductBarcode
 import com.mok.buylist.data.CustomProduct
 import com.mok.buylist.data.matchesProductName
 import com.mok.buylist.data.validProductBarcode
-import com.mok.buylist.ui.theme.UiTextStyles
 import com.mok.buylist.ui.theme.LocalPalette
-import com.mok.buylist.ui.theme.Manrope
-import com.mok.buylist.ui.theme.Motion
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 
@@ -283,56 +267,6 @@ fun AddItemSheet(
 }
 
 @Composable
-internal fun SheetHeader(title: String) {
-    val p = LocalPalette.current
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = UiMetrics.touchTarget),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            title,
-            Modifier.weight(1f),
-            color = p.text,
-            style = UiTextStyles.subScreenTitle,
-        )
-        LocalSheetClose.current?.let { SheetCloseButton(it) }
-    }
-}
-
-@Composable
-private fun MicButton(voice: VoiceInput) {
-    val p = LocalPalette.current
-    val listening = voice.listening
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Restart),
-        label = "pulse",
-    )
-    Box(
-        Modifier
-            .size(48.dp)
-            .drawBehind {
-                if (listening) {
-                    val base = size.minDimension / 2
-                    drawCircle(p.accent.copy(alpha = 0.22f * (1f - pulse)), base + 12.dp.toPx() * pulse)
-                }
-            }
-            .clip(CircleShape)
-            .background(if (listening) p.accent else p.chipBg)
-            .clickable(role = Role.Button, onClick = voice::toggle),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_mic),
-            contentDescription = stringResource(if (listening) R.string.voice_stop else R.string.voice_start),
-            Modifier.size(24.dp),
-            tint = if (listening) p.onAccent else p.text,
-        )
-    }
-}
-
-@Composable
 private fun ListeningIndicator(levels: List<Float>) {
     val p = LocalPalette.current
     Column(
@@ -365,16 +299,5 @@ private fun ListeningIndicator(levels: List<Float>) {
                 fontWeight = FontWeight.Bold,
             )
         }
-    }
-}
-
-@Composable
-private fun SearchModeAction(icon: Int, title: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Row(modifier.height(48.dp).clip(RoundedCornerShape(UiMetrics.controlRadius)).background(p.card)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = if (enabled) p.text else p.textSecondary)
-        Text(title, color = if (enabled) p.text else p.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
