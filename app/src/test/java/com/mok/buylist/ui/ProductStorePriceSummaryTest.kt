@@ -66,4 +66,27 @@ class ProductStorePriceSummaryTest {
             emptyList())
         assertEquals(emptyList<ProductShopPrice>(), rows)
     }
+
+    @Test fun indexKeepsPricePriorityUnknownPricesAndAliasIsolation() {
+        val index = ProductShopPriceIndex(
+            stores,
+            listOf(
+                StoreProduct("store-a", "custom:milk", 13500L, updatedAt = 1),
+                StoreProduct("store-a", "lenta:100", 11900L, updatedAt = 2),
+                StoreProduct("store-b", "custom:milk", 1L, deleted = true),
+            ),
+            listOf(
+                receipt("custom:milk", "store-a", 9000L, 300),
+                receipt("lenta:100", "store-b", null, 400),
+                receipt("custom:bread", "store-b", 5000L, 500),
+            ),
+            mapOf("custom:milk" to "lenta:100"),
+        )
+        val milk = index.prices("custom:milk")
+        assertEquals(milk, index.prices("lenta:100"))
+        assertEquals(11900L, milk.first { it.storeId == "store-a" }.priceKopecks)
+        assertNull(milk.first { it.storeId == "store-b" }.priceKopecks)
+        assertEquals(5000L, index.prices("custom:bread").single().priceKopecks)
+        assertEquals(emptyList<ProductShopPrice>(), index.prices("custom:unknown"))
+    }
 }

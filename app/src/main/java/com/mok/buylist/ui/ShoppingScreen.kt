@@ -150,15 +150,17 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
             lentaProducts, customProducts, lentaBarcodes, customBarcodes)
     }
     val recordedPurchases = remember(archive, bought) { expensePurchases(archive, bought) }
-    val shopPricesByKey = remember(rows, stores, storeLinks, recordedPurchases, sharedIdentities, lentaProducts, lentaAddress) {
+    val priceIndex = remember(stores, storeLinks, recordedPurchases, sharedIdentities, lentaProducts, lentaAddress) {
+        ProductShopPriceIndex(stores, storeLinks, recordedPurchases, sharedIdentities, lentaProducts, lentaAddress)
+    }
+    val shopPricesByKey = remember(rows, priceIndex) {
         rows.orEmpty().mapNotNull { row ->
             val key = when {
                 row.item.customProductId.isNotBlank() -> "custom:${row.item.customProductId}"
                 row.item.productId > 0 -> "lenta:${row.item.productId}"
                 else -> return@mapNotNull null
             }
-            row.item.id to productShopPrices(
-                key, stores, storeLinks, recordedPurchases, sharedIdentities, lentaProducts, lentaAddress)
+            row.item.id to priceIndex.prices(key)
         }.toMap()
     }
 

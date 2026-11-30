@@ -108,6 +108,9 @@ internal fun StoresScreen(
     var linkPrice by remember { mutableStateOf("") }
     var linkError by remember { mutableStateOf<String?>(null) }
     var removingLink by remember { mutableStateOf<String?>(null) }
+    val priceIndex = remember(stores, storeLinks, products, identities, lenta, address) {
+        ProductShopPriceIndex(stores, storeLinks, products, identities, lenta, address)
+    }
     val active = remember(stores) { stores.filterNot { it.deleted }.distinctBy { it.id }.sortedBy { it.nameKey } }
     val store = active.firstOrNull { it.id == openedStore }
     val currentProducts = remember(lenta, custom, storeLinks, identities, active) {
@@ -172,7 +175,7 @@ internal fun StoresScreen(
                     val name = own?.name ?: catalogItem?.name ?: return@mapNotNull null
                     val purchases = history[identities[key] ?: key].orEmpty()
                     val latest = purchases.maxByOrNull { it.at }
-                    val price = productShopPrices(key, stores, storeLinks, products, identities, lenta, address)
+                    val price = priceIndex.prices(key)
                         .firstOrNull { it.storeId == store.id }?.priceKopecks
                     StoreProductLine(key, name, latest?.at, price,
                         own?.isWeighted ?: (latest?.weightGrams != null))

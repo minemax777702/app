@@ -116,10 +116,11 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val ownRows = remember(localIndex, query) {
         localIndex.search(query, showAllWhenBlank = true).sortedBy { nameKeyOf(it.name) }
     }
-    val shopPrices = remember(ownRows, rows, stores, storeLinks, knownPurchases, identities, products, address) {
-        (ownRows.map { "custom:" + it.id } + rows.map { "lenta:" + it.id }).associateWith { key ->
-            productShopPrices(key, stores, storeLinks, knownPurchases, identities, products, address)
-        }
+    val priceIndex = remember(stores, storeLinks, knownPurchases, identities, products, address) {
+        ProductShopPriceIndex(stores, storeLinks, knownPurchases, identities, products, address)
+    }
+    val shopPrices = remember(ownRows, rows, priceIndex) {
+        (ownRows.map { "custom:" + it.id } + rows.map { "lenta:" + it.id }).associateWith(priceIndex::prices)
     }
     val catalogRows = remember(ownRows, rows, shopPrices, address) {
         (ownRows.map { product ->

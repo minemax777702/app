@@ -27,35 +27,46 @@ internal fun productShopPrices(
     catalog: List<com.mok.buylist.data.LentaProduct> = emptyList(),
     address: String = "",
 ): List<ProductShopPrice> {
-    val canonical = aliases[productKey] ?: productKey
-    fun isSame(key: String): Boolean = (aliases[key] ?: key) == canonical
+    return ProductShopPriceIndex(stores, links, purchases, aliases, catalog, address).prices(productKey)
+}
 
-    val linked = links.filter { !it.deleted && isSame(it.productKey) }
-        .groupBy { it.storeId }
-        .mapValues { (_, rows) ->
-            rows.maxWith(compareBy<StoreProduct> { it.updatedAt }
-                .thenBy { it.productKey })
-        }
-    val paid = purchases.filter { it.storeId.isNotBlank() && isSame(it.productKey) }
-        .groupBy { it.storeId }
-        .mapValues { (_, rows) ->
-            rows.filter { it.unitPrice != null }
-                .maxWithOrNull(compareBy<ExpensePurchase> { it.at }.thenBy { it.id })
-                ?.unitPrice
-        }
-    val lenta = catalog.firstOrNull { isSame("lenta:${it.id}") }
-    val currentPrice = lenta?.takeIf { address.isNotBlank() && it.address == address && it.channel == "locc" }
-        ?.price?.let { com.mok.buylist.data.parsePriceKopecks(it) }
-    val catalogStore = if (lenta != null) listOf(com.mok.buylist.data.lentaStoreId()) else emptyList()
-    return (linked.keys + paid.keys + catalogStore).distinct().map { storeId ->
-        val store = stores.firstOrNull { it.id == storeId }
-        ProductShopPrice(storeId, store?.name ?: if (storeId ==
-            com.mok.buylist.data.lentaStoreId()) "Лента" else "Магазин",
-            linked[storeId]?.priceKopecks ?: (if (storeId == com.mok.buylist.data.lentaStoreId()) currentPrice else null) ?: paid[storeId],
-            manual = linked[storeId]?.priceKopecks != null)
-    }.sortedWith(compareBy<ProductShopPrice> { it.priceKopecks == null }
-        .thenBy { it.priceKopecks ?: Long.MAX_VALUE }
-        .thenBy { it.storeName.lowercase() })
+/** Index the same price projection once per catalog snapshot, not once per product. */
+internal class ProductShopPriceIndex(
+    stores: List<ShoppingStore>,
+    links: List<StoreProduct>,
+    purchases: List<ExpensePurchase>,
+    private val aliases: Map<String, String> = emptyMap(),
+    catalog: List<com.mok.buylist.data.LentaProduct> = emptyList(),
+    private val address: String = "",
+) {
+    private fun canonical(key: String) = aliases[key] ?: key
+    private val storesById = stores.distinctBy { it.id }.associateBy { it.id }
+    private val linksByKey = links.asSequence().filterNot { it.deleted }.groupBy { canonical(it.productKey) }
+    private val purchasesByKey = purchases.asSequence().filter { it.storeId.isNotBlank() }.groupBy { canonical(it.productKey) }
+    private val lentaByKey = catalog.distinctBy { canonical("lenta:${it.id}") }.associateBy { canonical("lenta:${it.id}") }
+
+    fun prices(productKey: String): List<ProductShopPrice> {
+        val key = canonical(productKey)
+        val linked = linksByKey[key].orEmpty().groupBy { it.storeId }
+            .mapValues { (_, rows) -> rows.maxWith(compareBy<StoreProduct> { it.updatedAt }.thenBy { it.productKey }) }
+        val paid = purchasesByKey[key].orEmpty().groupBy { it.storeId }
+            .mapValues { (_, rows) ->
+                rows.filter { it.unitPrice != null }
+                    .maxWithOrNull(compareBy<ExpensePurchase> { it.at }.thenBy { it.id })?.unitPrice
+            }
+        val lenta = lentaByKey[key]
+        val lentaId = com.mok.buylist.data.lentaStoreId()
+        val currentPrice = lenta?.takeIf { address.isNotBlank() && it.address == address && it.channel == "locc" }
+            ?.price?.let { com.mok.buylist.data.parsePriceKopecks(it) }
+        val catalogStore = if (lenta != null) listOf(lentaId) else emptyList()
+        return (linked.keys + paid.keys + catalogStore).distinct().map { storeId ->
+            ProductShopPrice(storeId, storesById[storeId]?.name ?: if (storeId == lentaId) "Лента" else "Магазин",
+                linked[storeId]?.priceKopecks ?: (if (storeId == lentaId) currentPrice else null) ?: paid[storeId],
+                manual = linked[storeId]?.priceKopecks != null)
+        }.sortedWith(compareBy<ProductShopPrice> { it.priceKopecks == null }
+            .thenBy { it.priceKopecks ?: Long.MAX_VALUE }
+            .thenBy { it.storeName.lowercase() })
+    }
 }
 
 internal fun cheapestShopPrice(prices: List<ProductShopPrice>): ProductShopPrice? =
