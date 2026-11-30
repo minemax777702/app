@@ -92,12 +92,17 @@ jobs:
           name: ci-plan
       - name: Determine version and channel
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -eu
           base="$(sed -n 's/^buylist.version=//p' gradle.properties)"
           [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           code=$((1000 + GITHUB_RUN_NUMBER))
+          released="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s -r '[.[][] | .tag_name | select(test("^(beta|stable)-v[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+$")) | split("-")[-1] | tonumber] | max // 0')"
+          [[ "$released" =~ ^[0-9]+$ ]]
+          if (( code <= released )); then code=$((released + 1)); fi
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             channel=stable
             version="$base"
@@ -271,9 +276,12 @@ jobs:
           repo="$GITHUB_REPOSITORY"
           gh api --paginate "repos/$repo/releases?per_page=100" | jq -s -r 'add | map(select(.prerelease and (.draft|not) and (.tag_name|test("^beta-v[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+$")))) | sort_by(.published_at) | reverse | .[10:][] | .tag_name' > "$RUNNER_TEMP/old-beta-tags"
           while IFS= read -r tag; do
-            code="${tag##*-}"
-            number=$((code - 1000))
-            runs="$(gh api --paginate "repos/$repo/actions/workflows/figma-redesign-apk.yml/runs?branch=beta&per_page=100" | jq -s -r --argjson n "$number" '.[].workflow_runs[] | select(.run_number == $n and .head_branch == "beta") | .id')"
+            target="$(gh release view "$tag" --repo "$repo" --json targetCommitish --jq .targetCommitish)"
+            # Only prune artifacts of the exact published commit; versionCode is no longer a run number.
+            runs=""
+            if [[ "$target" =~ ^[0-9a-f]{40}$ ]]; then
+              runs="$(gh api --paginate "repos/$repo/actions/workflows/figma-redesign-apk.yml/runs?branch=beta&head_sha=$target&per_page=100" | jq -s -r --arg sha "$target" '.[].workflow_runs[] | select(.head_sha == $sha and .head_branch == "beta") | .id')"
+            fi
             for run in $runs; do
               gh api --paginate "repos/$repo/actions/runs/$run/artifacts?per_page=100" | jq -r '.artifacts[] | select(.name == "fresh-cut-release" or .name == "fresh-cut-r8-mapping") | .id' > "$RUNNER_TEMP/old-beta-artifacts"
               while IFS= read -r artifact; do

@@ -9,6 +9,10 @@ on:
         description: Run focused refactor regression tests after APK upload
         type: boolean
         default: false
+      publish:
+        description: Publish a Beta prerelease after successful build and requested tests
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -16,6 +20,9 @@ permissions:
 
 jobs:
   apk:
+    permissions:
+      contents: write
+      actions: read
     if: github.ref == 'refs/heads/refactor/ui-unification' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apk]'))
     concurrency:
       group: ui-refactor-apk-${{ github.ref }}
@@ -26,7 +33,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Determine experimental version
+      - name: Determine next Beta version
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,9 +44,13 @@ jobs:
           [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           latest="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/figma-redesign-apk.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number')"
           [[ "$latest" =~ ^[0-9]+$ ]]
-          code=$((1000 + latest))
+          released="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s -r '[.[][] | .tag_name | select(test("^(beta|stable)-v[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+$")) | split("-")[-1] | tonumber] | max // 0')"
+          [[ "$released" =~ ^[0-9]+$ ]]
+          code=$((1001 + latest))
+          if (( code <= released )); then code=$((released + 1)); fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "version=$base-ui-refactor.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "version=$base-beta.$code" >> "$GITHUB_OUTPUT"
+          echo "tag=beta-v$base-$code" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -148,3 +159,29 @@ jobs:
           path: app/build/test-results/testDebugUnitTest/*.xml
           if-no-files-found: warn
           retention-days: 14
+      - name: Publish verified Beta release
+        if: success() && (github.event_name != 'workflow_dispatch' || inputs.publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          CODE: ${{ steps.version.outputs.code }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; refusing to replace published APK."
+            exit 1
+          fi
+          released="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s -r '[.[][] | .tag_name | select(test("^(beta|stable)-v[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+$")) | split("-")[-1] | tonumber] | max // 0')"
+          [[ "$released" =~ ^[0-9]+$ ]]
+          if (( CODE <= released )); then
+            echo "::error::A newer version was published during this build; rebuild with a fresh versionCode."
+            exit 1
+          fi
+          notes="$(git log -1 --format=%b | sed -n '/^Changelog:$/,$p' | tail -n +2)"
+          if [[ -z "$notes" ]]; then notes="Экспериментальная Beta: унификация UI и исправления. Исходная ветка refactor/ui-unification."; fi
+          gh release create "$TAG" "$apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" --prerelease --latest=false --notes "$notes"
+          echo "Published Beta: $VERSION ($TAG)" >> "$GITHUB_STEP_SUMMARY"
