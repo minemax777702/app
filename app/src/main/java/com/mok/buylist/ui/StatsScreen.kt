@@ -157,7 +157,7 @@ fun StatsScreen(
             FreshCutFilterAction(onClick = { filterOpen = true })
         }
         FreshCutTabs(listOf("Обзор", "Магазины", "Товары", "Динамика"), section, { section = it },
-            Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            Modifier.padding(horizontal = 20.dp, vertical = 4.dp), testTagPrefix = "stats-tab")
         if (shownArchive.isEmpty() && historyPurchases.isEmpty()) {
             val hasHistory = archive.isNotEmpty() || purchases.isNotEmpty()
             EmptyStats(Modifier.weight(1f), hasHistory)

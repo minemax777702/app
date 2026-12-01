@@ -402,34 +402,20 @@ def child(name, labels, expected=()):
         close_sheet()
 
 def selected_stats_tab(root, label):
-    """Distinguish the statistics tab from a bottom-navigation item with the same label."""
-    parents = {child: parent for parent in root.iter() for child in parent}
-    def controls(text):
-        seen = set()
-        for node in root.iter("node"):
-            if node.get("package") != PKG or text not in (node.get("text"), node.get("content-desc")):
-                continue
-            target = node
-            while target is not None and target.get("package") == PKG:
-                if target.get("class") == "android.widget.EditText" or target.get("enabled") == "false":
-                    break
-                if target.get("clickable") == "true" and target.get("enabled") == "true":
-                    bounds = list(map(int, re.findall(r"\d+", target.get("bounds", ""))))
-                    if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1] and target not in seen:
-                        seen.add(target)
-                        yield bounds, target.get("selected") == "true" or node.get("selected") == "true"
-                    break
-                target = parents.get(target)
-    overview = list(controls("Обзор"))
-    if len(overview) != 1:
-        return None
-    a = overview[0][0]
-    matches = [(b, selected) for b, selected in controls(label)
-               if abs((b[1]+b[3])-(a[1]+a[3])) <= max(a[3]-a[1], b[3]-b[1])]
-    if len(matches) != 1:
-        return None
-    b, selected = matches[0]
-    return (b[0]+b[2])//2, (b[1]+b[3])//2, selected
+    """Use Compose's explicit test resource ID, not text or unreliable XML selected flags."""
+    index = ("Обзор", "Магазины", "Товары", "Динамика").index(label)
+    prefix = f"stats-tab-{index}-"
+    matches = []
+    for node in root.iter("node"):
+        if node.get("package") != PKG or node.get("enabled") != "true":
+            continue
+        tag = node.get("resource-id", "")
+        if tag not in (prefix + "idle", prefix + "selected"):
+            continue
+        bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+        if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+            matches.append(((bounds[0]+bounds[2])//2, (bounds[1]+bounds[3])//2, tag.endswith("-selected")))
+    return matches[0] if len(matches) == 1 else None
 
 
 def capture_empty_stats_tab(label, name):
@@ -445,7 +431,9 @@ def capture_empty_stats_tab(label, name):
             if not tab[2]:
                 shell("input", "tap", str(tab[0]), str(tab[1]))
         time.sleep(.5)
-    fixture_failure(name, "Empty statistics tab not selected: " + label)
+    _, root = hierarchy()
+    tags = [n.get("resource-id") for n in root.iter("node") if n.get("resource-id", "").startswith("stats-tab-")]
+    fixture_failure(name, "Empty statistics tab not selected: " + label + "; resource IDs: " + repr(tags))
 
 
 def open_group_for_capture():

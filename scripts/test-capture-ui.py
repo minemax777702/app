@@ -45,16 +45,17 @@ class CaptureTests(unittest.TestCase):
 
     def test_stats_tab_target_excludes_navigation_and_requires_selected_state(self):
         root = ET.Element("hierarchy")
-        def node(label, bounds, selected=False):
+        def node(label, bounds, tag="", selected=False):
             return ET.SubElement(root, "node", {"package": capture.PKG, "text": label,
-                "clickable": "true", "enabled": "true", "selected": str(selected).lower(), "bounds": bounds})
-        node("Обзор", "[10,200][100,260]", True)
-        node("Товары", "[200,200][290,260]")
-        node("Товары", "[200,1000][290,1060]", True)
+                "clickable": "true", "enabled": "true", "selected": str(selected).lower(),
+                "resource-id": tag, "bounds": bounds})
+        node("Обзор", "[10,200][100,260]", "stats-tab-0-selected", True)
+        target = node("Товары", "[200,200][290,260]", "stats-tab-2-idle")
+        node("Товары", "[200,1000][290,1060]", selected=True)
         self.assertEqual(capture.selected_stats_tab(root, "Товары"), (245, 230, False))
-        root[1].set("selected", "true")
+        target.set("resource-id", "stats-tab-2-selected")
         self.assertEqual(capture.selected_stats_tab(root, "Товары"), (245, 230, True))
-        root.remove(root[1])
+        root.remove(target)
         self.assertIsNone(capture.selected_stats_tab(root, "Товары"))
 
     def test_verified_input_recovers_partial_delivery(self):

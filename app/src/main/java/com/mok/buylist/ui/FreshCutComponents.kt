@@ -20,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.horizontalScroll
@@ -384,15 +386,21 @@ internal fun FreshCutCreateAction(label: String, onClick: () -> Unit, modifier: 
 }
 
 /** Равномерные вкладки раздела: не требуют горизонтальной прокрутки. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-internal fun FreshCutTabs(labels: List<String>, current: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+internal fun FreshCutTabs(labels: List<String>, current: Int, onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier, testTagPrefix: String? = null,
+) {
     val p = LocalPalette.current
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.segmentedRadius)).background(p.field).padding(3.dp),
+    val tabSemantics = if (testTagPrefix == null) Modifier else Modifier.semantics { testTagsAsResourceId = true }
+    Row(modifier.then(tabSemantics).fillMaxWidth().clip(RoundedCornerShape(UiMetrics.segmentedRadius)).background(p.field).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         labels.forEachIndexed { index, label ->
             val active = index == current
             AppSelectionOption(label, active, { onSelect(index) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).then(
+                    if (testTagPrefix == null) Modifier else Modifier.testTag("$testTagPrefix-$index-${if (active) "selected" else "idle"}")
+                ),
                 radius = UiMetrics.segmentInnerRadius, activeBackground = p.card, inactiveBackground = p.field,
                 activeText = p.text, inactiveText = p.textSecondary,
                 horizontalPadding = 2.dp, verticalPadding = UiMetrics.gap, maxLines = 2, emphasizeSelected = true)

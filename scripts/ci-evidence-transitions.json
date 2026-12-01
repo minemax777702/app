@@ -66,22 +66,30 @@
     }
   },
   "scripts/capture-ui.py": {
-    "before": "3a5760ec908c702c37c305015691858c92cdf046",
-    "after": "645a4e416a786e23c9eaf35ee1d58f42e9cec33c",
+    "before": "645a4e416a786e23c9eaf35ee1d58f42e9cec33c",
+    "after": "16c95334c6faaa424322d0ed5d46eb97aef0dcce",
     "ui": [
-      "admin-groups",
-      "group-add-member",
-      "group-create-user",
-      "group-list-edit",
       "stats-products",
       "stats-stores",
-      "stats-trend",
-      "store-custom-product",
-      "store-product-picker-no-results",
-      "store-remove-product"
+      "stats-trend"
     ],
     "unit": [],
     "alternatives": {
+      "3a5760ec908c702c37c305015691858c92cdf046": {
+        "ui": [
+          "admin-groups",
+          "group-add-member",
+          "group-create-user",
+          "group-list-edit",
+          "stats-products",
+          "stats-stores",
+          "stats-trend",
+          "store-custom-product",
+          "store-product-picker-no-results",
+          "store-remove-product"
+        ],
+        "unit": []
+      },
       "04532693b50f861235bf43d334e695dd778f1ab0": {
         "ui": [
           "stats-products",
@@ -177,10 +185,16 @@
     "unit": []
   },
   "scripts/test-capture-ui.py": {
-    "before": "6e04ba9d981cb3a7241b87fe44d4b55fa475a94f",
-    "after": "ecf69278a1d601689b54690840303e449845862a",
+    "before": "ecf69278a1d601689b54690840303e449845862a",
+    "after": "f9cc8e561500c0b636e2884782cdb601acd4315f",
     "ui": [],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "6e04ba9d981cb3a7241b87fe44d4b55fa475a94f": {
+        "ui": [],
+        "unit": []
+      }
+    }
   },
   "scripts/capture-supabase.py": {
     "before": "80ccaa0e991c8de6c194031473c5c458493dc99f",
@@ -217,6 +231,44 @@
     "unit": [
       "data",
       "cloud",
+      "ui"
+    ]
+  },
+  "app/src/main/java/com/mok/buylist/ui/FreshCutComponents.kt": {
+    "before": "e5f39d292bf971896216263337602b4e155bbad7",
+    "after": "d6e01524d4ed868721dc000e408ba9fb9fa6bd44",
+    "ui": [
+      "statistics",
+      "statistics-populated",
+      "stats-filters",
+      "stats-products",
+      "stats-stores",
+      "stats-trend",
+      "stats-products-populated",
+      "stats-stores-populated",
+      "stats-trend-populated"
+    ],
+    "unit": [
+      "root",
+      "ui"
+    ]
+  },
+  "app/src/main/java/com/mok/buylist/ui/StatsScreen.kt": {
+    "before": "ffebcfed00f00df57a96cb226103d8b469ef061d",
+    "after": "71591f3457d05f7d1c67d521f679907d9f9881a7",
+    "ui": [
+      "statistics",
+      "statistics-populated",
+      "stats-filters",
+      "stats-products",
+      "stats-stores",
+      "stats-trend",
+      "stats-products-populated",
+      "stats-stores-populated",
+      "stats-trend-populated"
+    ],
+    "unit": [
+      "root",
       "ui"
     ]
   }
