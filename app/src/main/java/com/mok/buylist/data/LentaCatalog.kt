@@ -62,7 +62,7 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     fun barcodeAliases(id: Long): Set<String> =
-        barcodeRows.value.asSequence().filter { it.productId == id && !it.deleted }.map { it.code }.toSet()
+        barcodeRows.value.asSequence().filter { it.productId == id && !it.deleted && validProductBarcode(it.code) }.map { it.code }.toSet()
 
     fun matchesBarcode(product: LentaProduct, scanned: String): Boolean =
         barcodeAliases(product.id).any { com.mok.buylist.sync.barcodeMatches(it, scanned) }
@@ -127,7 +127,7 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
         // Поисковая выдача не всегда содержит EAN. Запрашиваем карточку только при отсутствии известных кодов.
         val stored = dao.findLentaProduct(product.id)
         val known = catalogBarcode(product.ean) != null || catalogBarcode(scannedBarcode) != null ||
-            catalogBarcode(stored?.ean) != null || dao.getProductBarcodes().any { it.productId == product.id && !it.deleted }
+            catalogBarcode(stored?.ean) != null || dao.getProductBarcodes().any { it.productId == product.id && !it.deleted && validProductBarcode(it.code) }
         val enriched = if ((!known || product.isWeighted == null) && product.address.isNotBlank() && product.address == address.value) {
             try {
                 val fresh = details(product)
@@ -364,8 +364,7 @@ internal data class ProductRefreshResult(
 
 /** Допускаем те же форматы EAN/UPC, что и при сохранении алиасов каталога. */
 internal fun catalogBarcode(raw: String?): String? =
-    raw?.trim()?.takeIf { it.length in setOf(8, 12, 13, 14) &&
-        it.all { c -> c in '0'..'9' } && (it.length != 14 || validProductBarcode(it)) }
+    raw?.trim()?.takeIf(::validProductBarcode)
 
 /** Пустые поля ответа не затирают сведения, а цена сохраняет контекст своего магазина. */
 internal fun mergeLentaDetails(existing: LentaProduct, fresh: LentaProduct, updatePrice: Boolean): LentaProduct {

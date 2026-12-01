@@ -31,7 +31,7 @@ internal fun catalogWireMetadata(source: Snapshot): JsonObject {
         })
         put("links", buildJsonArray {
             s.storeProducts.forEach { p -> add(buildJsonObject {
-                put("store_id", p.storeId); put("product_key", p.productKey); put("present", true)
+                put("store_id", p.storeId); put("product_key", p.productKey); put("present", true); put("deleted", p.deleted)
             }) }
         })
         put("tombs", buildJsonArray {

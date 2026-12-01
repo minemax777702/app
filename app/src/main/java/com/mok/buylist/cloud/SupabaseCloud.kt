@@ -949,8 +949,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     merged = SharedCatalog.merge(merged, protect(cache.repository.exportSharedCatalog()))
             }
             merged = SharedCatalog.merge(Snapshot(), protect(merged))
+            // The one-time operator repair used valid stored-block zlib (78 01).
+            // Re-encode once with the app's standard compressed codec so exact
+            // digest verification can succeed across subsequent row reads.
+            val needsCanonicalCompression = baseline.payload.startsWith("eAE")
             // Repair a stale legacy write even when the effective protected catalog did not change.
-            if (merged != rawRemote) {
+            if (merged != rawRemote || needsCanonicalCompression) {
                 val data = Base64.encodeToString(SyncCodec.encode(merged), Base64.NO_WRAP)
                 require(data.length <= 8388608) { "Shared catalog size limit exceeded" }
                 check(authenticated(uid))

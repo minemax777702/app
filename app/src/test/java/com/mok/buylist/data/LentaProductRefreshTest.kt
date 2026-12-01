@@ -47,5 +47,8 @@ class LentaProductRefreshTest {
         assertNull(catalogBarcode("null"))
         assertNull(catalogBarcode("123"))
         assertNull(catalogBarcode("460707811562x"))
+        assertNull(catalogBarcode("2406601000000"))
+        assertEquals("2406601005365", catalogBarcode("2406601005365"))
+        assertNull(catalogBarcode("0000000000000"))
     }
 }

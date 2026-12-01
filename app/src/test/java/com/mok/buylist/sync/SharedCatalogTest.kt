@@ -71,4 +71,24 @@ class SharedCatalogTest {
         assertEquals("", local.products.single { it.id == 43L }.address)
         assertNull(local.products.single { it.id == 43L }.priceKopecks)
     }
+
+    @Test fun oldSupplierTemplateAndDeletedProductLinkDoNotReturn() {
+        val invalid = "2406601000000"
+        val valid = "2406601005365"
+        val carrot = lenta.copy(id = 303639, name = "Морковь", ean = invalid, isWeighted = true)
+        val orphan = StoreProduct(store.id, "lenta:135324", null, 10)
+        val priced = orphan.copy(priceKopecks = 100)
+        val unknown = orphan.copy(productKey = "lenta:999")
+        val stale = Snapshot(products = listOf(carrot),
+            productBarcodes = listOf(StoredProductBarcode(carrot.id, invalid), StoredProductBarcode(carrot.id, valid)),
+            storeProducts = listOf(orphan, unknown), tombs = listOf(SyncTomb(TombKind.PRODUCT, "135324", 20)))
+        val clean = SharedCatalog.merge(Snapshot(), stale)
+        assertEquals("", clean.products.single().ean)
+        assertEquals(listOf(valid), clean.productBarcodes.map { it.code })
+        assertEquals(listOf(unknown), clean.storeProducts)
+        assertEquals(clean, SharedCatalog.merge(clean, stale))
+        assertEquals(listOf(priced), SharedCatalog.merge(Snapshot(), stale.copy(storeProducts = listOf(priced))).storeProducts)
+        val restored = carrot.copy(id = 135324, ean = valid, updatedAt = 30)
+        assertEquals(listOf(orphan), SharedCatalog.merge(Snapshot(), stale.copy(products = listOf(restored), storeProducts = listOf(orphan))).storeProducts)
+    }
 }

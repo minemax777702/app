@@ -1298,7 +1298,8 @@ class ShoppingRepository(
         com.mok.buylist.sync.MutationClock.observe(local)
         com.mok.buylist.sync.MutationClock.observe(cleanRemote)
         val merged = SharedCatalog.merge(local, cleanRemote)
-        if (merged != SharedCatalog.merge(local, local) || enforceCatalogRedirects(local) != local) {
+        if (merged != SharedCatalog.merge(local, local) || enforceCatalogRedirects(local) != local ||
+            SharedCatalog.sanitizeLegacyResidue(local) != local) {
             writeCatalog(SharedCatalog.withLocalPrices(merged, local))
             dao.clearTombstonesByKind(TombKind.PRODUCT.code)
             dao.upsertTombstones(merged.tombs.map { Tombstone(it.kind.code, it.key, it.at) })

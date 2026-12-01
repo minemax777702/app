@@ -147,6 +147,8 @@ jobs:
             --tests com.mok.buylist.ui.SwipeCommitTest \
             --tests com.mok.buylist.ui.KeyboardDismissGestureTest \
             --tests com.mok.buylist.data.BarcodeRulesTest \
+            --tests com.mok.buylist.data.LentaProductRefreshTest \
+            --tests com.mok.buylist.sync.SharedCatalogTest \
             --tests com.mok.buylist.data.CatalogBarcodeIndexTest \
             --tests com.mok.buylist.data.StoreMergePlanTest \
             --tests com.mok.buylist.data.ProductMergePlanTest \

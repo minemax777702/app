@@ -12,7 +12,7 @@ internal fun gtinCheckDigit(payload: String): Int {
 /** EAN-8, UPC-A, EAN-13 and GTIN-14. */
 internal fun validProductBarcode(raw: String): Boolean {
     val code = raw.trim()
-    if (code.length !in setOf(8, 12, 13, 14) || !code.all { it in '0'..'9' }) return false
+    if (code.length !in setOf(8, 12, 13, 14) || !code.all { it in '0'..'9' } || code.all { it == '0' }) return false
     return gtinCheckDigit(code.dropLast(1)) == code.last().digitToInt()
 }
 
