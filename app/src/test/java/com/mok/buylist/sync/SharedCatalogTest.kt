@@ -59,6 +59,26 @@ class SharedCatalogTest {
         assertEquals(merged, SharedCatalog.merge(second, first))
     }
 
+    @Test fun concurrentOfflineEditsConvergeAfterRevisionRetry() {
+        val link = StoreProduct(store.id, "custom:${custom.id}", 100, 100)
+        val base = Snapshot(customProducts = listOf(custom), stores = listOf(store), storeProducts = listOf(link))
+        val a = base.copy(customProducts = listOf(custom.copy(name = "Новое название", updatedAt = 200)),
+            storeProducts = listOf(link.copy(priceKopecks = 200, updatedAt = 200)))
+        val b = base.copy(customProducts = listOf(custom.copy(name = "Старое изменение", updatedAt = 150)),
+            storeProducts = listOf(link.copy(priceKopecks = 300, updatedAt = 300)),
+            stores = listOf(store.copy(name = "Новый магазин", updatedAt = 250)))
+        val merged = SharedCatalog.merge(SharedCatalog.merge(base, a), b)
+        assertEquals(merged, SharedCatalog.merge(SharedCatalog.merge(base, b), a))
+        assertEquals(merged, SharedCatalog.merge(merged, a))
+        assertEquals(merged, SharedCatalog.merge(merged, b))
+        assertEquals("Новое название", merged.customProducts.single().name)
+        assertEquals("Новый магазин", merged.stores.single().name)
+        assertEquals(300L, merged.storeProducts.single().priceKopecks)
+        val deleted = b.copy(customProducts = listOf(custom.copy(deleted = true, updatedAt = 400)))
+        assertTrue(SharedCatalog.merge(merged, deleted).customProducts.single().deleted)
+        assertTrue(SharedCatalog.merge(SharedCatalog.merge(merged, deleted), a).customProducts.single().deleted)
+    }
+
     @Test fun preservesLocalLentaPriceAndAddsNewProductsWithoutForeignAddress() {
         val remote = Snapshot(products = listOf(lenta.copy(name = "Молоко обновлено", updatedAt = 200),
             lenta.copy(id = 43, address = "another address")))
