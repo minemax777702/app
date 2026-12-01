@@ -290,7 +290,7 @@
       "groups"
     ],
     "AdminCatalogPanel.kt": [
-      "profile"
+      "groups"
     ]
   },
   "files": {
@@ -311,6 +311,12 @@
     ],
     "ShoppingItemRow.kt": [
       "shopping-populated"
+    ],
+    "AdminCatalogPanel.kt": [
+      "admin-catalog-empty",
+      "admin-catalog-duplicates",
+      "admin-catalog-structure",
+      "admin-alias-create"
     ]
   },
   "declarations": {

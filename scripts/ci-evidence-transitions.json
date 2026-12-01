@@ -1,12 +1,48 @@
 {
   "scripts/ci-scope.py": {
-    "before": "6cb848a8d738a07fdab579aea893399f1fb687b4",
-    "after": "e8794b24d3a6420d5a828e3b4b009562afdcb12f",
-    "ui": [],
+    "before": "c90cc9952f38fb0919f1db53f4831e6335375749",
+    "after": "2c6b834478c529f83c46bb7c26706963c9d89da6",
+    "ui": [
+      "admin-users",
+      "admin-lists",
+      "admin-catalog-empty",
+      "admin-catalog-duplicates",
+      "admin-catalog-structure",
+      "admin-alias-create"
+    ],
     "unit": [],
     "alternatives": {
+      "e8794b24d3a6420d5a828e3b4b009562afdcb12f": {
+        "ui": [
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
+        ],
+        "unit": []
+      },
+      "6cb848a8d738a07fdab579aea893399f1fb687b4": {
+        "ui": [
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
+        ],
+        "unit": []
+      },
       "5087822bc1f9709be6fc2ba295bb19d63f6d4565": {
-        "ui": [],
+        "ui": [
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
+        ],
         "unit": []
       }
     }
@@ -18,11 +54,15 @@
     "unit": []
   },
   "scripts/test-ci-scope.py": {
-    "before": "ac087554947a2d0c97ccef89240eec5e321a25eb",
-    "after": "1314f7cd3c9d88dec11ff28e70977bcbec9176ae",
+    "before": "1314f7cd3c9d88dec11ff28e70977bcbec9176ae",
+    "after": "12b760ac2a20dee7cfe4297688578a1ffd72148e",
     "ui": [],
     "unit": [],
     "alternatives": {
+      "ac087554947a2d0c97ccef89240eec5e321a25eb": {
+        "ui": [],
+        "unit": []
+      },
       "dfbdb5ea9ef6d2e8b9d164bb40a22e9890a2ca0a": {
         "ui": [],
         "unit": []
@@ -34,51 +74,102 @@
     }
   },
   "scripts/ci-ui-dependencies.json": {
-    "before": "bc65bf80b0b23623e81b71579be2239b21451e6c",
-    "after": "1f641b45db96b3115ffeedbd46f86b441a0ba501",
+    "before": "4b5ebc396ce24be20e4d6ca2412c95edd7033e5c",
+    "after": "9bf90e0b11c54ad99742219e82436c3b306efe7c",
     "ui": [
-      "archive-populated",
-      "archive-expanded",
-      "archive-edit",
-      "archive-product-picker",
-      "receipt-print",
-      "receipt-list",
-      "receipt-review",
-      "receipt-missing",
-      "archive-barcodes",
-      "statistics-populated",
-      "stats-stores-populated",
-      "stats-products-populated",
-      "stats-trend-populated",
-      "product-detail",
-      "catalog-populated",
-      "store-detail",
-      "shopping-populated",
-      "notifications-populated",
-      "receipt-import",
-      "receipt-create-preview"
+      "admin-users",
+      "admin-lists",
+      "admin-catalog-empty",
+      "admin-catalog-duplicates",
+      "admin-catalog-structure",
+      "admin-alias-create"
     ],
     "unit": [],
     "alternatives": {
+      "1f641b45db96b3115ffeedbd46f86b441a0ba501": {
+        "ui": [
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
+        ],
+        "unit": []
+      },
+      "bc65bf80b0b23623e81b71579be2239b21451e6c": {
+        "ui": [
+          "archive-populated",
+          "archive-expanded",
+          "archive-edit",
+          "archive-product-picker",
+          "receipt-print",
+          "receipt-list",
+          "receipt-review",
+          "receipt-missing",
+          "archive-barcodes",
+          "statistics-populated",
+          "stats-stores-populated",
+          "stats-products-populated",
+          "stats-trend-populated",
+          "product-detail",
+          "catalog-populated",
+          "store-detail",
+          "shopping-populated",
+          "notifications-populated",
+          "receipt-import",
+          "receipt-create-preview",
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
+        ],
+        "unit": []
+      },
       "cd2a3558e3be1aff20bed7ade66457ba27ba9c4b": {
         "ui": [
           "receipt-import",
-          "receipt-create-preview"
+          "receipt-create-preview",
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
         ],
         "unit": []
       }
     }
   },
   "scripts/capture-ui.py": {
-    "before": "645a4e416a786e23c9eaf35ee1d58f42e9cec33c",
-    "after": "16c95334c6faaa424322d0ed5d46eb97aef0dcce",
+    "before": "16c95334c6faaa424322d0ed5d46eb97aef0dcce",
+    "after": "05821f88c92d1f3f4cb4412627a95be98b31c32c",
     "ui": [
-      "stats-products",
-      "stats-stores",
-      "stats-trend"
+      "admin-users",
+      "admin-lists",
+      "admin-catalog-empty",
+      "admin-catalog-duplicates",
+      "admin-catalog-structure",
+      "admin-alias-create"
     ],
     "unit": [],
     "alternatives": {
+      "645a4e416a786e23c9eaf35ee1d58f42e9cec33c": {
+        "ui": [
+          "stats-products",
+          "stats-stores",
+          "stats-trend",
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
+        ],
+        "unit": []
+      },
       "3a5760ec908c702c37c305015691858c92cdf046": {
         "ui": [
           "admin-groups",
@@ -90,7 +181,13 @@
           "stats-trend",
           "store-custom-product",
           "store-product-picker-no-results",
-          "store-remove-product"
+          "store-remove-product",
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
         ],
         "unit": []
       },
@@ -98,33 +195,80 @@
         "ui": [
           "stats-products",
           "stats-stores",
-          "stats-trend"
+          "stats-trend",
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
         ],
         "unit": []
       }
     }
   },
   "design/pixso-sync.json": {
-    "before": "7da180b7c2d99892948c532df4e7ada04abd81e9",
-    "after": "f5665ffece5e4ea0826dcc368bf93c584684eca6",
+    "before": "80f2148b10971fa8007f8d4c91f1c80e3411ea08",
+    "after": "0f8a15d3d3b95cd1adc791fb54725350fcc5b622",
     "ui": [
-      "receipt-review",
-      "receipt-missing",
-      "archive-barcodes",
-      "receipt-import",
-      "receipt-create-preview"
+      "admin-users",
+      "admin-lists",
+      "admin-catalog-empty",
+      "admin-catalog-duplicates",
+      "admin-catalog-structure",
+      "admin-alias-create"
     ],
     "unit": [],
     "alternatives": {
+      "f5665ffece5e4ea0826dcc368bf93c584684eca6": {
+        "ui": [
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
+        ],
+        "unit": []
+      },
+      "7da180b7c2d99892948c532df4e7ada04abd81e9": {
+        "ui": [
+          "receipt-review",
+          "receipt-missing",
+          "archive-barcodes",
+          "receipt-import",
+          "receipt-create-preview",
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
+        ],
+        "unit": []
+      },
       "3e31ec8a5e32a0c2eccdb5e6e637dd95be75093d": {
         "ui": [
           "receipt-import",
-          "receipt-create-preview"
+          "receipt-create-preview",
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
         ],
         "unit": []
       },
       "0b079d0297e26e78a32abadcb7a9cda3f3cc2490": {
-        "ui": [],
+        "ui": [
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create"
+        ],
         "unit": []
       }
     }
@@ -189,11 +333,15 @@
     "unit": []
   },
   "scripts/test-capture-ui.py": {
-    "before": "ecf69278a1d601689b54690840303e449845862a",
-    "after": "f9cc8e561500c0b636e2884782cdb601acd4315f",
+    "before": "f9cc8e561500c0b636e2884782cdb601acd4315f",
+    "after": "d86489359a41ffa04c702a389d4fd8520fd86efa",
     "ui": [],
     "unit": [],
     "alternatives": {
+      "ecf69278a1d601689b54690840303e449845862a": {
+        "ui": [],
+        "unit": []
+      },
       "6e04ba9d981cb3a7241b87fe44d4b55fa475a94f": {
         "ui": [],
         "unit": []

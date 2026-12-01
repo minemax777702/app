@@ -19,6 +19,7 @@ records = []
 theme = "light"
 SELECTED = set(filter(None, os.getenv("CAPTURE_SCREENS", "").split(","))) or None
 AUTHENTICATED = set()
+ADMIN_CAPTURE_SCENARIOS = ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create"]
 
 
 def capture_themes():
@@ -576,6 +577,45 @@ def fill_field(index, value):
     shell("input", "text", value)
     return True
 
+
+def capture_admin_scenario(name):
+    start()
+    section = "Пользователи" if name == "admin-users" else "Списки" if name == "admin-lists" else "Каталог"
+    if not (tap_action("Профиль") and tap_action("Администрирование") and tap_action(section)):
+        return fixture_failure(name, "Administrative section unavailable: " + section)
+    if name == "admin-users":
+        if wait_visible("Поиск пользователей", attempts=16):
+            return capture_exact(name, ("Поиск пользователей", "Алексей", "Мария"))
+    elif name == "admin-lists":
+        if wait_visible("Поиск списков", attempts=16):
+            return capture_exact(name, ("Поиск списков", "Покупки на неделю"))
+    elif wait_visible("Обновить", attempts=24):
+        if name == "admin-alias-create":
+            if tap_action("Добавить соответствие"):
+                return capture_exact(name, ("Новое соответствие", "Название продавца", "Выберите магазин"))
+        elif name == "admin-catalog-structure":
+            if tap_action("Структура") and wait_visible("Нормализованный каталог", attempts=16):
+                return capture_exact(name, ("Нормализованный каталог", "Исходная ревизия", "Активные товары"))
+        else:
+            duplicates = name == "admin-catalog-duplicates"
+            hint = "Поиск дубликатов" if duplicates else "Поиск продавцов"
+            empty = "Дубликаты не найдены" if duplicates else "Соответствия не найдены"
+            if (not duplicates or tap_action("Дубликаты")) and wait_visible(hint):
+                if fill_field(0, "zzzznotfound") and wait_visible("zzzznotfound"):
+                    shell("input", "keyevent", "KEYCODE_ENTER")
+                    ime = shell("dumpsys", "input_method")
+                    if re.search(r"mInputShown=true|mIsInputViewShown=true|isInputViewShown=true", ime):
+                        back()
+                    return capture_exact(name, ("zzzznotfound", empty))
+    fixture_failure(name, "Administrative capture context unavailable")
+
+
+def capture_admin_routes():
+    for name in ADMIN_CAPTURE_SCENARIOS:
+        if wants(name):
+            capture_admin_scenario(name)
+
+
 def capture_authenticated():
     # Start from the actual first-run login sheet, not the profile navigation.
     shell("pm", "clear", PKG)
@@ -742,6 +782,8 @@ def capture_authenticated():
                 if wants(name):
                     route(name, (tab,), (expected,))
 
+    capture_admin_routes()
+
 
 def main():
     # The emulator is disposable. No production credentials or account mutations.
@@ -769,7 +811,7 @@ def main():
             else:
                 globals()["theme"] = mode
                 shell("cmd", "uimode", "night", "yes" if mode == "dark" else "no")
-            if FIXTURE and wants("login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import", "receipt-create-preview", "profile-admin-receipt-api", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"):
+            if FIXTURE and wants(*ADMIN_CAPTURE_SCENARIOS, "login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import", "receipt-create-preview", "profile-admin-receipt-api", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"):
                 capture_authenticated()
         except (subprocess.SubprocessError, ET.ParseError, RuntimeError, ValueError) as e:
             records.append(dict(theme=mode, screen="capture-error", status="error", reason=str(e)))
@@ -782,12 +824,13 @@ def main():
                          "group-remove-member-confirm", "group-create-user",
                          "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list",
                          "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import", "receipt-create-preview", "profile-admin-receipt-api"})
+        required.update(ADMIN_CAPTURE_SCENARIOS)
     if SELECTED is not None and not SELECTED <= required:
         raise SystemExit("Unknown selected capture scenario")
     selected = required if SELECTED is None else SELECTED
     records[:] = [r for r in records if r["screen"] in selected or r["status"] == "error"]
     captured = {(r["theme"], r["screen"]) for r in records if r["status"] == "captured"}
-    auth_required = FIXTURE and bool(selected & {"login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import", "receipt-create-preview", "profile-admin-receipt-api", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"})
+    auth_required = FIXTURE and bool(selected & (set(ADMIN_CAPTURE_SCENARIOS) | {"login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product", "archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import", "receipt-create-preview", "profile-admin-receipt-api", "statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"}))
     auth_complete = AUTHENTICATED == set(themes)
     scope_complete = (not auth_required or auth_complete) and all((mode, screen) in captured for mode in themes for screen in selected) and len(records) == len(themes) * len(selected) and all(r["status"] == "captured" for r in records)
     coverage_complete = scope_complete and selected == required and auth_complete

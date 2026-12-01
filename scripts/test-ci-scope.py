@@ -1,5 +1,6 @@
 """Scope planner regression tests; no Android or remote API needed."""
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import unittest
@@ -37,6 +38,12 @@ class ScopeTests(unittest.TestCase):
         self.assertTrue(new <= scope.AUTH)
         self.assertTrue(new <= set(scope.NEW_SCENARIOS))
         self.assertTrue(new <= set(scope.CONFIG["domains"]["archive_write"]["ui"]))
+
+    def test_new_admin_routes_match_registry_and_auth_scope(self):
+        admin = set(["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create"])
+        self.assertTrue(admin <= scope.SCENARIOS and admin <= scope.AUTH and admin <= set(scope.NEW_SCENARIOS))
+        registry = json.loads((Path(__file__).parent.parent / 'design/pixso-sync.json').read_text(encoding='utf-8'))
+        self.assertEqual({row['key'] for row in registry['screens']}, {theme+'/'+name for theme in ('light', 'dark') for name in scope.SCENARIOS})
 
     def test_legacy_partial_manifest_retains_only_complete_groups(self):
         rows = [{"theme": t, "screen": n, "status": "captured"}

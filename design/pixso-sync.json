@@ -4555,6 +4555,240 @@
       "target_key": "receipt-create-preview",
       "theme_mode": "24:7544",
       "last_verified": null
+    },
+    {
+      "key": "light/admin-users",
+      "screen": "admin-users",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5416",
+      "section_id": "7:2565",
+      "position": {
+        "x": 1412,
+        "y": 92
+      },
+      "target_key": "admin-users",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null
+    },
+    {
+      "key": "dark/admin-users",
+      "screen": "admin-users",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5416",
+      "section_id": "7:2565",
+      "position": {
+        "x": 1412,
+        "y": 92
+      },
+      "target_key": "admin-users",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null
+    },
+    {
+      "key": "light/admin-lists",
+      "screen": "admin-lists",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5657",
+      "section_id": "7:2565",
+      "position": {
+        "x": 1872,
+        "y": 92
+      },
+      "target_key": "admin-lists",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null
+    },
+    {
+      "key": "dark/admin-lists",
+      "screen": "admin-lists",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5657",
+      "section_id": "7:2565",
+      "position": {
+        "x": 1872,
+        "y": 92
+      },
+      "target_key": "admin-lists",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null
+    },
+    {
+      "key": "light/admin-catalog-empty",
+      "screen": "admin-catalog-empty",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5910",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "target_key": "admin-catalog",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Продавцы без результатов"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-catalog-empty",
+      "screen": "admin-catalog-empty",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5910",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "target_key": "admin-catalog",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Продавцы без результатов"
+        }
+      }
+    },
+    {
+      "key": "light/admin-catalog-duplicates",
+      "screen": "admin-catalog-duplicates",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5910",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "target_key": "admin-catalog",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-catalog-duplicates",
+      "screen": "admin-catalog-duplicates",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5910",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "target_key": "admin-catalog",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты"
+        }
+      }
+    },
+    {
+      "key": "light/admin-catalog-structure",
+      "screen": "admin-catalog-structure",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5910",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "target_key": "admin-catalog",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Структура"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-catalog-structure",
+      "screen": "admin-catalog-structure",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5910",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "target_key": "admin-catalog",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Структура"
+        }
+      }
+    },
+    {
+      "key": "light/admin-alias-create",
+      "screen": "admin-alias-create",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5068",
+      "section_id": "7:2565",
+      "position": {
+        "x": 3252,
+        "y": 92
+      },
+      "target_key": "admin-alias-create",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null
+    },
+    {
+      "key": "dark/admin-alias-create",
+      "screen": "admin-alias-create",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5068",
+      "section_id": "7:2565",
+      "position": {
+        "x": 3252,
+        "y": 92
+      },
+      "target_key": "admin-alias-create",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null
     }
   ],
   "structure_status": "shared_theme_modes_and_state_aliases",
@@ -4571,12 +4805,12 @@
     "artifact_id": 15256786979
   },
   "inventory_check": {
-    "canonical_frames": 54,
-    "capture_keys": 124,
+    "canonical_frames": 59,
+    "capture_keys": 136,
     "pages": 4,
     "theme_modes": 2,
     "status": "draft",
-    "note": "Four new administration targets registered as capture_pending. Existing CI capture contract remains unchanged."
+    "note": "Six new real administration capture routes; remaining populated catalog and MCP states need deterministic fixtures. No visual parity claimed."
   },
   "layout_audit": {
     "source": "beta-ui-157",
@@ -5357,7 +5591,9 @@
         "values": [
           "Продавцы",
           "Дубликаты",
-          "Структура"
+          "Структура",
+          "Дубликаты с результатами",
+          "Продавцы без результатов"
         ]
       }
     },
@@ -5382,6 +5618,71 @@
         "visual_parity_verified": false,
         "android_capture_pending": true
       }
+    },
+    {
+      "key": "admin-alias-create",
+      "frame_id": "79:5068",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "section_id": "7:2565",
+      "position": {
+        "x": 3252,
+        "y": 92
+      },
+      "status": "draft",
+      "capture_pending": true
+    },
+    {
+      "key": "admin-alias-edit",
+      "frame_id": "79:5251",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "section_id": "7:2565",
+      "position": {
+        "x": 3712,
+        "y": 92
+      },
+      "status": "draft",
+      "capture_pending": true
+    },
+    {
+      "key": "admin-merge-stores",
+      "frame_id": "79:5438",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "section_id": "7:2565",
+      "position": {
+        "x": 4172,
+        "y": 92
+      },
+      "status": "draft",
+      "capture_pending": true
+    },
+    {
+      "key": "admin-merge-products",
+      "frame_id": "79:5652",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "section_id": "7:2565",
+      "position": {
+        "x": 4632,
+        "y": 92
+      },
+      "status": "draft",
+      "capture_pending": true
+    },
+    {
+      "key": "admin-mcp-result",
+      "frame_id": "79:5866",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "section_id": "7:2565",
+      "position": {
+        "x": 5092,
+        "y": 92
+      },
+      "status": "draft",
+      "capture_pending": true
     }
   ],
   "theme_collection": {
@@ -5608,22 +5909,59 @@
       "id": "78:6792",
       "instance": "78:6793",
       "variant": "Tab",
-      "count": 3,
+      "count": 5,
       "compose": "AdminCatalogPanel",
       "status": "draft",
       "variants": {
         "Продавцы": "78:6091",
         "Дубликаты": "78:6339",
-        "Структура": "78:6558"
+        "Структура": "78:6558",
+        "Дубликаты с результатами": "79:4989",
+        "Продавцы без результатов": "79:5024"
       },
       "note": "Editable source-based variants; sample data and exact Android geometry require new captures."
+    },
+    "catalog_merge_sheet": {
+      "id": "79:8732",
+      "count": 6,
+      "compose": "AdminCatalogPanel",
+      "variant_axes": [
+        "Kind",
+        "State"
+      ],
+      "status": "draft",
+      "variants": {
+        "Магазины": {
+          "Check": "79:8542",
+          "Preview": "79:8565",
+          "Conflict": "79:8589"
+        },
+        "Товары": {
+          "Check": "79:8637",
+          "Preview": "79:8660",
+          "Conflict": "79:8684"
+        }
+      }
+    },
+    "mcp_result": {
+      "id": "79:8521",
+      "count": 3,
+      "instance": "79:8522",
+      "variant": "Tab",
+      "compose": "McpDiagnosticPanel",
+      "status": "draft",
+      "variants": {
+        "Поля": "79:5955",
+        "JSON": "79:6811",
+        "Запрос": "79:7666"
+      }
     }
   },
   "optimization": {
     "date": "2026-11-28",
-    "canonical_frames": 54,
-    "capture_keys": 124,
-    "distinct_capture_states": 62,
+    "canonical_frames": 59,
+    "capture_keys": 136,
+    "distinct_capture_states": 68,
     "removed_duplicate_frames": 39,
     "removed_archive_page_ids": [
       "2:37",

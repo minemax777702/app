@@ -31,6 +31,14 @@ class CaptureTests(unittest.TestCase):
             self.assertFalse(capture.wants("archive-expanded"))
             self.assertFalse(capture.wants("store-product-picker", "store-product-price"))
 
+    def test_admin_capture_selection_is_independent(self):
+        names = capture.ADMIN_CAPTURE_SCENARIOS
+        self.assertEqual(len(names), len(set(names)))
+        with patch.object(capture, "SELECTED", {"admin-catalog-structure"}):
+            with patch.object(capture, "capture_admin_scenario") as run:
+                capture.capture_admin_routes()
+            run.assert_called_once_with("admin-catalog-structure")
+
     def test_action_target_ignores_matching_edit_field(self):
         root = ET.Element("hierarchy")
         ET.SubElement(root, "node", {"package": capture.PKG, "class": "android.widget.EditText",
