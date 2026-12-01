@@ -152,6 +152,7 @@ jobs:
             --tests com.mok.buylist.data.ProductMergePlanTest \
             --tests com.mok.buylist.cloud.CatalogProjectionPayloadTest \
             --tests com.mok.buylist.cloud.CatalogWireFeedTest \
+            --tests com.mok.buylist.cloud.CatalogRelationalTest \
             --tests com.mok.buylist.data.ReceiptNormalizationTest \
             --tests com.mok.buylist.sync.ProductBarcodeDecoderTest \
             --tests com.mok.buylist.sync.BarcodeFrameConfirmationTest \

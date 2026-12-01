@@ -401,15 +401,33 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             check(requireCatalogAdmin() == uid)
             val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
             val revision = row.getValue("revision").jsonPrimitive.long
-            val snapshot = protectedCatalog(row.string("payload").orEmpty(), uid)
+            val encoded = row.string("payload").orEmpty()
+            val snapshot = protectedCatalog(encoded, uid)
             val payload = catalogProjectionPayload(snapshot)
             check(requireCatalogAdmin() == uid)
-            val saved = sessionRpc("refresh_catalog_projection", buildJsonObject {
-                put("expected_revision", revision); put("source_rows", payload)
+            val saved = sessionRpc("prepare_catalog_relational", buildJsonObject {
+                put("expected_revision", revision); put("expected_digest", catalogPayloadDigest(encoded))
+                put("source_rows", payload); put("wire_meta", catalogWireMetadata(snapshot))
             }).trim().toBooleanStrict()
             check(saved) { "Каталог изменился. Повторите перенос." }
             check(requireCatalogAdmin() == uid)
         }
+    }
+
+    internal suspend fun adminCatalogCutoverReport(): CatalogCutoverReport {
+        val uid = requireCatalogAdmin()
+        val row = Json.parseToJsonElement(sessionRpc("catalog_cutover_report")).jsonObject
+        val report = CatalogCutoverReport.fromJson(row, false)
+        val verified = if (report.metadataCurrent && report.issues.isEmpty()) {
+            val response = Json.parseToJsonElement(sessionRpc("read_catalog_hybrid", buildJsonObject {
+                put("since_revision", -1L); put("since_digest", "")
+            })).jsonObject
+            response["mode"]?.jsonPrimitive?.content == "rows" &&
+                response["revision"]?.jsonPrimitive?.long == row["revision"]?.jsonPrimitive?.long &&
+                runCatching { acceptCatalogFeed(null, response) }.isSuccess
+        } else false
+        check(requireCatalogAdmin() == uid)
+        return report.copy(verified = verified)
     }
 
     suspend fun adminCatalogDirectory(): com.mok.buylist.data.CatalogAdminDirectory {
@@ -886,19 +904,18 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun readCatalogRemote(uid: String): CatalogRemote {
         check(authenticated(uid))
         val cached = loadCatalogBaseline(uid)
-        suspend fun request(baseline: CatalogRemote?): CatalogRemote {
-            val response = Json.parseToJsonElement(sessionRpc("read_catalog_feed", buildJsonObject {
+        suspend fun request(baseline: CatalogRemote?, relational: Boolean): CatalogRemote {
+            val response = Json.parseToJsonElement(sessionRpc(if (relational) "read_catalog_hybrid" else "read_catalog_feed", buildJsonObject {
                 put("since_revision", baseline?.revision ?: -1L)
                 put("since_digest", baseline?.digest.orEmpty())
             })).jsonObject
             return acceptCatalogFeed(baseline, response).also { decodeCatalogWire(it.payload) }
         }
-        val result = try { request(cached) }
+        val result = try { request(cached, true) }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) {
-            if (cached == null) throw e
+        catch (_: Exception) {
             check(authenticated(uid))
-            request(null)
+            request(null, false)
         }
         check(authenticated(uid))
         if (result != cached) saveCatalogBaseline(uid, result)
@@ -940,11 +957,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 val changes = catalogProjectionDelta(rawRemote, merged)
                 // An invalid/noncanonical legacy baseline must not prevent a normal write.
                 val patch = runCatching { catalogWirePatch(rawRemote, merged) }.getOrNull()
-                val response = Json.parseToJsonElement(sessionRpc("commit_catalog_feed", buildJsonObject {
+                val response = Json.parseToJsonElement(sessionRpc("commit_catalog_relational", buildJsonObject {
                     put("expected_revision", revision)
                     put("next_payload", data)
                     put("changes", changes)
                     put("row_patch", patch ?: JsonNull)
+                    put("wire_meta", catalogWireMetadataDelta(rawRemote, merged))
                 })).jsonPrimitive.content
                 when (response) {
                     "conflict" -> return@repeat

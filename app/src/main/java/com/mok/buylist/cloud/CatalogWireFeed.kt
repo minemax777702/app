@@ -87,6 +87,7 @@ internal fun acceptCatalogFeed(cached: CatalogRemote?, response: JsonObject): Ca
     require(revision >= 0)
     val result = when (response.getValue("mode").jsonPrimitive.content) {
         "full" -> CatalogRemote(revision, response.getValue("payload").jsonPrimitive.content)
+        "rows" -> CatalogRemote(revision, encodeCatalogWire(decodeRelationalCatalog(response.getValue("rows").jsonObject)))
         "unchanged" -> requireNotNull(cached).also { require(it.revision == revision) }
         "delta" -> {
             var current = requireNotNull(cached)

@@ -27,9 +27,13 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     var merge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
     var productMerge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
     var projection by remember { mutableStateOf<com.mok.buylist.cloud.CatalogProjectionStatus?>(null) }
+    var cutover by remember { mutableStateOf<com.mok.buylist.cloud.CatalogCutoverReport?>(null) }
     suspend fun reload() {
         directory = cloud.adminCatalogDirectory()
         projection = try { cloud.adminCatalogProjectionStatus() }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
+        cutover = try { cloud.adminCatalogCutoverReport() }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { null }
     }
@@ -73,7 +77,23 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                 FreshCutDetailLine("Цены", status.prices.toString())
                 FreshCutDetailLine("Записи для проверки", status.issues.toString())
             }
-            Text("Проверочная структура. Старый каталог пока остаётся источником данных.", color = p.textSecondary, style = UiTextStyles.caption)
+            val readiness = cutover
+            Text(when {
+                readiness == null -> "Проверка перехода недоступна"
+                readiness.verified -> "Чтение из таблиц проверено. Совместимый снимок сохранён."
+                !readiness.metadataCurrent -> "Требуется подготовка структуры"
+                readiness.issues.isNotEmpty() -> "Переход заблокирован проблемными записями"
+                else -> "Требуется проверка совпадения данных"
+            }, color = if (readiness?.verified == true) p.text else p.textSecondary, style = UiTextStyles.bodySmall)
+            readiness?.issues?.forEach { problem ->
+                Text(when (problem.type) {
+                    "invalid_barcode_claim" -> "Некорректный штрихкод"
+                    "orphan_store_product" -> "Связь без товара или магазина"
+                    "ambiguous_gtin" -> "Неоднозначный штрихкод"
+                    else -> "Запись требует проверки"
+                }, color = p.error, style = UiTextStyles.bodySmall)
+                Text(problem.key, color = p.textSecondary, style = UiTextStyles.caption)
+            }
             FreshCutSecondaryButton("Перенести актуальный каталог", {
                 perform { cloud.adminRefreshCatalogProjection(); reload() }
             }, enabled = !busy)
