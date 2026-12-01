@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "date": "2026-12-01",
+  "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+  "pixso_file_key": "4T8MYI6qqkQjlqe3MKJY7Q",
+  "sources": [
+    {
+      "commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+      "run_id": 46627786712,
+      "artifact_id": 15480190202,
+      "version": "1.2.0-beta.1430",
+      "scenarios": 68
+    },
+    {
+      "commit": "636b6dded925e658052eec06345c7e42a691675b",
+      "run_id": 46623628299,
+      "artifact_id": 15475223018,
+      "version": "1.2.0-beta.1429",
+      "scenarios": 11,
+      "reused": [
+        "admin-alias-create",
+        "admin-alias-edit",
+        "admin-catalog",
+        "admin-catalog-duplicates",
+        "admin-catalog-duplicates-found",
+        "admin-catalog-empty",
+        "admin-catalog-structure",
+        "admin-merge-products",
+        "admin-merge-products-preview",
+        "admin-merge-stores",
+        "admin-merge-stores-conflict"
+      ]
+    }
+  ],
+  "android": {
+    "theme": "light",
+    "scenario_count": 79,
+    "passed": 79,
+    "fresh": 68,
+    "reused": 11,
+    "png_sha256_checked": 79,
+    "device": "1080x2400, 420 dpi, API 35"
+  },
+  "pixso": {
+    "canonical_frames": 59,
+    "found": 59,
+    "pages": 4,
+    "unregistered_full_size_frames": 0,
+    "variant_scenarios_checked": 30,
+    "variant_scenarios_passed": 30,
+    "dark_control_exports_checked": true
+  },
+  "text_control": {
+    "scenario_count": 79,
+    "anchors": 236,
+    "matched": 236,
+    "vertical_tolerance_dp": 5,
+    "font_tolerance_sp": 0.5,
+    "method": "235/236 in repeat pass; final remaining group-detail Save corrected from -11 dp to y=831.1855 dp and font=16 sp, independently read back. Two earlier anchor selections replaced by visible foreground / actual PNG content: archive-product-picker and receipt-list.",
+    "pixel_parity_verified": false
+  },
+  "changes": [
+    "Administration directory and editor geometry; catalog sellers, duplicate groups, structure and merge sheets; MCP form and scrolled response variants.",
+    "Bottom-anchored shared variants for store product picker, group confirmation and group member creation.",
+    "Statistics and archive receipt layout, store product row geometry, profile avatar, theme bindings, store add and receipt secondary button styling."
+  ],
+  "limitations": [
+    "This is a representative text-position and font-size check, not a pixel-by-pixel comparison, and not an exhaustive check of every visible layer.",
+    "No current Android dark captures; Pixso dark control exports only.",
+    "Store successful preview and product merge conflict remain design variants without their own Android capture scenarios.",
+    "The Android code and production database were not changed; existing baseline and last_verified values are not advanced."
+  ]
+}

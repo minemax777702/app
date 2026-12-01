@@ -63,7 +63,17 @@
       },
       "previous_frame_id": "3:6672",
       "target_key": "shopping",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/shopping",
@@ -145,7 +155,17 @@
       },
       "previous_frame_id": "3:6717",
       "target_key": "shopping-populated",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/shopping-populated",
@@ -227,7 +247,17 @@
       },
       "previous_frame_id": "3:6804",
       "target_key": "catalog",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/catalog",
@@ -314,7 +344,17 @@
       },
       "previous_frame_id": "9:2802",
       "target_key": "catalog-populated",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/catalog-populated",
@@ -407,7 +447,17 @@
       },
       "previous_frame_id": "9:2676",
       "target_key": "stores",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/stores",
@@ -511,7 +561,17 @@
       },
       "previous_frame_id": "9:3088",
       "target_key": "product-detail",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/product-detail",
@@ -623,7 +683,17 @@
       },
       "previous_frame_id": "16:3529",
       "target_key": "archive",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/archive",
@@ -722,7 +792,17 @@
       },
       "previous_frame_id": "16:3639",
       "target_key": "archive-populated",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/archive-populated",
@@ -814,7 +894,17 @@
       },
       "previous_frame_id": "9:3316",
       "target_key": "archive-expanded",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/archive-expanded",
@@ -919,6 +1009,16 @@
         "App / Statistics tabs": {
           "Tab": "Обзор"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -1032,6 +1132,16 @@
         "App / Statistics content": {
           "Tab": "Обзор с ценами"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -1145,6 +1255,16 @@
         "App / Statistics tabs": {
           "Tab": "Магазины"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -1263,6 +1383,16 @@
         "App / Statistics tabs": {
           "Tab": "Товары"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -1381,6 +1511,16 @@
         "App / Statistics tabs": {
           "Tab": "Динамика"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -1498,6 +1638,16 @@
         "App / Statistics tabs": {
           "Tab": "Обзор"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -1597,7 +1747,17 @@
       },
       "previous_frame_id": "3:6848",
       "target_key": "profile",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/profile",
@@ -1684,7 +1844,17 @@
       },
       "previous_frame_id": "3:6918",
       "target_key": "authenticated",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/authenticated",
@@ -1778,7 +1948,17 @@
       },
       "previous_frame_id": "20:5685",
       "target_key": "welcome",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/welcome",
@@ -1873,7 +2053,17 @@
       },
       "previous_frame_id": "20:5853",
       "target_key": "registration",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/registration",
@@ -1966,7 +2156,17 @@
       },
       "previous_frame_id": "20:3509",
       "target_key": "account",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/account",
@@ -2058,7 +2258,17 @@
       },
       "previous_frame_id": "20:3641",
       "target_key": "account-registration",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/account-registration",
@@ -2152,7 +2362,17 @@
       },
       "previous_frame_id": "20:6011",
       "target_key": "welcome",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/login-form",
@@ -2246,7 +2466,17 @@
       },
       "previous_frame_id": "20:6179",
       "target_key": "add",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/add",
@@ -2339,7 +2569,17 @@
       },
       "previous_frame_id": "20:6357",
       "target_key": "custom-product",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/custom-product",
@@ -2433,7 +2673,17 @@
       },
       "previous_frame_id": "20:3377",
       "target_key": "notifications",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/notifications",
@@ -2527,7 +2777,17 @@
       },
       "previous_frame_id": "23:4537",
       "target_key": "theme",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/theme",
@@ -2621,7 +2881,17 @@
       },
       "previous_frame_id": "23:4769",
       "target_key": "backup",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/backup",
@@ -2715,7 +2985,17 @@
       },
       "previous_frame_id": "23:4989",
       "target_key": "updates",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/updates",
@@ -2808,7 +3088,17 @@
       },
       "previous_frame_id": "20:5269",
       "target_key": "security",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/security",
@@ -2903,7 +3193,17 @@
       },
       "previous_frame_id": "20:4175",
       "target_key": "cloud-groups",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/cloud-groups",
@@ -3003,6 +3303,16 @@
         "App / Group detail sheet": {
           "State": "Detail"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3108,6 +3418,16 @@
         "App / Group member sheet": {
           "State": "Add"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3218,7 +3538,17 @@
         "light_export": true,
         "dark_export": true,
         "visual_parity_verified": false,
-        "android_capture_pending": true
+        "android_capture_pending": false
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3336,7 +3666,17 @@
         "light_export": true,
         "dark_export": true,
         "visual_parity_verified": false,
-        "android_capture_pending": true
+        "android_capture_pending": false
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3453,7 +3793,17 @@
         "light_export": true,
         "dark_export": true,
         "visual_parity_verified": false,
-        "android_capture_pending": true
+        "android_capture_pending": false
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3534,6 +3884,16 @@
         "App / Store detail": {
           "State": "Populated"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3578,6 +3938,16 @@
         "App / Store product picker": {
           "State": "Populated"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3617,7 +3987,17 @@
       "target_key": "store-product-price",
       "theme_mode": "2:0",
       "status": "draft",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/store-product-price",
@@ -3651,7 +4031,17 @@
       "target_key": "store-custom-product",
       "theme_mode": "2:0",
       "status": "draft",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/store-custom-product",
@@ -3685,7 +4075,17 @@
       "target_key": "store-edit",
       "theme_mode": "2:0",
       "status": "draft",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/store-edit",
@@ -3719,7 +4119,17 @@
       "target_key": "store-remove-product",
       "theme_mode": "2:0",
       "status": "draft",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/store-remove-product",
@@ -3758,6 +4168,16 @@
         "App / Store detail": {
           "State": "Empty"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3805,6 +4225,16 @@
         "App / Store product picker": {
           "State": "Empty"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3852,6 +4282,16 @@
         "App / Store product picker": {
           "State": "No results"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3899,6 +4339,16 @@
         "App / Statistics content": {
           "Tab": "Магазины с ценами"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3924,6 +4374,16 @@
         "App / Statistics content": {
           "Tab": "Товары с ценами"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3949,6 +4409,16 @@
         "App / Statistics content": {
           "Tab": "Динамика с ценами"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3971,6 +4441,16 @@
         "App / Group detail sheet": {
           "State": "Remove member"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -3993,6 +4473,16 @@
         "App / Group member sheet": {
           "State": "Create user"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -4129,7 +4619,17 @@
         "y": 92
       },
       "target_key": "group-list-edit",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/group-list-edit",
@@ -4163,7 +4663,17 @@
         "y": 92
       },
       "target_key": "notifications-populated",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/notifications-populated",
@@ -4197,7 +4707,17 @@
       "theme": "light",
       "target_key": "archive-edit",
       "theme_mode": "2:0",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/archive-edit",
@@ -4231,7 +4751,17 @@
       "theme": "light",
       "target_key": "archive-product-picker",
       "theme_mode": "2:0",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/archive-product-picker",
@@ -4265,7 +4795,17 @@
       "theme": "light",
       "target_key": "receipt-create",
       "theme_mode": "2:0",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/receipt-create",
@@ -4299,7 +4839,17 @@
       "theme": "light",
       "target_key": "receipt-print",
       "theme_mode": "2:0",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/receipt-print",
@@ -4333,7 +4883,17 @@
       "theme": "light",
       "target_key": "receipt-list",
       "theme_mode": "2:0",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/receipt-list",
@@ -4367,7 +4927,17 @@
       "theme": "light",
       "target_key": "profile-admin-receipt-api",
       "theme_mode": "2:0",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/profile-admin-receipt-api",
@@ -4401,7 +4971,17 @@
       "theme": "light",
       "target_key": "receipt-review",
       "theme_mode": "2:0",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/receipt-review",
@@ -4435,7 +5015,17 @@
       "theme": "light",
       "target_key": "receipt-missing",
       "theme_mode": "2:0",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/receipt-missing",
@@ -4469,7 +5059,17 @@
       "theme": "light",
       "target_key": "archive-barcodes",
       "theme_mode": "2:0",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/archive-barcodes",
@@ -4503,7 +5103,17 @@
       "theme": "light",
       "target_key": "receipt-import",
       "theme_mode": "2:0",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/receipt-import",
@@ -4537,7 +5147,17 @@
       "theme": "light",
       "target_key": "receipt-create-preview",
       "theme_mode": "2:0",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/receipt-create-preview",
@@ -4571,7 +5191,17 @@
       "target_key": "admin-users",
       "theme_mode": "2:0",
       "status": "draft",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/admin-users",
@@ -4605,7 +5235,17 @@
       "target_key": "admin-lists",
       "theme_mode": "2:0",
       "status": "draft",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/admin-lists",
@@ -4644,6 +5284,16 @@
         "App / Admin catalog content": {
           "Tab": "Продавцы без результатов"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "capture_version": "1.2.0-beta.1429",
+        "artifact_id": 15475223018,
+        "run_id": 46623628299,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -4688,6 +5338,16 @@
         "App / Admin catalog content": {
           "Tab": "Дубликаты"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "capture_version": "1.2.0-beta.1429",
+        "artifact_id": 15475223018,
+        "run_id": 46623628299,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -4732,6 +5392,16 @@
         "App / Admin catalog content": {
           "Tab": "Структура"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "capture_version": "1.2.0-beta.1429",
+        "artifact_id": 15475223018,
+        "run_id": 46623628299,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -4771,7 +5441,17 @@
       "target_key": "admin-alias-create",
       "theme_mode": "2:0",
       "status": "draft",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "capture_version": "1.2.0-beta.1429",
+        "artifact_id": 15475223018,
+        "run_id": 46623628299,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/admin-alias-create",
@@ -4810,6 +5490,16 @@
         "App / Admin catalog content": {
           "Tab": "Продавцы"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "capture_version": "1.2.0-beta.1429",
+        "artifact_id": 15475223018,
+        "run_id": 46623628299,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -4854,6 +5544,16 @@
         "App / Admin catalog content": {
           "Tab": "Дубликаты с результатами"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "capture_version": "1.2.0-beta.1429",
+        "artifact_id": 15475223018,
+        "run_id": 46623628299,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -4893,7 +5593,17 @@
       "target_key": "admin-alias-edit",
       "theme_mode": "2:0",
       "status": "draft",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "capture_version": "1.2.0-beta.1429",
+        "artifact_id": 15475223018,
+        "run_id": 46623628299,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/admin-alias-edit",
@@ -4936,6 +5646,16 @@
           "Kind": "Магазины",
           "State": "Check"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "capture_version": "1.2.0-beta.1429",
+        "artifact_id": 15475223018,
+        "run_id": 46623628299,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -4988,6 +5708,16 @@
           "Kind": "Магазины",
           "State": "Conflict"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "capture_version": "1.2.0-beta.1429",
+        "artifact_id": 15475223018,
+        "run_id": 46623628299,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -5040,6 +5770,16 @@
           "Kind": "Товары",
           "State": "Check"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "capture_version": "1.2.0-beta.1429",
+        "artifact_id": 15475223018,
+        "run_id": 46623628299,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -5092,6 +5832,16 @@
           "Kind": "Товары",
           "State": "Preview"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "capture_version": "1.2.0-beta.1429",
+        "artifact_id": 15475223018,
+        "run_id": 46623628299,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -5135,7 +5885,17 @@
       "target_key": "admin-mcp",
       "theme_mode": "2:0",
       "status": "draft",
-      "last_verified": null
+      "last_verified": null,
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
+      }
     },
     {
       "key": "dark/admin-mcp",
@@ -5174,6 +5934,16 @@
         "App / MCP result": {
           "Tab": "Поля"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -5218,6 +5988,16 @@
         "App / MCP result": {
           "Tab": "JSON"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -5262,6 +6042,16 @@
         "App / MCP result": {
           "Tab": "Запрос"
         }
+      },
+      "latest_control_review": {
+        "date": "2026-12-01",
+        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+        "capture_version": "1.2.0-beta.1430",
+        "artifact_id": 15480190202,
+        "run_id": 46627786712,
+        "representative_text_control_passed": true,
+        "visual_parity_verified": false
       }
     },
     {
@@ -5295,10 +6085,36 @@
     "components": 84
   },
   "latest_capture": {
-    "version": "beta-ui-157",
-    "commit": "cb27040ae9ce0e6f10dd2ffc24e4a78e9acaa7bd",
-    "run_id": 46127272057,
-    "artifact_id": 15256786979
+    "commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+    "run_id": 46627786712,
+    "artifact_id": 15480190202,
+    "version": "1.2.0-beta.1430",
+    "scenarios": 68,
+    "capture_themes": [
+      "light"
+    ],
+    "reused_sources": [
+      {
+        "commit": "636b6dded925e658052eec06345c7e42a691675b",
+        "run_id": 46623628299,
+        "artifact_id": 15475223018,
+        "version": "1.2.0-beta.1429",
+        "scenarios": 11,
+        "reused": [
+          "admin-alias-create",
+          "admin-alias-edit",
+          "admin-catalog",
+          "admin-catalog-duplicates",
+          "admin-catalog-duplicates-found",
+          "admin-catalog-empty",
+          "admin-catalog-structure",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict"
+        ]
+      }
+    ]
   },
   "inventory_check": {
     "canonical_frames": 59,
@@ -5306,7 +6122,7 @@
     "pages": 4,
     "theme_modes": 2,
     "status": "draft",
-    "note": "17 administrative routes registered; Android capture/parity pending. Store success preview and product conflict remain design variants."
+    "note": "79 Light captures available, PNG checksums confirmed; 59 targets and 30 registered variant scenarios checked; 236 representative text anchors within tolerance. Android Dark and full pixel parity pending."
   },
   "layout_audit": {
     "source": "beta-ui-157",
@@ -5386,6 +6202,47 @@
       },
       "complete": true,
       "applies_to": "pre-optimization frames"
+    },
+    "current_control_review": {
+      "scenario_count": 79,
+      "anchors": 236,
+      "matched": 236,
+      "vertical_tolerance_dp": 5,
+      "font_tolerance_sp": 0.5,
+      "method": "235/236 in repeat pass; final remaining group-detail Save corrected from -11 dp to y=831.1855 dp and font=16 sp, independently read back. Two earlier anchor selections replaced by visible foreground / actual PNG content: archive-product-picker and receipt-list.",
+      "pixel_parity_verified": false,
+      "date": "2026-12-01",
+      "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+      "report_path": "design/reviews/2026-12-01-android-pixso.json",
+      "sources": [
+        {
+          "commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
+          "run_id": 46627786712,
+          "artifact_id": 15480190202,
+          "version": "1.2.0-beta.1430",
+          "scenarios": 68
+        },
+        {
+          "commit": "636b6dded925e658052eec06345c7e42a691675b",
+          "run_id": 46623628299,
+          "artifact_id": 15475223018,
+          "version": "1.2.0-beta.1429",
+          "scenarios": 11,
+          "reused": [
+            "admin-alias-create",
+            "admin-alias-edit",
+            "admin-catalog",
+            "admin-catalog-duplicates",
+            "admin-catalog-duplicates-found",
+            "admin-catalog-empty",
+            "admin-catalog-structure",
+            "admin-merge-products",
+            "admin-merge-products-preview",
+            "admin-merge-stores",
+            "admin-merge-stores-conflict"
+          ]
+        }
+      ]
     }
   },
   "targets": [
@@ -5399,7 +6256,9 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "shopping-populated",
@@ -5411,7 +6270,9 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "catalog",
@@ -5423,7 +6284,9 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "catalog-populated",
@@ -5435,7 +6298,9 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "stores",
@@ -5447,7 +6312,9 @@
         "x": 952,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "product-detail",
@@ -5459,7 +6326,9 @@
         "x": 32,
         "y": 1092
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "archive",
@@ -5471,7 +6340,9 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "archive-populated",
@@ -5483,7 +6354,9 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "archive-expanded",
@@ -5495,7 +6368,9 @@
         "x": 952,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "statistics",
@@ -5507,7 +6382,9 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "statistics-populated",
@@ -5519,7 +6396,9 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "stats-filters",
@@ -5531,7 +6410,9 @@
         "x": 952,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "profile",
@@ -5543,7 +6424,9 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "authenticated",
@@ -5555,7 +6438,9 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "welcome",
@@ -5567,7 +6452,9 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "registration",
@@ -5579,7 +6466,9 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "account",
@@ -5591,7 +6480,9 @@
         "x": 952,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "account-registration",
@@ -5603,7 +6494,9 @@
         "x": 32,
         "y": 1092
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "add",
@@ -5615,7 +6508,9 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "custom-product",
@@ -5627,7 +6522,9 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "notifications",
@@ -5639,7 +6536,9 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "theme",
@@ -5651,7 +6550,9 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "backup",
@@ -5663,7 +6564,9 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "updates",
@@ -5675,7 +6578,9 @@
         "x": 952,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "security",
@@ -5687,7 +6592,9 @@
         "x": 32,
         "y": 1092
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "cloud-groups",
@@ -5699,7 +6606,9 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "group-detail",
@@ -5711,7 +6620,9 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "group-add-member",
@@ -5723,7 +6634,9 @@
         "x": 952,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "administration",
@@ -5743,8 +6656,10 @@
         "light_export": true,
         "dark_export": true,
         "visual_parity_verified": false,
-        "android_capture_pending": true
-      }
+        "android_capture_pending": false
+      },
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "admin-user",
@@ -5764,8 +6679,10 @@
         "light_export": true,
         "dark_export": true,
         "visual_parity_verified": false,
-        "android_capture_pending": true
-      }
+        "android_capture_pending": false
+      },
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "admin-groups",
@@ -5785,8 +6702,10 @@
         "light_export": true,
         "dark_export": true,
         "visual_parity_verified": false,
-        "android_capture_pending": true
-      }
+        "android_capture_pending": false
+      },
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "store-detail",
@@ -5798,7 +6717,9 @@
         "x": 492,
         "y": 1092
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "store-product-picker",
@@ -5810,7 +6731,9 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "store-product-price",
@@ -5822,7 +6745,9 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "store-custom-product",
@@ -5834,7 +6759,9 @@
         "x": 952,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "store-edit",
@@ -5846,7 +6773,9 @@
         "x": 32,
         "y": 1092
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "store-remove-product",
@@ -5858,7 +6787,9 @@
         "x": 492,
         "y": 1092
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "group-list-edit",
@@ -5870,7 +6801,9 @@
         "x": 1412,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "notifications-populated",
@@ -5882,7 +6815,9 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "archive-edit",
@@ -5894,7 +6829,9 @@
         "x": 4632,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "archive-product-picker",
@@ -5906,7 +6843,9 @@
         "x": 5552,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "receipt-create",
@@ -5918,7 +6857,9 @@
         "x": 3252,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "receipt-print",
@@ -5930,7 +6871,9 @@
         "x": 2792,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "receipt-list",
@@ -5942,7 +6885,9 @@
         "x": 5092,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "profile-admin-receipt-api",
@@ -5954,7 +6899,9 @@
         "x": 32,
         "y": 1086.28564453125
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "receipt-review",
@@ -5966,7 +6913,9 @@
         "x": 1872,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "receipt-missing",
@@ -5978,7 +6927,9 @@
         "x": 2332,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "archive-barcodes",
@@ -5990,7 +6941,9 @@
         "x": 4172,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "receipt-import",
@@ -6002,7 +6955,9 @@
         "x": 1412,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "receipt-create-preview",
@@ -6014,7 +6969,9 @@
         "x": 3712,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "admin-users",
@@ -6027,7 +6984,7 @@
         "y": 92
       },
       "status": "draft",
-      "capture_pending": true,
+      "capture_pending": false,
       "review": {
         "date": "2026-12-01",
         "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
@@ -6035,8 +6992,10 @@
         "light_export": true,
         "dark_export": true,
         "visual_parity_verified": false,
-        "android_capture_pending": true
-      }
+        "android_capture_pending": false
+      },
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "admin-lists",
@@ -6049,7 +7008,7 @@
         "y": 92
       },
       "status": "draft",
-      "capture_pending": true,
+      "capture_pending": false,
       "review": {
         "date": "2026-12-01",
         "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
@@ -6057,8 +7016,10 @@
         "light_export": true,
         "dark_export": true,
         "visual_parity_verified": false,
-        "android_capture_pending": true
-      }
+        "android_capture_pending": false
+      },
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "admin-catalog",
@@ -6071,7 +7032,7 @@
         "y": 92
       },
       "status": "draft",
-      "capture_pending": true,
+      "capture_pending": false,
       "review": {
         "date": "2026-12-01",
         "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
@@ -6079,7 +7040,7 @@
         "light_export": true,
         "dark_export": true,
         "visual_parity_verified": false,
-        "android_capture_pending": true
+        "android_capture_pending": false
       },
       "variants": {
         "component_set": "78:6792",
@@ -6091,7 +7052,9 @@
           "Дубликаты с результатами",
           "Продавцы без результатов"
         ]
-      }
+      },
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "admin-mcp",
@@ -6104,7 +7067,7 @@
         "y": 92
       },
       "status": "draft",
-      "capture_pending": true,
+      "capture_pending": false,
       "review": {
         "date": "2026-12-01",
         "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
@@ -6112,8 +7075,10 @@
         "light_export": true,
         "dark_export": true,
         "visual_parity_verified": false,
-        "android_capture_pending": true
-      }
+        "android_capture_pending": false
+      },
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "admin-alias-create",
@@ -6126,7 +7091,9 @@
         "y": 92
       },
       "status": "draft",
-      "capture_pending": true
+      "capture_pending": false,
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "admin-alias-edit",
@@ -6139,7 +7106,9 @@
         "y": 92
       },
       "status": "draft",
-      "capture_pending": true
+      "capture_pending": false,
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "admin-merge-stores",
@@ -6152,7 +7121,9 @@
         "y": 92
       },
       "status": "draft",
-      "capture_pending": true
+      "capture_pending": false,
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "admin-merge-products",
@@ -6165,7 +7136,9 @@
         "y": 92
       },
       "status": "draft",
-      "capture_pending": true
+      "capture_pending": false,
+      "light_capture_available": true,
+      "dark_capture_pending": true
     },
     {
       "key": "admin-mcp-result",
@@ -6178,7 +7151,9 @@
         "y": 92
       },
       "status": "draft",
-      "capture_pending": true
+      "capture_pending": false,
+      "light_capture_available": true,
+      "dark_capture_pending": true
     }
   ],
   "theme_collection": {
