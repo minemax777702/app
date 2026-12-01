@@ -39,6 +39,29 @@ class CaptureTests(unittest.TestCase):
                 capture.capture_admin_routes()
             run.assert_called_once_with("admin-catalog-structure")
 
+    def test_mcp_capture_uses_default_without_focusing_keyboard(self):
+        for name, tab in (("admin-mcp-fields", "Поля"),
+                          ("admin-mcp-json", "JSON"),
+                          ("admin-mcp-request", "Запрос")):
+            with patch.object(capture, "wait_visible", return_value=True), patch.object(capture, "scroll_until_visible", return_value=True) as scroll, patch.object(capture, "tap_action", return_value=True) as tap, patch.object(capture, "fill_field") as fill, patch.object(capture, "back") as back, patch.object(capture, "capture_mcp_result", return_value=True) as result:
+                self.assertTrue(capture.capture_admin_mcp(name))
+                scroll.assert_any_call("milk")
+                tap.assert_any_call("Выполнить запрос")
+                if tab != "Поля":
+                    tap.assert_any_call(tab)
+                result.assert_called_once_with(name, tab)
+                fill.assert_not_called()
+                back.assert_not_called()
+
+    def test_mcp_content_requires_actual_response_or_sent_query(self):
+        tabs = {"Поля", "JSON", "Запрос"}
+        for tab in tabs:
+            self.assertFalse(capture.mcp_response_matches(tabs, tab))
+        self.assertTrue(capture.mcp_response_matches({"response.jsonrpc", "2.0"}, "Поля"))
+        self.assertTrue(capture.mcp_response_matches({'{"response":{"jsonrpc": "2.0"}}'}, "JSON"))
+        self.assertFalse(capture.mcp_response_matches({'{"name": "storefront_products_search", "query": "wrong"}'}, "Запрос"))
+        self.assertTrue(capture.mcp_response_matches({'{"name": "storefront_products_search", "query": "milk"}'}, "Запрос"))
+
     def test_action_target_ignores_matching_edit_field(self):
         root = ET.Element("hierarchy")
         ET.SubElement(root, "node", {"package": capture.PKG, "class": "android.widget.EditText",

@@ -268,25 +268,33 @@
     }
   },
   "scripts/capture-ui.py": {
-    "before": "05821f88c92d1f3f4cb4412627a95be98b31c32c",
-    "after": "807250aea0d9df2a8cdbe01eedeea7f654ceed30",
+    "before": "807250aea0d9df2a8cdbe01eedeea7f654ceed30",
+    "after": "eee82ad5a56478bd2cda69e45afaa5b10c904cf8",
     "ui": [
-      "admin-catalog",
-      "admin-catalog-duplicates-found",
-      "admin-alias-edit",
-      "admin-merge-stores",
-      "admin-merge-stores-conflict",
-      "admin-merge-products",
-      "admin-merge-products-preview",
-      "admin-mcp",
       "admin-mcp-fields",
       "admin-mcp-json",
-      "admin-mcp-request",
-      "admin-catalog-duplicates",
-      "admin-catalog-empty"
+      "admin-mcp-request"
     ],
     "unit": [],
     "alternatives": {
+      "05821f88c92d1f3f4cb4412627a95be98b31c32c": {
+        "ui": [
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request",
+          "admin-catalog-duplicates",
+          "admin-catalog-empty"
+        ],
+        "unit": []
+      },
       "16c95334c6faaa424322d0ed5d46eb97aef0dcce": {
         "ui": [
           "admin-users",
@@ -635,11 +643,15 @@
     }
   },
   "scripts/test-capture-ui.py": {
-    "before": "f9cc8e561500c0b636e2884782cdb601acd4315f",
-    "after": "d86489359a41ffa04c702a389d4fd8520fd86efa",
+    "before": "d86489359a41ffa04c702a389d4fd8520fd86efa",
+    "after": "8c25d01f5968ccd7c4f50adacf529e8746fc7277",
     "ui": [],
     "unit": [],
     "alternatives": {
+      "f9cc8e561500c0b636e2884782cdb601acd4315f": {
+        "ui": [],
+        "unit": []
+      },
       "ecf69278a1d601689b54690840303e449845862a": {
         "ui": [],
         "unit": []
@@ -741,14 +753,25 @@
     ]
   },
   "app/src/uiCapture/assets/capture-mcp.json": {
-    "before": null,
-    "after": "74742b5bd6fd86fcbc2a56f201a723e792fff6a9",
+    "before": "74742b5bd6fd86fcbc2a56f201a723e792fff6a9",
+    "after": "693ac24df2b5007d053e5884241e64ac4bc1c1bc",
     "ui": [
       "admin-mcp",
       "admin-mcp-fields",
       "admin-mcp-json",
       "admin-mcp-request"
     ],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "null": {
+        "ui": [
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
+        ],
+        "unit": []
+      }
+    }
   }
 }

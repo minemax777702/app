@@ -31,7 +31,8 @@
               ]
             },
             "query": {
-              "type": "string"
+              "type": "string",
+              "default": "milk"
             },
             "page": {
               "type": "integer"

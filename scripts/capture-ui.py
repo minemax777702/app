@@ -633,17 +633,42 @@ def capture_admin_scenario(name):
     fixture_failure(name, "Administrative capture context unavailable")
 
 
+def mcp_response_matches(labels, tab):
+    """Verify response contents, not just the presence of the tabs."""
+    if tab == "Поля":
+        return any("response.jsonrpc" in label for label in labels)
+    if tab == "JSON":
+        return any('"response"' in label and '"jsonrpc": "2.0"' in label for label in labels)
+    return any('"name": "storefront_products_search"' in label and '"query": "milk"' in label
+               for label in labels)
+
+
+def capture_mcp_result(name, tab):
+    context = {"Поля", "JSON", "Запрос", "Копировать полный лог", "Поделиться логом"}
+    size = re.findall(r"(\d+)x(\d+)", shell("wm", "size"))
+    if not size:
+        return fixture_failure(name, "Diagnostic display size unavailable")
+    width, height = map(int, size[-1])
+    for _ in range(10):
+        labels = visible_labels()
+        if context <= labels and mcp_response_matches(labels, tab):
+            return capture_exact(name, tuple(sorted(context)))
+        # A small scroll keeps the response tabs and the first result visible.
+        shell("input", "swipe", str(int(width*.78)), str(int(height*.70)),
+              str(int(width*.78)), str(int(height*.56)), "350")
+        time.sleep(.4)
+    return fixture_failure(name, "Diagnostic response content not verified: " + tab)
+
+
 def capture_admin_mcp(name):
     if not wait_visible("storefront_products_search", attempts=24):
         return fixture_failure(name, "Diagnostic fixture method unavailable")
     if name == "admin-mcp":
         return capture_exact(name, ("Лента MCP", "Метод", "storefront_products_search"))
-    if not scroll_until_visible("Поисковый запрос *"):
-        return fixture_failure(name, "Diagnostic query unavailable")
-    _, root = hierarchy()
-    fields = [n for n in root.iter("node") if n.get("package") == PKG and n.get("class") == "android.widget.EditText"]
-    if not fields or not fill_field(len(fields)-1, "milk"):
-        return fixture_failure(name, "Diagnostic query input unavailable")
+    # The isolated schema has a non-empty default query. Read it from the real
+    # form and do not focus an EditText: this prevents swipes hitting the IME.
+    if not scroll_until_visible("milk"):
+        return fixture_failure(name, "Diagnostic fixture query default unavailable")
     if not scroll_until_visible("Выполнить запрос") or not tap_action("Выполнить запрос"):
         return fixture_failure(name, "Diagnostic request unavailable")
     if not scroll_until_visible("Поля"):
@@ -651,14 +676,7 @@ def capture_admin_mcp(name):
     tab = {"admin-mcp-fields": "Поля", "admin-mcp-json": "JSON", "admin-mcp-request": "Запрос"}[name]
     if tab != "Поля" and not tap_action(tab):
         return fixture_failure(name, "Diagnostic response tab unavailable: " + tab)
-    for _ in range(8):
-        labels = visible_labels()
-        marker = ("response.jsonrpc" if tab == "Поля" else '"response"' if tab == "JSON"
-                  else '"name": "storefront_products_search"')
-        if any(marker in label for label in labels) and {"Поля", "JSON", "Запрос"} <= labels:
-            return capture_exact(name, ("Поля", "JSON", "Запрос", "Копировать полный лог", "Поделиться логом"))
-        time.sleep(.4)
-    return fixture_failure(name, "Diagnostic response content not verified: " + tab)
+    return capture_mcp_result(name, tab)
 
 
 def capture_admin_routes():
