@@ -32,6 +32,28 @@ internal data class CatalogRemote(
         ?: decodeCatalogWire(payload)
 }
 
+/** Сохраняет прежний формат кеша и проверяет целостность перед использованием. */
+internal fun encodeCatalogBaseline(baseline: CatalogRemote): String = buildJsonObject {
+    put("revision", baseline.revision)
+    put("digest", baseline.digest)
+    if (baseline.isRowsV2) put("rows_text", requireNotNull(baseline.rowsText))
+    else put("payload", baseline.payload)
+}.toString()
+
+internal fun decodeCatalogBaseline(text: String): CatalogRemote {
+    val row = Json.parseToJsonElement(text).jsonObject
+    val revision = row.getValue("revision").jsonPrimitive.long
+    val rowsText = row["rows_text"]?.jsonPrimitive?.contentOrNull
+    val payload = row["payload"]?.jsonPrimitive?.contentOrNull
+    require(revision >= 0 && (rowsText != null) != (payload != null))
+    val baseline = CatalogRemote(revision, payload.orEmpty(), rowsText = rowsText)
+    require(baseline.payload.length <= 8_388_608 &&
+        (rowsText?.toByteArray(Charsets.UTF_8)?.size ?: 0) <= 16_777_216 &&
+        baseline.digest == row.getValue("digest").jsonPrimitive.content)
+    baseline.snapshot()
+    return baseline
+}
+
 /** The row-only protocol verifies the exact UTF-8 server JSON independently of deflate. */
 internal fun acceptCatalogRowsV2(cached: CatalogRemote?, response: JsonObject): CatalogRemote {
     val revision = response.getValue("revision").jsonPrimitive.long

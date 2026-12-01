@@ -908,12 +908,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         try {
             val file = catalogCacheFile(uid)
             if (file.baseFile.length() > 35_000_000L) return@withContext null
-            val row = Json.parseToJsonElement(file.readFully().toString(Charsets.UTF_8)).jsonObject
-            val baseline = CatalogRemote(row.getValue("revision").jsonPrimitive.long,
-                row.string("payload").orEmpty(), rowsText = row["rows_text"]?.jsonPrimitive?.contentOrNull)
-            baseline.takeIf { it.revision >= 0 && it.payload.length <= 8_388_608 &&
-                (it.rowsText?.toByteArray(Charsets.UTF_8)?.size ?: 0) <= 16_777_216 &&
-                it.digest == row.string("digest") }?.also { it.snapshot() }
+            decodeCatalogBaseline(file.readFully().toString(Charsets.UTF_8))
         } catch (_: Exception) { null }
     }
 
@@ -921,11 +916,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val file = catalogCacheFile(uid)
         var stream: java.io.FileOutputStream? = null
         try {
-            val bytes = buildJsonObject {
-                put("revision", baseline.revision); put("digest", baseline.digest)
-                if (baseline.isRowsV2) put("rows_text", requireNotNull(baseline.rowsText))
-                else put("payload", baseline.payload)
-            }.toString().toByteArray(Charsets.UTF_8)
+            val bytes = encodeCatalogBaseline(baseline).toByteArray(Charsets.UTF_8)
             stream = file.startWrite()
             stream.write(bytes)
             file.finishWrite(stream)

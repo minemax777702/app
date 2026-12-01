@@ -255,3 +255,61 @@ assert json.loads(last["rows_text"])==json.loads(first["rows_text"])
 assert read(catalog_path,token)[0]["payload"]=="rows:v2"
 assert read("/rest/v1/list_states?select=list_id&list_id=eq."+personal_id,member_token)==[]
 print("Row protocol V2 activated in isolated CI; cross-account CAS, digest, legacy denial, RLS verified")
+
+# Two authenticated clients, real row mutations, no impact on UI fixtures.
+# Run in a single transaction on the disposable database and roll back all rows.
+product_key = "custom:" + uid()
+test_store = uid()
+def scenario_delta(**sections):
+    return {k: sections.get(k, []) for k in ("products","stores","claims","links")}
+def scenario_meta(**sections):
+    return {k: sections.get(k, []) for k in ("products","stores","claims","links","tombs")}
+def json_sql(value):
+    return quote(json.dumps(value, ensure_ascii=False)) + "::jsonb"
+def commit_sql(rev, changes, metadata):
+    return f"public.commit_catalog_rows_v2({rev},{json_sql(changes)},{json_sql(metadata)})"
+product = dict(product_key=product_key,name="CI catalog product",weighted=False,image="",pack="",
+               estimated_price_kopecks=1000,updated_at_ms=now,deleted=False)
+store = dict(store_id=test_store,name="CI catalog store",name_key="ci catalog store",
+             updated_at_ms=now,deleted=False)
+link = dict(store_id=test_store,product_key=product_key,price_kopecks=1000,updated_at_ms=now,deleted=False)
+initial = scenario_delta(products=[product],stores=[store],links=[link])
+initial_meta = scenario_meta(products=[dict(product_key=product_key,primary_code="",present=True)],
+    stores=[dict(store_id=test_store,present=True)],
+    links=[dict(store_id=test_store,product_key=product_key,present=True,deleted=False)])
+edit_product = scenario_delta(products=[dict(product,name="CI renamed product",updated_at_ms=now+1)])
+edit_store = scenario_delta(stores=[dict(store,name="CI renamed store",name_key="ci renamed store",updated_at_ms=now+2)],
+                            links=[dict(link,price_kopecks=1700,updated_at_ms=now+2)])
+delete_product = scenario_delta(products=[dict(product,name="CI renamed product",deleted=True,updated_at_ms=now+3)],
+                                links=[dict(link,price_kopecks=1700,deleted=True,updated_at_ms=now+3)])
+delete_meta = scenario_meta(links=[dict(store_id=test_store,product_key=product_key,present=True,deleted=True)])
+sql(f"""begin;
+set local role authenticated;
+do $catalog_two_clients$
+declare rev bigint; rows jsonb;
+begin
+  perform set_config('request.jwt.claim.sub','{admin}',true);
+  rev := (public.read_catalog_rows_v2(-1,'')->>'revision')::bigint;
+  if {commit_sql("rev",initial,initial_meta)} <> 'projected' then raise exception 'Initial rows failed'; end if;
+  rev := rev+1;
+  if {commit_sql("rev",edit_product,scenario_meta())} <> 'projected' then raise exception 'Product edit failed'; end if;
+  perform set_config('request.jwt.claim.sub','{member}',true);
+  if {commit_sql("rev",edit_store,scenario_meta())} <> 'conflict' then raise exception 'Stale store edit accepted'; end if;
+  if {commit_sql("rev+1",edit_store,scenario_meta())} <> 'projected' then raise exception 'Retried store edit failed'; end if;
+  rows := (public.read_catalog_rows_v2(-1,'')->>'rows_text')::jsonb;
+  if not (rows->'products' @> {json_sql([dict(product_key=product_key,name="CI renamed product")])}
+    and rows->'stores' @> {json_sql([dict(store_id=test_store,name="CI renamed store")])}
+    and rows->'links' @> {json_sql([dict(store_id=test_store,product_key=product_key,price_kopecks=1700)])})
+  then raise exception 'Concurrent edits lost'; end if;
+  perform set_config('request.jwt.claim.sub','{admin}',true);
+  if {commit_sql("rev+2",delete_product,delete_meta)} <> 'projected' then raise exception 'Delete failed'; end if;
+  perform set_config('request.jwt.claim.sub','{member}',true);
+  if {commit_sql("rev+2",edit_product,scenario_meta())} <> 'conflict' then raise exception 'Stale resurrection accepted'; end if;
+  rows := (public.read_catalog_rows_v2(-1,'')->>'rows_text')::jsonb;
+  if not (rows->'products' @> {json_sql([dict(product_key=product_key,deleted=True)])}
+    and rows->'links' @> {json_sql([dict(store_id=test_store,product_key=product_key,deleted=True)])})
+  then raise exception 'Deletion lost'; end if;
+end $catalog_two_clients$;
+rollback;""")
+assert catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)==last, "Scenario modified capture fixtures"
+print("V2 two-client row mutations, conflict retry, price, deletion and rollback verified")

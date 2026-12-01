@@ -68,4 +68,50 @@ class CatalogRelationalTest {
             "repair_rows_digest" to JsonPrimitive(catalogPayloadDigest(changedText))
         ))) }.isFailure)
     }
+    @Test fun oldCacheSurvivesUpgradeAndTransitionsToRowsV2() {
+        val payload = encodeCatalogWire(source)
+        val oldCache = buildJsonObject {
+            put("revision", 3)
+            put("payload", payload)
+            put("digest", catalogPayloadDigest(payload))
+        }.toString()
+        val legacy = decodeCatalogBaseline(oldCache)
+        assertFalse(legacy.isRowsV2)
+        assertEquals(source, legacy.snapshot())
+        assertEquals(legacy, decodeCatalogBaseline(encodeCatalogBaseline(legacy)))
+
+        val raw = catalogProjectionPayload(source)
+        val product = raw.getValue("products").jsonArray.single().jsonObject
+        val rows = JsonObject(raw + mapOf(
+            "products" to JsonArray(listOf(JsonObject(product +
+                ("primary_code" to JsonPrimitive("4607078115610"))))),
+            "claims" to JsonArray(raw.getValue("claims").jsonArray.filter {
+                it.jsonObject.getValue("code").jsonPrimitive.content == "4607078115627"
+            }),
+            "tombs" to JsonArray(listOf(buildJsonObject { put("entity_key", "123"); put("at_ms", 12) }))
+        )).toString()
+        val v2 = acceptCatalogRowsV2(legacy.takeIf { it.isRowsV2 }, buildJsonObject {
+            put("mode", "rows_v2")
+            put("revision", 4)
+            put("digest", catalogPayloadDigest(rows))
+            put("rows_text", rows)
+        })
+        val restored = decodeCatalogBaseline(encodeCatalogBaseline(v2))
+        assertTrue(restored.isRowsV2)
+        assertEquals(source, restored.snapshot())
+        assertEquals(v2, restored)
+        val unchanged = buildJsonObject {
+            put("mode", "unchanged_v2"); put("revision", 4); put("digest", restored.digest)
+        }
+        assertEquals(restored, acceptCatalogRowsV2(restored, unchanged))
+        assertTrue(runCatching { acceptCatalogRowsV2(legacy, unchanged) }.isFailure)
+        val corrupt = Json.parseToJsonElement(oldCache).jsonObject
+        assertTrue(runCatching { decodeCatalogBaseline(JsonObject(corrupt +
+            ("digest" to JsonPrimitive("bad"))).toString()) }.isFailure)
+        assertTrue(runCatching { decodeCatalogBaseline(JsonObject(corrupt -
+            "payload").toString()) }.isFailure)
+        assertTrue(runCatching { decodeCatalogBaseline(JsonObject(corrupt +
+            ("rows_text" to JsonPrimitive(rows))).toString()) }.isFailure)
+    }
+
 }
