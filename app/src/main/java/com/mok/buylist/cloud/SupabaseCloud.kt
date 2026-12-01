@@ -966,7 +966,11 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     put("next_payload", data)
                     put("changes", changes)
                     put("row_patch", patch ?: JsonNull)
-                    put("wire_meta", catalogWireMetadataDelta(rawRemote, merged))
+                    val repaired = SharedCatalog.sanitizeLegacyResidue(rawRemote) != rawRemote
+                    val metadata = if (repaired)
+                        JsonObject(catalogWireMetadata(merged) + ("full_replace" to JsonPrimitive(true)))
+                    else catalogWireMetadataDelta(rawRemote, merged)
+                    put("wire_meta", metadata)
                 })).jsonPrimitive.content
                 when (response) {
                     "conflict" -> return@repeat
