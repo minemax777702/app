@@ -473,19 +473,23 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
         return refreshMutex.withLock {
             check(requireCatalogAdmin() == uid)
-            val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
-            val revision = row.getValue("revision").jsonPrimitive.long
-            val snapshot = protectedCatalog(row.string("payload").orEmpty(), uid)
+            val baseline = readCatalogRemote(uid)
+            val revision = baseline.revision
+            val raw = decodeCatalogWire(baseline.payload)
+            val snapshot = protectedCatalog(baseline.payload, uid)
             MutationClock.observe(snapshot)
             val plan = com.mok.buylist.data.planStoreMerge(snapshot, sourceId, targetId, MutationClock.next())
             if (!previewOnly && plan.conflictNames.isEmpty()) {
                 val source = snapshot.stores.single { it.id == sourceId }
                 val data = Base64.encodeToString(SyncCodec.encode(plan.snapshot), Base64.NO_WRAP)
                 check(requireCatalogAdmin() == uid)
-                val saved = sessionRpc("merge_catalog_stores", buildJsonObject {
-                    put("expected_revision", revision); put("merged_payload", data)
-                    put("source_store", sourceId); put("target_store", targetId)
-                    put("source_alias", com.mok.buylist.data.receiptNameKey(source.name))
+                val saved = sessionRpc("merge_catalog_relational", buildJsonObject {
+                    put("expected_revision", revision); put("next_payload", data)
+                    put("changes", catalogProjectionDelta(raw, plan.snapshot))
+                    put("row_patch", runCatching { catalogWirePatch(raw, plan.snapshot) }.getOrNull() ?: JsonNull)
+                    put("wire_meta", catalogWireMetadataDelta(raw, plan.snapshot))
+                    put("p_source_key", "store:$sourceId"); put("p_target_key", "store:$targetId")
+                    put("p_source_alias", com.mok.buylist.data.receiptNameKey(source.name))
                 }).trim().toBooleanStrict()
                 check(saved) { "Каталог изменился. Повторите объединение." }
                 check(requireCatalogAdmin() == uid)
@@ -503,17 +507,21 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
         return refreshMutex.withLock {
             check(requireCatalogAdmin() == uid)
-            val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
-            val revision = row.getValue("revision").jsonPrimitive.long
-            val snapshot = com.mok.buylist.data.enforceCatalogRedirects(protectedCatalog(row.string("payload").orEmpty(), uid))
+            val baseline = readCatalogRemote(uid)
+            val revision = baseline.revision
+            val raw = decodeCatalogWire(baseline.payload)
+            val snapshot = com.mok.buylist.data.enforceCatalogRedirects(protectedCatalog(baseline.payload, uid))
             MutationClock.observe(snapshot)
             val plan = com.mok.buylist.data.planProductMerge(snapshot, sourceKey, targetKey, MutationClock.next())
             if (!previewOnly && plan.conflictNames.isEmpty()) {
                 val data = Base64.encodeToString(SyncCodec.encode(plan.snapshot), Base64.NO_WRAP)
                 check(requireCatalogAdmin() == uid)
-                val saved = sessionRpc("merge_catalog_identity", buildJsonObject {
-                    put("expected_revision", revision); put("merged_payload", data)
-                    put("source_key", sourceKey); put("target_key", targetKey)
+                val saved = sessionRpc("merge_catalog_relational", buildJsonObject {
+                    put("expected_revision", revision); put("next_payload", data)
+                    put("changes", catalogProjectionDelta(raw, plan.snapshot))
+                    put("row_patch", runCatching { catalogWirePatch(raw, plan.snapshot) }.getOrNull() ?: JsonNull)
+                    put("wire_meta", catalogWireMetadataDelta(raw, plan.snapshot))
+                    put("p_source_key", sourceKey); put("p_target_key", targetKey)
                 }).trim().toBooleanStrict()
                 check(saved) { "Каталог изменился. Повторите объединение." }
                 check(requireCatalogAdmin() == uid)
@@ -952,7 +960,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             // The one-time operator repair used valid stored-block zlib (78 01).
             // Re-encode once with the app's standard compressed codec so exact
             // digest verification can succeed across subsequent row reads.
-            val needsCanonicalCompression = baseline.payload.startsWith("eAE")
+            val needsCanonicalCompression = baseline.requiresCanonicalRewrite || baseline.payload.startsWith("eAE")
             // Repair a stale legacy write even when the effective protected catalog did not change.
             if (merged != rawRemote || needsCanonicalCompression) {
                 val data = Base64.encodeToString(SyncCodec.encode(merged), Base64.NO_WRAP)
@@ -974,7 +982,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 })).jsonPrimitive.content
                 when (response) {
                     "conflict" -> return@repeat
-                    "projected", "legacy_only" -> {
+                    "projected" -> {
                         check(authenticated(uid))
                         saveCatalogBaseline(uid, CatalogRemote(revision + 1, data))
                     }
