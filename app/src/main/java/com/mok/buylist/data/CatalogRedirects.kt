@@ -51,3 +51,18 @@ internal fun enforceCatalogRedirects(snapshot: Snapshot): Snapshot {
         },
     )
 }
+
+/** The protected server ledger overrides competing client markers for known sources.
+ * Preserve legacy markers until they have been explicitly migrated by an administrator.
+ * Apply before each merge so contradictory local edges cannot defeat the server edge.
+ */
+internal fun withServerCatalogRedirects(snapshot: Snapshot, server: List<SyncTomb>): Snapshot {
+    if (server.isEmpty()) return snapshot
+    fun source(tomb: SyncTomb): String? =
+        if (tomb.kind == TombKind.PRODUCT && tomb.key.startsWith(REDIRECT_PREFIX))
+            tomb.key.removePrefix(REDIRECT_PREFIX).substringBefore('>') else null
+    val known = server.mapNotNull(::source).toHashSet()
+    return enforceCatalogRedirects(snapshot.copy(
+        tombs = snapshot.tombs.filterNot { source(it) in known } + server,
+    ))
+}

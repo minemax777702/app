@@ -35,4 +35,23 @@ class ProductMergePlanTest {
         assertEquals("custom:c", catalogRedirects(listOf(first, second))["custom:a"])
         assertTrue(catalogRedirects(listOf(first, catalogRedirect("custom:b", "custom:a", 3))).isEmpty())
     }
+
+    @Test fun serverLedgerWinsConflictingLocalMarkerAndLateLegacyWrite() {
+        val server = listOf(catalogRedirect("custom:old", "custom:new", 30))
+        val stale = original.copy(tombs = listOf(catalogRedirect("custom:old", "custom:other", 100)),
+            customProducts = listOf(from.copy(updatedAt = 120), to))
+        val restored = withServerCatalogRedirects(stale, server)
+        assertEquals("custom:new", catalogRedirects(restored.tombs)["custom:old"])
+        assertTrue(restored.customProducts.single { it.id == "old" }.deleted)
+        assertTrue(restored.storeProducts.single().deleted)
+        assertEquals(restored, withServerCatalogRedirects(restored, server))
+    }
+
+    @Test fun legacyRedirectWithoutServerEntryIsPreserved() {
+        val legacy = catalogRedirect("store:old", "store:new", 10)
+        val server = listOf(catalogRedirect("custom:old", "custom:new", 30))
+        val restored = withServerCatalogRedirects(original.copy(tombs = listOf(legacy)), server)
+        assertEquals("store:new", catalogRedirects(restored.tombs)["store:old"])
+        assertEquals("custom:new", catalogRedirects(restored.tombs)["custom:old"])
+    }
 }

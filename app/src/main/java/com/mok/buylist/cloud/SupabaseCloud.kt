@@ -366,10 +366,29 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private fun JsonObject.storeAliasRow() = com.mok.buylist.data.StoreAliasEntry(
         string("alias_key").orEmpty(), string("store_id").orEmpty(), flag("deleted"), string("updated_at").orEmpty())
 
+    /** Read the complete protected ledger; no REST row-limit or silent fallback. */
+    private suspend fun readCatalogRedirects(uid: String): List<com.mok.buylist.sync.SyncTomb> {
+        check(authenticated(uid))
+        val response = Json.parseToJsonElement(sessionRpc("read_catalog_redirects")).jsonArray
+        val rows = response.map { element ->
+            val row = element.jsonObject
+            com.mok.buylist.data.catalogRedirect(
+                requireNotNull(row.string("source_key")),
+                requireNotNull(row.string("target_key")),
+                row.getValue("at_ms").jsonPrimitive.long,
+            )
+        }
+        check(authenticated(uid))
+        return rows
+    }
+
+    private suspend fun protectedCatalog(encoded: String, uid: String): Snapshot =
+        com.mok.buylist.data.withServerCatalogRedirects(SharedCatalog.only(decodeSnapshot(encoded)), readCatalogRedirects(uid))
+
     suspend fun adminCatalogDirectory(): com.mok.buylist.data.CatalogAdminDirectory {
         val uid = requireCatalogAdmin()
         val remote = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
-        val snapshot = decodeSnapshot(remote.string("payload").orEmpty())
+        val snapshot = protectedCatalog(remote.string("payload").orEmpty(), uid)
         val aliases = api().from("store_aliases").select().rows().map { it.storeAliasRow() }
         check(requireCatalogAdmin() == uid) { "Аккаунт изменился" }
         val stores = (snapshot.stores.filterNot { it.id == com.mok.buylist.data.lentaStoreId() } +
@@ -411,7 +430,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             check(requireCatalogAdmin() == uid)
             val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
             val revision = row.getValue("revision").jsonPrimitive.long
-            val snapshot = SharedCatalog.only(decodeSnapshot(row.string("payload").orEmpty()))
+            val snapshot = protectedCatalog(row.string("payload").orEmpty(), uid)
             MutationClock.observe(snapshot)
             val plan = com.mok.buylist.data.planStoreMerge(snapshot, sourceId, targetId, MutationClock.next())
             if (!previewOnly && plan.conflictNames.isEmpty()) {
@@ -441,16 +460,17 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             check(requireCatalogAdmin() == uid)
             val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
             val revision = row.getValue("revision").jsonPrimitive.long
-            val snapshot = com.mok.buylist.data.enforceCatalogRedirects(SharedCatalog.only(decodeSnapshot(row.string("payload").orEmpty())))
+            val snapshot = com.mok.buylist.data.enforceCatalogRedirects(protectedCatalog(row.string("payload").orEmpty(), uid))
             MutationClock.observe(snapshot)
             val plan = com.mok.buylist.data.planProductMerge(snapshot, sourceKey, targetKey, MutationClock.next())
             if (!previewOnly && plan.conflictNames.isEmpty()) {
                 val data = Base64.encodeToString(SyncCodec.encode(plan.snapshot), Base64.NO_WRAP)
                 check(requireCatalogAdmin() == uid)
-                val saved = api().from("shared_catalog").update(body = buildJsonObject {
-                    put("revision", revision + 1); put("payload", data)
-                }) { select(); filter { eq("id", 1); eq("revision", revision) } }.rows()
-                check(saved.size == 1) { "Каталог изменился. Повторите объединение." }
+                val saved = sessionRpc("merge_catalog_identity", buildJsonObject {
+                    put("expected_revision", revision); put("merged_payload", data)
+                    put("source_key", sourceKey); put("target_key", targetKey)
+                }).trim().toBooleanStrict()
+                check(saved) { "Каталог изменился. Повторите объединение." }
                 check(requireCatalogAdmin() == uid)
                 signal()
             }
@@ -826,14 +846,19 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             check(authenticated(uid))
             val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
             val revision = row.getValue("revision").jsonPrimitive.long
-            val remote = SharedCatalog.merge(Snapshot(), decodeSnapshot(row.string("payload").orEmpty()))
-            var merged = SharedCatalog.merge(remote, legacy)
+            val rawRemote = SharedCatalog.only(decodeSnapshot(row.string("payload").orEmpty()))
+            val serverRedirects = readCatalogRedirects(uid)
+            fun protect(snapshot: Snapshot) = com.mok.buylist.data.withServerCatalogRedirects(snapshot, serverRedirects)
+            val remote = SharedCatalog.merge(Snapshot(), protect(rawRemote))
+            var merged = SharedCatalog.merge(remote, protect(legacy))
             for (cache in replicas) {
                 check(authenticated(uid))
                 if (cache.userId == uid && cache.job.isActive)
-                    merged = SharedCatalog.merge(merged, cache.repository.exportSharedCatalog())
+                    merged = SharedCatalog.merge(merged, protect(cache.repository.exportSharedCatalog()))
             }
-            if (merged != remote) {
+            merged = SharedCatalog.merge(Snapshot(), protect(merged))
+            // Repair a stale legacy write even when the effective protected catalog did not change.
+            if (merged != rawRemote) {
                 val data = Base64.encodeToString(SyncCodec.encode(merged), Base64.NO_WRAP)
                 require(data.length <= 8388608) { "Shared catalog size limit exceeded" }
                 check(authenticated(uid))
