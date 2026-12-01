@@ -26,8 +26,12 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     var editing by remember { mutableStateOf<StoreAliasEntry?>(null) }
     var merge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
     var productMerge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
+    var projection by remember { mutableStateOf<com.mok.buylist.cloud.CatalogProjectionStatus?>(null) }
     suspend fun reload() {
         directory = cloud.adminCatalogDirectory()
+        projection = try { cloud.adminCatalogProjectionStatus() }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
     }
     fun perform(action: suspend () -> Unit) {
         if (busy) return
@@ -43,12 +47,37 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         perform { reload() }
     }
     val data = directory
-    FreshCutTabs(listOf("Продавцы", "Дубликаты"), tab, { tab = it; query = "" })
-    ProductSearch(query, { query = it.take(200) }, hint = if (tab == 0) "Поиск продавцов" else "Поиск дубликатов")
+    FreshCutTabs(listOf("Продавцы", "Дубликаты", "Структура"), tab, { tab = it; query = "" })
+    if (tab != 2) ProductSearch(query, { query = it.take(200) }, hint = if (tab == 0) "Поиск продавцов" else "Поиск дубликатов")
     FreshCutSecondaryButton(if (busy) "Загрузка…" else "Обновить", { perform { reload() } }, enabled = !busy)
     SheetFormError(issue)
     if (data == null) {
         if (busy) FreshCutLoading("Загрузка каталога…", compact = true)
+        return
+    }
+    if (tab == 2) {
+        val status = projection
+        AppCard {
+            Text("Нормализованный каталог", color = p.text, style = UiTextStyles.bodyStrong)
+            if (status == null) {
+                Text("Состояние структуры недоступно", color = p.textSecondary, style = UiTextStyles.bodySmall)
+            } else {
+                Text(if (status.current) "Ревизия перенесена" else "Требуется повторный перенос",
+                    color = if (status.current) p.text else p.error, style = UiTextStyles.bodySmall)
+                FreshCutDetailLine("Исходная ревизия", status.revision.toString())
+                FreshCutDetailLine("Перенесённая ревизия", status.importedRevision?.toString() ?: "—")
+                FreshCutDetailLine("Активные товары", status.products.toString())
+                FreshCutDetailLine("Активные магазины", status.stores.toString())
+                FreshCutDetailLine("Уникальные GTIN", status.gtins.toString())
+                FreshCutDetailLine("Активные связи", status.links.toString())
+                FreshCutDetailLine("Цены", status.prices.toString())
+                FreshCutDetailLine("Записи для проверки", status.issues.toString())
+            }
+            Text("Проверочная структура. Старый каталог пока остаётся источником данных.", color = p.textSecondary, style = UiTextStyles.caption)
+            FreshCutSecondaryButton("Перенести актуальный каталог", {
+                perform { cloud.adminRefreshCatalogProjection(); reload() }
+            }, enabled = !busy)
+        }
         return
     }
     val activeStores = data.stores.filterNot { it.deleted }

@@ -385,6 +385,33 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun protectedCatalog(encoded: String, uid: String): Snapshot =
         com.mok.buylist.data.withServerCatalogRedirects(SharedCatalog.only(decodeSnapshot(encoded)), readCatalogRedirects(uid))
 
+    suspend fun adminCatalogProjectionStatus(): CatalogProjectionStatus {
+        val uid = requireCatalogAdmin()
+        val row = Json.parseToJsonElement(sessionRpc("catalog_projection_status")).jsonObject
+        check(requireCatalogAdmin() == uid)
+        return CatalogProjectionStatus.fromJson(row)
+    }
+
+    /** Explicit administrator action; legacy snapshot is not modified. */
+    suspend fun adminRefreshCatalogProjection() {
+        val uid = requireCatalogAdmin()
+        refresh()
+        check(_status.value == null) { "Сначала синхронизируйте каталог" }
+        refreshMutex.withLock {
+            check(requireCatalogAdmin() == uid)
+            val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
+            val revision = row.getValue("revision").jsonPrimitive.long
+            val snapshot = protectedCatalog(row.string("payload").orEmpty(), uid)
+            val payload = catalogProjectionPayload(snapshot)
+            check(requireCatalogAdmin() == uid)
+            val saved = sessionRpc("refresh_catalog_projection", buildJsonObject {
+                put("expected_revision", revision); put("source_rows", payload)
+            }).trim().toBooleanStrict()
+            check(saved) { "Каталог изменился. Повторите перенос." }
+            check(requireCatalogAdmin() == uid)
+        }
+    }
+
     suspend fun adminCatalogDirectory(): com.mok.buylist.data.CatalogAdminDirectory {
         val uid = requireCatalogAdmin()
         val remote = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()

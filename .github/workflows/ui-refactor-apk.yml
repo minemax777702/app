@@ -150,6 +150,7 @@ jobs:
             --tests com.mok.buylist.data.CatalogBarcodeIndexTest \
             --tests com.mok.buylist.data.StoreMergePlanTest \
             --tests com.mok.buylist.data.ProductMergePlanTest \
+            --tests com.mok.buylist.cloud.CatalogProjectionPayloadTest \
             --tests com.mok.buylist.data.ReceiptNormalizationTest \
             --tests com.mok.buylist.sync.ProductBarcodeDecoderTest \
             --tests com.mok.buylist.sync.BarcodeFrameConfirmationTest \
