@@ -180,7 +180,15 @@ class ScopeTests(unittest.TestCase):
         path = scope.BASE + "ui/FreshCutComponents.kt"
         old = "package ui\n\nfun FreshCutRootHeader() { old() }\n"
         new = old.replace("old()", "new()")
-        with patch.object(scope, "git", side_effect=[old, new]):
+        # A reviewed-transition rule may exist for the real file. Synthetic
+        # revisions must miss that exact-blob rule, then use declaration analysis.
+        def git(*args):
+            if args[0] == "ls-tree":
+                return "100644 blob " + "0" * 40 + "\t" + path
+            if args[0] == "show":
+                return old if args[1].startswith(BASE + ":") else new
+            raise AssertionError("Unexpected git call: " + repr(args))
+        with patch.object(scope, "git", side_effect=git):
             self.assertEqual(scope.scenario_affected(path, BASE, HEAD),
                              {"profile", "catalog-populated", "archive-populated"})
 

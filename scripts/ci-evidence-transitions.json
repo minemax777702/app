@@ -18,11 +18,15 @@
     "unit": []
   },
   "scripts/test-ci-scope.py": {
-    "before": "dfbdb5ea9ef6d2e8b9d164bb40a22e9890a2ca0a",
-    "after": "2753e43b75c3be98597d37ac13c0e17287d7efd7",
+    "before": "ac087554947a2d0c97ccef89240eec5e321a25eb",
+    "after": "1314f7cd3c9d88dec11ff28e70977bcbec9176ae",
     "ui": [],
     "unit": [],
     "alternatives": {
+      "dfbdb5ea9ef6d2e8b9d164bb40a22e9890a2ca0a": {
+        "ui": [],
+        "unit": []
+      },
       "6dac719c8ed1ada63a5b85bcc3b94bc125f019fd": {
         "ui": [],
         "unit": []
