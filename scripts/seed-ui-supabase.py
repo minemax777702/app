@@ -164,3 +164,57 @@ assert response["mode"]=="rows" and response["revision"]==2
 personal_id=sql(f"select id from public.shopping_lists where owner_id='{admin}' and is_primary")
 assert read("/rest/v1/list_states?select=list_id&list_id=eq."+personal_id,member_token)==[]
 print("Shared catalog RLS, cross-account read/write, revision CAS and private-list isolation verified")
+
+
+# Seed extra shared rows only for administration captures. The CI stack is
+# disposable; the existing fixture and RLS checks above are kept intact.
+from pathlib import Path
+plan_file = Path(os.environ.get("GITHUB_WORKSPACE", ".")) / "ci-plan.json"
+selected = set(json.loads(plan_file.read_text(encoding="utf-8"))["screens"]) if plan_file.is_file() else set(filter(None, os.getenv("CAPTURE_SCREENS", "").split(",")))
+if selected & {"admin-catalog", "admin-catalog-duplicates-found", "admin-alias-edit",
+               "admin-merge-stores", "admin-merge-stores-conflict",
+               "admin-merge-products", "admin-merge-products-preview"}:
+    demo_stores = sorted([(uid(), "Альфа М"), (uid(), "КБ")])
+    demo_products = sorted([(uid(), "Тестовый товар"), (uid(), "Тестовый товар")])
+    demo_links = sorted((store_id, "custom:" + product_id, 1000 if name == "Альфа М" else 1200)
+                        for store_id, name in demo_stores for product_id, _ in demo_products)
+    b = bytearray([14])
+    for _ in range(9): n(0)
+    n(len(demo_products))
+    for ident, name in demo_products:
+        s(ident); s(name); s(""); n(now); b.append(0); n(1000); b.append(0)
+    n(len(demo_stores))
+    for ident, name in demo_stores:
+        s(ident); s(name); s(name.lower()); n(now); b.append(0)
+    n(0)
+    n(len(demo_links))
+    for store_id, product_key, price in demo_links:
+        s(store_id); s(product_key); n(price); n(now); b.append(0)
+    # Stored-block zlib is accepted by the relational repair read bridge.
+    encoded = base64.b64encode(zlib.compress(b, 0)).decode()
+    rows = {
+        "products": [dict(product_key="custom:"+ident, name=name, weighted=False, image="", pack="",
+                          estimated_price_kopecks=1000, updated_at_ms=now, deleted=False) for ident,name in demo_products],
+        "stores": [dict(store_id=ident, name=name, name_key=name.lower(), updated_at_ms=now, deleted=False)
+                   for ident,name in demo_stores],
+        "claims": [],
+        "links": [dict(store_id=store_id, product_key=product_key, price_kopecks=price, updated_at_ms=now, deleted=False)
+                  for store_id,product_key,price in demo_links],
+    }
+    meta = {
+        "products": [dict(product_key=row["product_key"], primary_code="", present=True) for row in rows["products"]],
+        "stores": [dict(store_id=row["store_id"], present=True) for row in rows["stores"]],
+        "claims": [],
+        "links": [dict(store_id=row["store_id"], product_key=row["product_key"], present=True, deleted=False) for row in rows["links"]],
+        "tombs": [],
+    }
+    assert catalog_rpc(token, "commit_catalog_relational", dict(expected_revision=2, next_payload=encoded,
+                       changes=rows, row_patch=None, wire_meta=meta)) == "projected"
+    store_id = next(ident for ident, name in demo_stores if name == "КБ")
+    sql("insert into public.store_aliases(alias_key,store_id) values('тестовый продавец',"+quote(store_id)+")")
+    response = catalog_rpc(token, "read_catalog_hybrid", dict(since_revision=-1, since_digest=""))
+    assert response["mode"] == "rows" and response["revision"] == 3
+    assert len(response["rows"]["products"]) == 2 and len(response["rows"]["links"]) == 4
+    aliases = read("/rest/v1/store_aliases?select=alias_key,store_id",token)
+    assert any(a["alias_key"]=="тестовый продавец" and a["store_id"]==store_id for a in aliases)
+    print("Isolated catalog administration fixtures verified")

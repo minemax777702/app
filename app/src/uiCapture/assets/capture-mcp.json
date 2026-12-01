@@ -1,0 +1,55 @@
+{
+  "initialize": {
+    "protocolVersion": "2025-03-26",
+    "capabilities": {
+      "tools": {}
+    },
+    "serverInfo": {
+      "name": "ui-capture-fixture",
+      "version": "1"
+    }
+  },
+  "tools/list": {
+    "tools": [
+      {
+        "name": "storefront_products_search",
+        "description": "Synthetic capture schema",
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "channel": {
+              "type": "string",
+              "enum": [
+                "locc",
+                "lo"
+              ]
+            },
+            "query": {
+              "type": "string"
+            },
+            "page": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      }
+    ]
+  },
+  "tools/call": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"ok\":true,\"data\":{\"storeId\":50,\"items\":[{\"id\":1,\"name\":\"Fixture product\",\"price\":10}]}}"
+      }
+    ]
+  }
+}

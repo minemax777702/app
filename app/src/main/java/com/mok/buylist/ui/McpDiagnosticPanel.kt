@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mok.buylist.data.readMcpResponse
 import com.mok.buylist.ShoppingApp
+import com.mok.buylist.BuildConfig
 import com.mok.buylist.ui.theme.LocalPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private class DiagnosticMcp {
+private class DiagnosticMcp(private val fixture: JSONObject? = null) {
     private var sequence = 0
     private var session: String? = null
     private var protocol = "2025-03-26"
@@ -32,6 +33,12 @@ private class DiagnosticMcp {
     suspend fun request(method: String, params: JSONObject = JSONObject(), notification: Boolean = false): JSONObject =
         withContext(Dispatchers.IO) {
             val id = ++sequence
+            // Only the disposable capture build can load the bundled test response.
+            fixture?.let { data ->
+                if (notification) return@withContext JSONObject()
+                val result = data.getJSONObject(method)
+                return@withContext JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result)
+            }
             val body = JSONObject().put("jsonrpc", "2.0").put("method", method).put("params", params)
             if (!notification) body.put("id", id)
             val c = URL("https://mcp.lenta.com/mcp").openConnection() as HttpURLConnection
@@ -142,7 +149,11 @@ internal fun McpDiagnosticPanel() {
     val app = LocalContext.current.applicationContext as ShoppingApp
     val addressSelection by app.lentaAddressSettings.current.collectAsState()
     val currentAddress = addressSelection.address
-    val client = remember { DiagnosticMcp() }
+    val client = remember {
+        val fixture = if (BuildConfig.UI_CAPTURE) app.assets.open("capture-mcp.json")
+            .bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) } else null
+        DiagnosticMcp(fixture)
+    }
     var tools by remember { mutableStateOf(emptyList<JSONObject>()) }
     var selected by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }

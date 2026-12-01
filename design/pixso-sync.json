@@ -4789,6 +4789,502 @@
       "theme_mode": "24:7544",
       "status": "draft",
       "last_verified": null
+    },
+    {
+      "key": "light/admin-catalog",
+      "screen": "admin-catalog",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5910",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "target_key": "admin-catalog",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Продавцы"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-catalog",
+      "screen": "admin-catalog",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5910",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "target_key": "admin-catalog",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Продавцы"
+        }
+      }
+    },
+    {
+      "key": "light/admin-catalog-duplicates-found",
+      "screen": "admin-catalog-duplicates-found",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5910",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "target_key": "admin-catalog",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты с результатами"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-catalog-duplicates-found",
+      "screen": "admin-catalog-duplicates-found",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:5910",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "target_key": "admin-catalog",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты с результатами"
+        }
+      }
+    },
+    {
+      "key": "light/admin-alias-edit",
+      "screen": "admin-alias-edit",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5251",
+      "section_id": "7:2565",
+      "position": {
+        "x": 3712,
+        "y": 92
+      },
+      "target_key": "admin-alias-edit",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null
+    },
+    {
+      "key": "dark/admin-alias-edit",
+      "screen": "admin-alias-edit",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5251",
+      "section_id": "7:2565",
+      "position": {
+        "x": 3712,
+        "y": 92
+      },
+      "target_key": "admin-alias-edit",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null
+    },
+    {
+      "key": "light/admin-merge-stores",
+      "screen": "admin-merge-stores",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5438",
+      "section_id": "7:2565",
+      "position": {
+        "x": 4172,
+        "y": 92
+      },
+      "target_key": "admin-merge-stores",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты с результатами"
+        },
+        "App / Catalog merge sheet": {
+          "Kind": "Магазины",
+          "State": "Check"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-merge-stores",
+      "screen": "admin-merge-stores",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5438",
+      "section_id": "7:2565",
+      "position": {
+        "x": 4172,
+        "y": 92
+      },
+      "target_key": "admin-merge-stores",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты с результатами"
+        },
+        "App / Catalog merge sheet": {
+          "Kind": "Магазины",
+          "State": "Check"
+        }
+      }
+    },
+    {
+      "key": "light/admin-merge-stores-conflict",
+      "screen": "admin-merge-stores-conflict",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5438",
+      "section_id": "7:2565",
+      "position": {
+        "x": 4172,
+        "y": 92
+      },
+      "target_key": "admin-merge-stores",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты с результатами"
+        },
+        "App / Catalog merge sheet": {
+          "Kind": "Магазины",
+          "State": "Conflict"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-merge-stores-conflict",
+      "screen": "admin-merge-stores-conflict",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5438",
+      "section_id": "7:2565",
+      "position": {
+        "x": 4172,
+        "y": 92
+      },
+      "target_key": "admin-merge-stores",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты с результатами"
+        },
+        "App / Catalog merge sheet": {
+          "Kind": "Магазины",
+          "State": "Conflict"
+        }
+      }
+    },
+    {
+      "key": "light/admin-merge-products",
+      "screen": "admin-merge-products",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5652",
+      "section_id": "7:2565",
+      "position": {
+        "x": 4632,
+        "y": 92
+      },
+      "target_key": "admin-merge-products",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты с результатами"
+        },
+        "App / Catalog merge sheet": {
+          "Kind": "Товары",
+          "State": "Check"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-merge-products",
+      "screen": "admin-merge-products",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5652",
+      "section_id": "7:2565",
+      "position": {
+        "x": 4632,
+        "y": 92
+      },
+      "target_key": "admin-merge-products",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты с результатами"
+        },
+        "App / Catalog merge sheet": {
+          "Kind": "Товары",
+          "State": "Check"
+        }
+      }
+    },
+    {
+      "key": "light/admin-merge-products-preview",
+      "screen": "admin-merge-products-preview",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5652",
+      "section_id": "7:2565",
+      "position": {
+        "x": 4632,
+        "y": 92
+      },
+      "target_key": "admin-merge-products",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты с результатами"
+        },
+        "App / Catalog merge sheet": {
+          "Kind": "Товары",
+          "State": "Preview"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-merge-products-preview",
+      "screen": "admin-merge-products-preview",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5652",
+      "section_id": "7:2565",
+      "position": {
+        "x": 4632,
+        "y": 92
+      },
+      "target_key": "admin-merge-products",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / Admin catalog content": {
+          "Tab": "Дубликаты с результатами"
+        },
+        "App / Catalog merge sheet": {
+          "Kind": "Товары",
+          "State": "Preview"
+        }
+      }
+    },
+    {
+      "key": "light/admin-mcp",
+      "screen": "admin-mcp",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:6831",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2792,
+        "y": 92
+      },
+      "target_key": "admin-mcp",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null
+    },
+    {
+      "key": "dark/admin-mcp",
+      "screen": "admin-mcp",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "78:6831",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2792,
+        "y": 92
+      },
+      "target_key": "admin-mcp",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null
+    },
+    {
+      "key": "light/admin-mcp-fields",
+      "screen": "admin-mcp-fields",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5866",
+      "section_id": "7:2565",
+      "position": {
+        "x": 5092,
+        "y": 92
+      },
+      "target_key": "admin-mcp-result",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / MCP result": {
+          "Tab": "Поля"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-mcp-fields",
+      "screen": "admin-mcp-fields",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5866",
+      "section_id": "7:2565",
+      "position": {
+        "x": 5092,
+        "y": 92
+      },
+      "target_key": "admin-mcp-result",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / MCP result": {
+          "Tab": "Поля"
+        }
+      }
+    },
+    {
+      "key": "light/admin-mcp-json",
+      "screen": "admin-mcp-json",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5866",
+      "section_id": "7:2565",
+      "position": {
+        "x": 5092,
+        "y": 92
+      },
+      "target_key": "admin-mcp-result",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / MCP result": {
+          "Tab": "JSON"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-mcp-json",
+      "screen": "admin-mcp-json",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5866",
+      "section_id": "7:2565",
+      "position": {
+        "x": 5092,
+        "y": 92
+      },
+      "target_key": "admin-mcp-result",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / MCP result": {
+          "Tab": "JSON"
+        }
+      }
+    },
+    {
+      "key": "light/admin-mcp-request",
+      "screen": "admin-mcp-request",
+      "theme": "light",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5866",
+      "section_id": "7:2565",
+      "position": {
+        "x": 5092,
+        "y": 92
+      },
+      "target_key": "admin-mcp-result",
+      "theme_mode": "2:0",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / MCP result": {
+          "Tab": "Запрос"
+        }
+      }
+    },
+    {
+      "key": "dark/admin-mcp-request",
+      "screen": "admin-mcp-request",
+      "theme": "dark",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "frame_id": "79:5866",
+      "section_id": "7:2565",
+      "position": {
+        "x": 5092,
+        "y": 92
+      },
+      "target_key": "admin-mcp-result",
+      "theme_mode": "24:7544",
+      "status": "draft",
+      "last_verified": null,
+      "variant_overrides": {
+        "App / MCP result": {
+          "Tab": "Запрос"
+        }
+      }
     }
   ],
   "structure_status": "shared_theme_modes_and_state_aliases",
@@ -4806,11 +5302,11 @@
   },
   "inventory_check": {
     "canonical_frames": 59,
-    "capture_keys": 136,
+    "capture_keys": 158,
     "pages": 4,
     "theme_modes": 2,
     "status": "draft",
-    "note": "Six new real administration capture routes; remaining populated catalog and MCP states need deterministic fixtures. No visual parity claimed."
+    "note": "17 administrative routes registered; Android capture/parity pending. Store success preview and product conflict remain design variants."
   },
   "layout_audit": {
     "source": "beta-ui-157",
@@ -5960,8 +6456,8 @@
   "optimization": {
     "date": "2026-11-28",
     "canonical_frames": 59,
-    "capture_keys": 136,
-    "distinct_capture_states": 68,
+    "capture_keys": 158,
+    "distinct_capture_states": 79,
     "removed_duplicate_frames": 39,
     "removed_archive_page_ids": [
       "2:37",

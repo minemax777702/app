@@ -1,17 +1,44 @@
 {
   "scripts/ci-scope.py": {
-    "before": "c90cc9952f38fb0919f1db53f4831e6335375749",
-    "after": "2c6b834478c529f83c46bb7c26706963c9d89da6",
+    "before": "2c6b834478c529f83c46bb7c26706963c9d89da6",
+    "after": "7b608877a5b9fe3ffa4104f0a35815aec22b95e2",
     "ui": [
-      "admin-users",
-      "admin-lists",
-      "admin-catalog-empty",
-      "admin-catalog-duplicates",
-      "admin-catalog-structure",
-      "admin-alias-create"
+      "admin-catalog",
+      "admin-catalog-duplicates-found",
+      "admin-alias-edit",
+      "admin-merge-stores",
+      "admin-merge-stores-conflict",
+      "admin-merge-products",
+      "admin-merge-products-preview",
+      "admin-mcp",
+      "admin-mcp-fields",
+      "admin-mcp-json",
+      "admin-mcp-request"
     ],
     "unit": [],
     "alternatives": {
+      "c90cc9952f38fb0919f1db53f4831e6335375749": {
+        "ui": [
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
+        ],
+        "unit": []
+      },
       "e8794b24d3a6420d5a828e3b4b009562afdcb12f": {
         "ui": [
           "admin-users",
@@ -19,7 +46,18 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       },
@@ -30,7 +68,18 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       },
@@ -41,7 +90,18 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       }
@@ -54,11 +114,15 @@
     "unit": []
   },
   "scripts/test-ci-scope.py": {
-    "before": "1314f7cd3c9d88dec11ff28e70977bcbec9176ae",
-    "after": "12b760ac2a20dee7cfe4297688578a1ffd72148e",
+    "before": "12b760ac2a20dee7cfe4297688578a1ffd72148e",
+    "after": "7bc2d1b458507c832435ada1b4baa6e5fdc2383d",
     "ui": [],
     "unit": [],
     "alternatives": {
+      "1314f7cd3c9d88dec11ff28e70977bcbec9176ae": {
+        "ui": [],
+        "unit": []
+      },
       "ac087554947a2d0c97ccef89240eec5e321a25eb": {
         "ui": [],
         "unit": []
@@ -74,18 +138,45 @@
     }
   },
   "scripts/ci-ui-dependencies.json": {
-    "before": "4b5ebc396ce24be20e4d6ca2412c95edd7033e5c",
-    "after": "9bf90e0b11c54ad99742219e82436c3b306efe7c",
+    "before": "9bf90e0b11c54ad99742219e82436c3b306efe7c",
+    "after": "6147c2bc9d8cf26d0dd3d7f3c9e5405f1e4b6669",
     "ui": [
-      "admin-users",
-      "admin-lists",
-      "admin-catalog-empty",
-      "admin-catalog-duplicates",
-      "admin-catalog-structure",
-      "admin-alias-create"
+      "admin-catalog",
+      "admin-catalog-duplicates-found",
+      "admin-alias-edit",
+      "admin-merge-stores",
+      "admin-merge-stores-conflict",
+      "admin-merge-products",
+      "admin-merge-products-preview",
+      "admin-mcp",
+      "admin-mcp-fields",
+      "admin-mcp-json",
+      "admin-mcp-request"
     ],
     "unit": [],
     "alternatives": {
+      "4b5ebc396ce24be20e4d6ca2412c95edd7033e5c": {
+        "ui": [
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
+        ],
+        "unit": []
+      },
       "1f641b45db96b3115ffeedbd46f86b441a0ba501": {
         "ui": [
           "admin-users",
@@ -93,7 +184,18 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       },
@@ -124,7 +226,18 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       },
@@ -137,25 +250,65 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       }
     }
   },
   "scripts/capture-ui.py": {
-    "before": "16c95334c6faaa424322d0ed5d46eb97aef0dcce",
-    "after": "05821f88c92d1f3f4cb4412627a95be98b31c32c",
+    "before": "05821f88c92d1f3f4cb4412627a95be98b31c32c",
+    "after": "807250aea0d9df2a8cdbe01eedeea7f654ceed30",
     "ui": [
-      "admin-users",
-      "admin-lists",
-      "admin-catalog-empty",
+      "admin-catalog",
+      "admin-catalog-duplicates-found",
+      "admin-alias-edit",
+      "admin-merge-stores",
+      "admin-merge-stores-conflict",
+      "admin-merge-products",
+      "admin-merge-products-preview",
+      "admin-mcp",
+      "admin-mcp-fields",
+      "admin-mcp-json",
+      "admin-mcp-request",
       "admin-catalog-duplicates",
-      "admin-catalog-structure",
-      "admin-alias-create"
+      "admin-catalog-empty"
     ],
     "unit": [],
     "alternatives": {
+      "16c95334c6faaa424322d0ed5d46eb97aef0dcce": {
+        "ui": [
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
+        ],
+        "unit": []
+      },
       "645a4e416a786e23c9eaf35ee1d58f42e9cec33c": {
         "ui": [
           "stats-products",
@@ -166,7 +319,18 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       },
@@ -187,7 +351,18 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       },
@@ -201,25 +376,63 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       }
     }
   },
   "design/pixso-sync.json": {
-    "before": "80f2148b10971fa8007f8d4c91f1c80e3411ea08",
-    "after": "0f8a15d3d3b95cd1adc791fb54725350fcc5b622",
+    "before": "0f8a15d3d3b95cd1adc791fb54725350fcc5b622",
+    "after": "cfa1ea886352060fede586e2a7959896073b6033",
     "ui": [
-      "admin-users",
-      "admin-lists",
-      "admin-catalog-empty",
-      "admin-catalog-duplicates",
-      "admin-catalog-structure",
-      "admin-alias-create"
+      "admin-catalog",
+      "admin-catalog-duplicates-found",
+      "admin-alias-edit",
+      "admin-merge-stores",
+      "admin-merge-stores-conflict",
+      "admin-merge-products",
+      "admin-merge-products-preview",
+      "admin-mcp",
+      "admin-mcp-fields",
+      "admin-mcp-json",
+      "admin-mcp-request"
     ],
     "unit": [],
     "alternatives": {
+      "80f2148b10971fa8007f8d4c91f1c80e3411ea08": {
+        "ui": [
+          "admin-users",
+          "admin-lists",
+          "admin-catalog-empty",
+          "admin-catalog-duplicates",
+          "admin-catalog-structure",
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
+        ],
+        "unit": []
+      },
       "f5665ffece5e4ea0826dcc368bf93c584684eca6": {
         "ui": [
           "admin-users",
@@ -227,7 +440,18 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       },
@@ -243,7 +467,18 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       },
@@ -256,7 +491,18 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       },
@@ -267,7 +513,18 @@
           "admin-catalog-empty",
           "admin-catalog-duplicates",
           "admin-catalog-structure",
-          "admin-alias-create"
+          "admin-alias-create",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-mcp",
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request"
         ],
         "unit": []
       }
@@ -308,29 +565,74 @@
     "unit": []
   },
   "scripts/seed-ui-supabase.py": {
-    "before": "2872ea1129dc0ce4b4f5b3a69d81f4a232bd9acc",
-    "after": "bf917b245480563fccadf531a01f4fe6e5859748",
+    "before": "9a16e5c1c0a58cce061981195ffdda47084a830d",
+    "after": "31a6968df90e772f896cf834e770540f997efcd0",
     "ui": [
-      "archive-populated",
-      "archive-expanded",
-      "archive-edit",
-      "archive-product-picker",
-      "receipt-print",
-      "receipt-list",
-      "receipt-review",
-      "receipt-missing",
-      "archive-barcodes",
-      "statistics-populated",
-      "stats-stores-populated",
-      "stats-products-populated",
-      "stats-trend-populated",
-      "product-detail",
-      "catalog-populated",
-      "store-detail",
-      "shopping-populated",
-      "notifications-populated"
+      "admin-catalog",
+      "admin-catalog-duplicates-found",
+      "admin-alias-edit",
+      "admin-merge-stores",
+      "admin-merge-stores-conflict",
+      "admin-merge-products",
+      "admin-merge-products-preview",
+      "admin-catalog-duplicates",
+      "admin-catalog-empty",
+      "admin-catalog-structure",
+      "admin-alias-create"
     ],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "bf917b245480563fccadf531a01f4fe6e5859748": {
+        "ui": [
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-catalog-duplicates",
+          "admin-catalog-empty",
+          "admin-catalog-structure",
+          "admin-alias-create"
+        ],
+        "unit": []
+      },
+      "2872ea1129dc0ce4b4f5b3a69d81f4a232bd9acc": {
+        "ui": [
+          "archive-populated",
+          "archive-expanded",
+          "archive-edit",
+          "archive-product-picker",
+          "receipt-print",
+          "receipt-list",
+          "receipt-review",
+          "receipt-missing",
+          "archive-barcodes",
+          "statistics-populated",
+          "stats-stores-populated",
+          "stats-products-populated",
+          "stats-trend-populated",
+          "product-detail",
+          "catalog-populated",
+          "store-detail",
+          "shopping-populated",
+          "notifications-populated",
+          "admin-catalog",
+          "admin-catalog-duplicates-found",
+          "admin-alias-edit",
+          "admin-merge-stores",
+          "admin-merge-stores-conflict",
+          "admin-merge-products",
+          "admin-merge-products-preview",
+          "admin-catalog-duplicates",
+          "admin-catalog-empty",
+          "admin-catalog-structure",
+          "admin-alias-create"
+        ],
+        "unit": []
+      }
+    }
   },
   "scripts/test-capture-ui.py": {
     "before": "f9cc8e561500c0b636e2884782cdb601acd4315f",
@@ -423,5 +725,30 @@
       "root",
       "ui"
     ]
+  },
+  "app/src/main/java/com/mok/buylist/ui/McpDiagnosticPanel.kt": {
+    "before": "a447b3f5a63fd1f39990b7bf93afe895a126ebcf",
+    "after": "1a53501dfc8e2b2f52c4fcd468bb188fa8edfcb2",
+    "ui": [
+      "admin-mcp",
+      "admin-mcp-fields",
+      "admin-mcp-json",
+      "admin-mcp-request"
+    ],
+    "unit": [
+      "cloud",
+      "ui"
+    ]
+  },
+  "app/src/uiCapture/assets/capture-mcp.json": {
+    "before": null,
+    "after": "74742b5bd6fd86fcbc2a56f201a723e792fff6a9",
+    "ui": [
+      "admin-mcp",
+      "admin-mcp-fields",
+      "admin-mcp-json",
+      "admin-mcp-request"
+    ],
+    "unit": []
   }
 }

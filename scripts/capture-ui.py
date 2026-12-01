@@ -19,7 +19,7 @@ records = []
 theme = "light"
 SELECTED = set(filter(None, os.getenv("CAPTURE_SCREENS", "").split(","))) or None
 AUTHENTICATED = set()
-ADMIN_CAPTURE_SCENARIOS = ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create"]
+ADMIN_CAPTURE_SCENARIOS = ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create","admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"]
 
 
 def capture_themes():
@@ -580,7 +580,8 @@ def fill_field(index, value):
 
 def capture_admin_scenario(name):
     start()
-    section = "Пользователи" if name == "admin-users" else "Списки" if name == "admin-lists" else "Каталог"
+    section = ("Пользователи" if name == "admin-users" else "Списки" if name == "admin-lists"
+               else "MCP" if name.startswith("admin-mcp") else "Каталог")
     if not (tap_action("Профиль") and tap_action("Администрирование") and tap_action(section)):
         return fixture_failure(name, "Administrative section unavailable: " + section)
     if name == "admin-users":
@@ -589,25 +590,75 @@ def capture_admin_scenario(name):
     elif name == "admin-lists":
         if wait_visible("Поиск списков", attempts=16):
             return capture_exact(name, ("Поиск списков", "Покупки на неделю"))
+    elif name.startswith("admin-mcp"):
+        return capture_admin_mcp(name)
     elif wait_visible("Обновить", attempts=24):
         if name == "admin-alias-create":
             if tap_action("Добавить соответствие"):
                 return capture_exact(name, ("Новое соответствие", "Название продавца", "Выберите магазин"))
+        elif name == "admin-alias-edit":
+            if wait_visible("тестовый продавец") and tap_action("тестовый продавец"):
+                return capture_exact(name, ("Соответствие продавца", "Магазин", "Состояние", "Активно"))
+        elif name == "admin-catalog":
+            if wait_visible("тестовый продавец"):
+                return capture_exact(name, ("Поиск продавцов", "тестовый продавец", "КБ"))
         elif name == "admin-catalog-structure":
             if tap_action("Структура") and wait_visible("Нормализованный каталог", attempts=16):
                 return capture_exact(name, ("Нормализованный каталог", "Исходная ревизия", "Активные товары"))
-        else:
+        elif name in ("admin-catalog-empty", "admin-catalog-duplicates"):
             duplicates = name == "admin-catalog-duplicates"
             hint = "Поиск дубликатов" if duplicates else "Поиск продавцов"
             empty = "Дубликаты не найдены" if duplicates else "Соответствия не найдены"
             if (not duplicates or tap_action("Дубликаты")) and wait_visible(hint):
                 if fill_field(0, "zzzznotfound") and wait_visible("zzzznotfound"):
+                    # ProductSearch handles IME Search itself. Never follow it
+                    # with Back, which can pop the admin destination.
                     shell("input", "keyevent", "KEYCODE_ENTER")
-                    ime = shell("dumpsys", "input_method")
-                    if re.search(r"mInputShown=true|mIsInputViewShown=true|isInputViewShown=true", ime):
-                        back()
                     return capture_exact(name, ("zzzznotfound", empty))
+        elif tap_action("Дубликаты") and wait_visible("Поиск дубликатов", attempts=16):
+            if name == "admin-catalog-duplicates-found":
+                return capture_exact(name, ("Поиск дубликатов", "Тестовый товар", "Объединить товары"))
+            stores = name.startswith("admin-merge-stores")
+            title = "Объединить магазины" if stores else "Объединить товары"
+            target = "Перенести в" if stores else "Основной товар"
+            if scroll_until_visible(title) and tap_action(title) and wait_visible("Проверить"):
+                if name in ("admin-merge-stores", "admin-merge-products"):
+                    return capture_exact(name, (title, "Перенести из", target, "Проверить"))
+                # Preview is read-only. Never confirm the actual merge.
+                if tap_action("Проверить"):
+                    expected = ("Разные цены. Сначала устраните конфликт:" if stores else
+                                "Связей магазинов: 2 · Штрихкодов: 0")
+                    if wait_visible(expected, attempts=24):
+                        return capture_exact(name, (title, expected, "Объединить"))
     fixture_failure(name, "Administrative capture context unavailable")
+
+
+def capture_admin_mcp(name):
+    if not wait_visible("storefront_products_search", attempts=24):
+        return fixture_failure(name, "Diagnostic fixture method unavailable")
+    if name == "admin-mcp":
+        return capture_exact(name, ("Лента MCP", "Метод", "storefront_products_search"))
+    if not scroll_until_visible("Поисковый запрос *"):
+        return fixture_failure(name, "Diagnostic query unavailable")
+    _, root = hierarchy()
+    fields = [n for n in root.iter("node") if n.get("package") == PKG and n.get("class") == "android.widget.EditText"]
+    if not fields or not fill_field(len(fields)-1, "milk"):
+        return fixture_failure(name, "Diagnostic query input unavailable")
+    if not scroll_until_visible("Выполнить запрос") or not tap_action("Выполнить запрос"):
+        return fixture_failure(name, "Diagnostic request unavailable")
+    if not scroll_until_visible("Поля"):
+        return fixture_failure(name, "Diagnostic response unavailable")
+    tab = {"admin-mcp-fields": "Поля", "admin-mcp-json": "JSON", "admin-mcp-request": "Запрос"}[name]
+    if tab != "Поля" and not tap_action(tab):
+        return fixture_failure(name, "Diagnostic response tab unavailable: " + tab)
+    for _ in range(8):
+        labels = visible_labels()
+        marker = ("response.jsonrpc" if tab == "Поля" else '"response"' if tab == "JSON"
+                  else '"name": "storefront_products_search"')
+        if any(marker in label for label in labels) and {"Поля", "JSON", "Запрос"} <= labels:
+            return capture_exact(name, ("Поля", "JSON", "Запрос", "Копировать полный лог", "Поделиться логом"))
+        time.sleep(.4)
+    return fixture_failure(name, "Diagnostic response content not verified: " + tab)
 
 
 def capture_admin_routes():
