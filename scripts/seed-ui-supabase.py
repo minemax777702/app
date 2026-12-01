@@ -130,28 +130,37 @@ print("Isolated fixture seeded; password authentication and RLS verified")
 
 # Shared catalog: unrelated active accounts see the same revision, but not one
 # another's private list. A stale CAS and an inactive user cannot write.
-def catalog_patch(token, expected, revision):
-    req=urllib.request.Request(URL+"/rest/v1/shared_catalog?id=eq.1&revision=eq."+str(expected),
-        json.dumps({"revision":revision,"payload":""}).encode(),
-        {"apikey":anon,"Authorization":"Bearer "+token,"Content-Type":"application/json","Prefer":"return=representation"},
-        method="PATCH")
+def catalog_rpc(token, method, data):
+    req=urllib.request.Request(URL+"/rest/v1/rpc/"+method,json.dumps(data).encode(),
+        {"apikey":anon,"Authorization":"Bearer "+token,"Content-Type":"application/json"})
     with urllib.request.urlopen(req,timeout=20) as r: return json.load(r)
+def denied(call):
+    try:
+        call()
+    except urllib.error.HTTPError as error:
+        assert error.code in (401,403,404),error.code
+    else:
+        raise AssertionError("Unauthorized catalog write unexpectedly allowed")
+def catalog_commit(token, expected):
+    return catalog_rpc(token,"commit_catalog_relational",dict(
+        expected_revision=expected,next_payload=empty_catalog,
+        changes={k:[] for k in ("products","stores","claims","links")},
+        row_patch=None,wire_meta={k:[] for k in ("products","stores","claims","links","tombs")}))
+empty_catalog=base64.b64encode(zlib.compress(bytes([14]+[0]*13),9)).decode("ascii")
 member_token=request("/auth/v1/token?grant_type=password",{"email":"member@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
 inactive_token=request("/auth/v1/token?grant_type=password",{"email":"inactive@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
 catalog_path="/rest/v1/shared_catalog?select=id,revision,payload&id=eq.1"
 assert read(catalog_path,token)==read(catalog_path,member_token)==[{"id":1,"revision":0,"payload":""}]
 assert read(catalog_path,inactive_token)==[]
-try:
-    read(catalog_path,anon)
-except urllib.error.HTTPError as error:
-    assert error.code in (401,403),error.code
-else:
-    raise AssertionError("Anonymous shared catalog read unexpectedly allowed")
-assert len(catalog_patch(token,0,1))==1
+denied(lambda: read(catalog_path,anon))
+assert catalog_commit(token,0)=="projected"
 assert read(catalog_path,member_token)[0]["revision"]==1
-assert catalog_patch(member_token,0,1)==[]
-assert catalog_patch(inactive_token,1,2)==[]
-assert len(catalog_patch(member_token,1,2))==1
+assert catalog_commit(member_token,0)=="conflict"
+denied(lambda: catalog_commit(inactive_token,1))
+denied(lambda: catalog_rpc(token,"commit_catalog_delta",dict(expected_revision=1,next_payload=empty_catalog,changes={k:[] for k in ("products","stores","claims","links")})))
+assert catalog_commit(member_token,1)=="projected"
+response=catalog_rpc(member_token,"read_catalog_hybrid",dict(since_revision=-1,since_digest=""))
+assert response["mode"]=="rows" and response["revision"]==2
 personal_id=sql(f"select id from public.shopping_lists where owner_id='{admin}' and is_primary")
 assert read("/rest/v1/list_states?select=list_id&list_id=eq."+personal_id,member_token)==[]
 print("Shared catalog RLS, cross-account read/write, revision CAS and private-list isolation verified")
