@@ -36,13 +36,14 @@ class CatalogProjectionPayloadTest {
     @Test fun deltaContainsOnlyChangedRowsAndPreservesDeletionMarkers() {
         val product = CustomProduct("x", "Молоко", "4607078115610", 1)
         val other = CustomProduct("y", "Хлеб", "", 1)
-        val before = Snapshot(customProducts = listOf(product, other))
+        val before = Snapshot(customProducts = listOf(product, other),
+            customProductBarcodes = listOf(CustomProductBarcode("x", product.barcode, 1)))
         val after = before.copy(customProducts = listOf(other, product.copy(name = "Молоко 1 л", updatedAt = 2)))
         val delta = catalogProjectionDelta(before, after)
         assertEquals(1, delta.getValue("products").jsonArray.size)
         assertEquals("custom:x", delta.getValue("products").jsonArray.single().jsonObject.getValue("product_key").jsonPrimitive.content)
         assertTrue(delta.getValue("claims").jsonArray.isEmpty())
-        val removed = catalogProjectionDelta(before, before.copy(customProducts = listOf(other)))
+        val removed = catalogProjectionDelta(before, before.copy(customProducts = listOf(other), customProductBarcodes = emptyList()))
         assertTrue(removed.getValue("products").jsonArray.single().jsonObject.getValue("deleted").jsonPrimitive.boolean)
         assertTrue(removed.getValue("claims").jsonArray.single().jsonObject.getValue("deleted").jsonPrimitive.boolean)
     }
