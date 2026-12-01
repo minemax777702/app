@@ -67,7 +67,7 @@
   },
   "scripts/capture-ui.py": {
     "before": "3a5760ec908c702c37c305015691858c92cdf046",
-    "after": "04532693b50f861235bf43d334e695dd778f1ab0",
+    "after": "645a4e416a786e23c9eaf35ee1d58f42e9cec33c",
     "ui": [
       "admin-groups",
       "group-add-member",
@@ -80,7 +80,17 @@
       "store-product-picker-no-results",
       "store-remove-product"
     ],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "04532693b50f861235bf43d334e695dd778f1ab0": {
+        "ui": [
+          "stats-products",
+          "stats-stores",
+          "stats-trend"
+        ],
+        "unit": []
+      }
+    }
   },
   "design/pixso-sync.json": {
     "before": "7da180b7c2d99892948c532df4e7ada04abd81e9",

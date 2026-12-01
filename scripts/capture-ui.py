@@ -414,7 +414,7 @@ def selected_stats_tab(root, label):
                 if target.get("class") == "android.widget.EditText" or target.get("enabled") == "false":
                     break
                 if target.get("clickable") == "true" and target.get("enabled") == "true":
-                    bounds = list(map(int, re.findall(r"\\d+", target.get("bounds", ""))))
+                    bounds = list(map(int, re.findall(r"\d+", target.get("bounds", ""))))
                     if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1] and target not in seen:
                         seen.add(target)
                         yield bounds, target.get("selected") == "true" or node.get("selected") == "true"
