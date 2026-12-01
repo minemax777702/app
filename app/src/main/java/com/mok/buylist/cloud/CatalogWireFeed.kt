@@ -20,7 +20,7 @@ internal fun decodeCatalogWire(payload: String): Snapshot {
     return SharedCatalog.only(SyncCodec.decode(Base64.getDecoder().decode(payload)))
 }
 
-internal data class CatalogRemote(val revision: Long, val payload: String) {
+internal data class CatalogRemote(val revision: Long, val payload: String, val requiresCanonicalRewrite: Boolean = false) {
     val digest: String get() = catalogPayloadDigest(payload)
 }
 
@@ -87,7 +87,17 @@ internal fun acceptCatalogFeed(cached: CatalogRemote?, response: JsonObject): Ca
     require(revision >= 0)
     val result = when (response.getValue("mode").jsonPrimitive.content) {
         "full" -> CatalogRemote(revision, response.getValue("payload").jsonPrimitive.content)
-        "rows" -> CatalogRemote(revision, encodeCatalogWire(decodeRelationalCatalog(response.getValue("rows").jsonObject)))
+        "rows" -> {
+            val rows = response.getValue("rows").jsonObject
+            val remote = CatalogRemote(revision, encodeCatalogWire(decodeRelationalCatalog(rows)))
+            val repairText = response["repair_rows_text"]?.jsonPrimitive?.contentOrNull
+            if (repairText != null) {
+                val repairDigest = response.getValue("repair_rows_digest").jsonPrimitive.content
+                require(catalogPayloadDigest(repairText) == repairDigest &&
+                    Json.parseToJsonElement(repairText) == rows) { "Relational repair integrity check failed" }
+                if (remote.digest != digest) remote.copy(requiresCanonicalRewrite = true) else remote
+            } else remote
+        }
         "unchanged" -> requireNotNull(cached).also { require(it.revision == revision) }
         "delta" -> {
             var current = requireNotNull(cached)
@@ -106,6 +116,9 @@ internal fun acceptCatalogFeed(cached: CatalogRemote?, response: JsonObject): Ca
         }
         else -> error("Unknown catalog feed mode")
     }
-    require(result.payload.length <= 8_388_608 && result.digest == digest) { "Catalog feed integrity check failed" }
+    require(result.payload.length <= 8_388_608 && (result.digest == digest ||
+        (response.getValue("mode").jsonPrimitive.content == "rows" && result.requiresCanonicalRewrite))) {
+        "Catalog feed integrity check failed"
+    }
     return result
 }
