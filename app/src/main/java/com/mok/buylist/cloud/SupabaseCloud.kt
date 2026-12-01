@@ -889,10 +889,17 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 val data = Base64.encodeToString(SyncCodec.encode(merged), Base64.NO_WRAP)
                 require(data.length <= 8388608) { "Shared catalog size limit exceeded" }
                 check(authenticated(uid))
-                val saved = api().from("shared_catalog").update(body = buildJsonObject {
-                    put("revision", revision + 1); put("payload", data)
-                }) { select(); filter { eq("id", 1); eq("revision", revision) } }.rows()
-                if (saved.size != 1) return@repeat
+                val changes = catalogProjectionDelta(rawRemote, merged)
+                val response = Json.parseToJsonElement(sessionRpc("commit_catalog_delta", buildJsonObject {
+                    put("expected_revision", revision)
+                    put("next_payload", data)
+                    put("changes", changes)
+                })).jsonPrimitive.content
+                when (response) {
+                    "conflict" -> return@repeat
+                    "projected", "legacy_only" -> Unit
+                    else -> error("Unknown catalog commit response")
+                }
             }
             for (cache in replicas) {
                 check(authenticated(uid))

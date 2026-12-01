@@ -70,3 +70,33 @@ internal fun catalogProjectionPayload(source: Snapshot): JsonObject {
         })
     }
 }
+
+/** Compare by stable row identity, not list order. Missing rows become tombstones. */
+internal fun catalogProjectionDelta(before: Snapshot, after: Snapshot): JsonObject {
+    val old = catalogProjectionPayload(before)
+    val next = catalogProjectionPayload(after)
+    fun key(section: String, row: JsonObject): List<String> {
+        fun value(name: String) = row.getValue(name).jsonPrimitive.content
+        return when (section) {
+            "products" -> listOf(value("product_key"))
+            "stores" -> listOf(value("store_id"))
+            "claims" -> listOf(value("product_key"), value("code"))
+            "links" -> listOf(value("store_id"), value("product_key"))
+            else -> error("Unknown catalog section")
+        }
+    }
+    fun rows(section: String, payload: JsonObject) =
+        payload.getValue(section).jsonArray.map { it.jsonObject }.associateBy { key(section, it) }
+    return buildJsonObject {
+        for (section in listOf("products", "stores", "claims", "links")) {
+            val previous = rows(section, old)
+            val current = rows(section, next)
+            put(section, buildJsonArray {
+                for ((id, row) in current) if (previous[id] != row) add(row)
+                for ((id, row) in previous) if (id !in current && row["deleted"]?.jsonPrimitive?.booleanOrNull != true) {
+                    add(JsonObject(row + ("deleted" to JsonPrimitive(true))))
+                }
+            })
+        }
+    }
+}

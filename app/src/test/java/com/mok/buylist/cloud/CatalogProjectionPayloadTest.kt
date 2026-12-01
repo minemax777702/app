@@ -32,4 +32,33 @@ class CatalogProjectionPayloadTest {
         val payload = catalogProjectionPayload(Snapshot(customProducts = listOf(CustomProduct("x", "Молоко", "4607078115610", 1))))
         assertEquals("4607078115610", payload.getValue("claims").jsonArray.single().jsonObject.getValue("code").jsonPrimitive.content)
     }
+
+    @Test fun deltaContainsOnlyChangedRowsAndPreservesDeletionMarkers() {
+        val product = CustomProduct("x", "Молоко", "4607078115610", 1)
+        val other = CustomProduct("y", "Хлеб", "", 1)
+        val before = Snapshot(customProducts = listOf(product, other))
+        val after = before.copy(customProducts = listOf(other, product.copy(name = "Молоко 1 л", updatedAt = 2)))
+        val delta = catalogProjectionDelta(before, after)
+        assertEquals(1, delta.getValue("products").jsonArray.size)
+        assertEquals("custom:x", delta.getValue("products").jsonArray.single().jsonObject.getValue("product_key").jsonPrimitive.content)
+        assertTrue(delta.getValue("claims").jsonArray.isEmpty())
+        val removed = catalogProjectionDelta(before, before.copy(customProducts = listOf(other)))
+        assertTrue(removed.getValue("products").jsonArray.single().jsonObject.getValue("deleted").jsonPrimitive.boolean)
+        assertTrue(removed.getValue("claims").jsonArray.single().jsonObject.getValue("deleted").jsonPrimitive.boolean)
+    }
+
+    @Test fun unchangedCatalogAndPrivateListChangesProduceEmptyDelta() {
+        val before = Snapshot(customProducts = listOf(CustomProduct("x", "Молоко", "", 1)))
+        val after = before.copy(items = listOf(SyncItem("Private item", 1, 1, false, "private")))
+        val delta = catalogProjectionDelta(before, after)
+        assertTrue(delta.values.all { it.jsonArray.isEmpty() })
+    }
+
+    @Test fun priceUpdateTouchesOnlyTheStoreProductLink() {
+        val before = Snapshot(storeProducts = listOf(StoreProduct("shop", "custom:x", 12300, 4)))
+        val after = before.copy(storeProducts = listOf(StoreProduct("shop", "custom:x", 13000, 5)))
+        val delta = catalogProjectionDelta(before, after)
+        assertTrue(delta.getValue("products").jsonArray.isEmpty())
+        assertEquals(13000L, delta.getValue("links").jsonArray.single().jsonObject.getValue("price_kopecks").jsonPrimitive.long)
+    }
 }
