@@ -857,6 +857,54 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
      * legacy list once, including lists never opened on this device. Mark the
      * import only after a successful global write/read and local application.
      */
+    private fun catalogCacheFile(uid: String): android.util.AtomicFile =
+        android.util.AtomicFile(java.io.File(context.filesDir, "catalog-feed-${catalogPayloadDigest(uid)}.json"))
+
+    private suspend fun loadCatalogBaseline(uid: String): CatalogRemote? = withContext(Dispatchers.IO) {
+        try {
+            val file = catalogCacheFile(uid)
+            if (file.baseFile.length() > 8_400_000L) return@withContext null
+            val row = Json.parseToJsonElement(file.readFully().toString(Charsets.UTF_8)).jsonObject
+            val baseline = CatalogRemote(row.getValue("revision").jsonPrimitive.long, row.getValue("payload").jsonPrimitive.content)
+            baseline.takeIf { it.revision >= 0 && it.payload.length <= 8_388_608 && it.digest == row.string("digest") }
+        } catch (_: Exception) { null }
+    }
+
+    private suspend fun saveCatalogBaseline(uid: String, baseline: CatalogRemote) = withContext(Dispatchers.IO) {
+        val file = catalogCacheFile(uid)
+        var stream: java.io.FileOutputStream? = null
+        try {
+            val bytes = buildJsonObject {
+                put("revision", baseline.revision); put("payload", baseline.payload); put("digest", baseline.digest)
+            }.toString().toByteArray(Charsets.UTF_8)
+            stream = file.startWrite()
+            stream.write(bytes)
+            file.finishWrite(stream)
+        } catch (_: Exception) { stream?.let { file.failWrite(it) } }
+    }
+
+    private suspend fun readCatalogRemote(uid: String): CatalogRemote {
+        check(authenticated(uid))
+        val cached = loadCatalogBaseline(uid)
+        suspend fun request(baseline: CatalogRemote?): CatalogRemote {
+            val response = Json.parseToJsonElement(sessionRpc("read_catalog_feed", buildJsonObject {
+                put("since_revision", baseline?.revision ?: -1L)
+                put("since_digest", baseline?.digest.orEmpty())
+            })).jsonObject
+            return acceptCatalogFeed(baseline, response).also { decodeCatalogWire(it.payload) }
+        }
+        val result = try { request(cached) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            if (cached == null) throw e
+            check(authenticated(uid))
+            request(null)
+        }
+        check(authenticated(uid))
+        if (result != cached) saveCatalogBaseline(uid, result)
+        return result
+    }
+
     private suspend fun syncSharedCatalog(uid: String, replicas: List<CloudWorkspace>, legacyIds: List<String>) {
         val importKey = "shared_catalog_imported_$uid"
         val imported = prefs.getStringSet(importKey, emptySet()).orEmpty().toSet()
@@ -871,9 +919,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
         repeat(4) {
             check(authenticated(uid))
-            val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
-            val revision = row.getValue("revision").jsonPrimitive.long
-            val rawRemote = SharedCatalog.only(decodeSnapshot(row.string("payload").orEmpty()))
+            val baseline = readCatalogRemote(uid)
+            val revision = baseline.revision
+            val rawRemote = decodeCatalogWire(baseline.payload)
             val serverRedirects = readCatalogRedirects(uid)
             fun protect(snapshot: Snapshot) = com.mok.buylist.data.withServerCatalogRedirects(snapshot, serverRedirects)
             val remote = SharedCatalog.merge(Snapshot(), protect(rawRemote))
@@ -890,14 +938,20 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 require(data.length <= 8388608) { "Shared catalog size limit exceeded" }
                 check(authenticated(uid))
                 val changes = catalogProjectionDelta(rawRemote, merged)
-                val response = Json.parseToJsonElement(sessionRpc("commit_catalog_delta", buildJsonObject {
+                // An invalid/noncanonical legacy baseline must not prevent a normal write.
+                val patch = runCatching { catalogWirePatch(rawRemote, merged) }.getOrNull()
+                val response = Json.parseToJsonElement(sessionRpc("commit_catalog_feed", buildJsonObject {
                     put("expected_revision", revision)
                     put("next_payload", data)
                     put("changes", changes)
+                    put("row_patch", patch ?: JsonNull)
                 })).jsonPrimitive.content
                 when (response) {
                     "conflict" -> return@repeat
-                    "projected", "legacy_only" -> Unit
+                    "projected", "legacy_only" -> {
+                        check(authenticated(uid))
+                        saveCatalogBaseline(uid, CatalogRemote(revision + 1, data))
+                    }
                     else -> error("Unknown catalog commit response")
                 }
             }

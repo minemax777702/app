@@ -1,0 +1,110 @@
+package com.mok.buylist.cloud
+
+import com.mok.buylist.sync.SharedCatalog
+import com.mok.buylist.sync.Snapshot
+import com.mok.buylist.sync.SyncCodec
+import kotlinx.serialization.json.*
+import java.security.MessageDigest
+import java.util.Base64
+
+internal fun catalogPayloadDigest(payload: String): String =
+    MessageDigest.getInstance("MD5").digest(payload.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it.toInt() and 255) }
+
+internal fun encodeCatalogWire(snapshot: Snapshot): String =
+    Base64.getEncoder().encodeToString(SyncCodec.encode(SharedCatalog.only(snapshot)))
+
+internal fun decodeCatalogWire(payload: String): Snapshot {
+    require(payload.length <= 8_388_608) { "Catalog payload exceeds limit" }
+    if (payload.isBlank()) return Snapshot()
+    return SharedCatalog.only(SyncCodec.decode(Base64.getDecoder().decode(payload)))
+}
+
+internal data class CatalogRemote(val revision: Long, val payload: String) {
+    val digest: String get() = catalogPayloadDigest(payload)
+}
+
+/** A row patch preserves all legacy fields, including primary codes, raw claims
+ * and product tombstones, which the relational projection intentionally omits.
+ * No purchase or private list data enters this wire format.
+ */
+internal fun catalogWirePatch(before: Snapshot, after: Snapshot): JsonObject {
+    val old = SharedCatalog.only(before)
+    val next = SharedCatalog.only(after)
+    val removed = linkedMapOf<String, JsonElement>()
+    fun <T> changed(section: String, previous: List<T>, current: List<T>, key: (T) -> String): List<T> {
+        val a = previous.associateBy(key)
+        val b = current.associateBy(key)
+        require(a.size == previous.size && b.size == current.size)
+        val missing = a.keys - b.keys
+        if (missing.isNotEmpty()) removed[section] = JsonArray(missing.sorted().map(::JsonPrimitive))
+        return current.filter { a[key(it)] != it }
+    }
+    val upsert = Snapshot(
+        products = changed("products", old.products, next.products) { it.id.toString() },
+        productBarcodes = changed("productBarcodes", old.productBarcodes, next.productBarcodes) { rowKey(it.productId.toString(), it.code) },
+        customProducts = changed("customProducts", old.customProducts, next.customProducts) { it.id },
+        stores = changed("stores", old.stores, next.stores) { it.id },
+        customProductBarcodes = changed("customProductBarcodes", old.customProductBarcodes, next.customProductBarcodes) { rowKey(it.productId, it.code) },
+        storeProducts = changed("storeProducts", old.storeProducts, next.storeProducts) { rowKey(it.storeId, it.productKey) },
+        tombs = changed("tombs", old.tombs, next.tombs) { rowKey(it.kind.code.toString(), it.key) },
+    )
+    return buildJsonObject {
+        put("upsert", encodeCatalogWire(upsert))
+        put("remove", JsonObject(removed))
+    }
+}
+private fun rowKey(vararg parts: String) = JsonArray(parts.map(::JsonPrimitive)).toString()
+
+internal fun applyCatalogWirePatch(before: Snapshot, patch: JsonObject): Snapshot {
+    val base = SharedCatalog.only(before)
+    val upsert = decodeCatalogWire(patch.getValue("upsert").jsonPrimitive.content)
+    val removed = patch.getValue("remove").jsonObject
+    require(removed.keys.all { it in setOf("products", "productBarcodes", "customProducts", "stores", "customProductBarcodes", "storeProducts", "tombs") })
+    fun <T> apply(section: String, previous: List<T>, changes: List<T>, key: (T) -> String, order: Comparator<T>): List<T> {
+        val rows = previous.associateBy(key).toMutableMap()
+        removed[section]?.jsonArray?.forEach { rows.remove(it.jsonPrimitive.content) }
+        changes.forEach { rows[key(it)] = it }
+        return rows.values.sortedWith(order)
+    }
+    return Snapshot(
+        products = apply("products", base.products, upsert.products, { it.id.toString() }, compareBy { it.id.toString() }),
+        productBarcodes = apply("productBarcodes", base.productBarcodes, upsert.productBarcodes, { rowKey(it.productId.toString(), it.code) }, compareBy<com.mok.buylist.data.StoredProductBarcode> { it.productId }.thenBy { it.code }),
+        customProducts = apply("customProducts", base.customProducts, upsert.customProducts, { it.id }, compareBy { it.id }),
+        stores = apply("stores", base.stores, upsert.stores, { it.id }, compareBy { it.id }),
+        customProductBarcodes = apply("customProductBarcodes", base.customProductBarcodes, upsert.customProductBarcodes, { rowKey(it.productId, it.code) }, compareBy<com.mok.buylist.data.CustomProductBarcode> { it.productId }.thenBy { it.code }),
+        storeProducts = apply("storeProducts", base.storeProducts, upsert.storeProducts, { rowKey(it.storeId, it.productKey) }, compareBy<com.mok.buylist.data.StoreProduct> { it.storeId }.thenBy { it.productKey }),
+        tombs = apply("tombs", base.tombs, upsert.tombs, { rowKey(it.kind.code.toString(), it.key) }, compareBy<com.mok.buylist.sync.SyncTomb> { it.kind.code }.thenBy { it.key }),
+    )
+}
+
+/** Verify every revision and the reconstructed encoded payload, falling back
+ * to a full fetch if a legacy client skipped a revision or a codec differs.
+ */
+internal fun acceptCatalogFeed(cached: CatalogRemote?, response: JsonObject): CatalogRemote {
+    val revision = response.getValue("revision").jsonPrimitive.long
+    val digest = response.getValue("digest").jsonPrimitive.content
+    require(revision >= 0)
+    val result = when (response.getValue("mode").jsonPrimitive.content) {
+        "full" -> CatalogRemote(revision, response.getValue("payload").jsonPrimitive.content)
+        "unchanged" -> requireNotNull(cached).also { require(it.revision == revision) }
+        "delta" -> {
+            var current = requireNotNull(cached)
+            val patches = response.getValue("patches").jsonArray
+            require(patches.size in 1..64)
+            for (entry in patches) {
+                val row = entry.jsonObject
+                val next = row.getValue("revision").jsonPrimitive.long
+                require(next == current.revision + 1 && row.getValue("base_digest").jsonPrimitive.content == current.digest)
+                val decoded = applyCatalogWirePatch(decodeCatalogWire(current.payload), row.getValue("patch").jsonObject)
+                current = CatalogRemote(next, encodeCatalogWire(decoded))
+                require(current.digest == row.getValue("digest").jsonPrimitive.content)
+            }
+            require(current.revision == revision)
+            current
+        }
+        else -> error("Unknown catalog feed mode")
+    }
+    require(result.payload.length <= 8_388_608 && result.digest == digest) { "Catalog feed integrity check failed" }
+    return result
+}
