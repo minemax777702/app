@@ -35,5 +35,21 @@ class CatalogRelationalTest {
         val response = buildJsonObject { put("mode", "rows"); put("revision", 4); put("digest", expected.digest); put("rows", rows) }
         assertEquals(expected, acceptCatalogFeed(null, response))
         assertTrue(runCatching { acceptCatalogFeed(null, JsonObject(response + ("digest" to JsonPrimitive("bad")))) }.isFailure)
+        val text = rows.toString()
+        val repaired = JsonObject(response + mapOf(
+            "digest" to JsonPrimitive("00000000000000000000000000000000"),
+            "repair_rows_text" to JsonPrimitive(text),
+            "repair_rows_digest" to JsonPrimitive(catalogPayloadDigest(text))
+        ))
+        val restored = acceptCatalogFeed(null, repaired)
+        assertTrue(restored.requiresCanonicalRewrite)
+        assertEquals(source, decodeCatalogWire(restored.payload))
+        assertTrue(runCatching { acceptCatalogFeed(null, JsonObject(repaired +
+            ("repair_rows_digest" to JsonPrimitive("bad")))) }.isFailure)
+        val changedText = "{}"
+        assertTrue(runCatching { acceptCatalogFeed(null, JsonObject(repaired + mapOf(
+            "repair_rows_text" to JsonPrimitive(changedText),
+            "repair_rows_digest" to JsonPrimitive(catalogPayloadDigest(changedText))
+        ))) }.isFailure)
     }
 }
