@@ -3210,7 +3210,16 @@
       },
       "previous_frame_id": "20:3763",
       "target_key": "administration",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_design_review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "dark/administration",
@@ -3260,7 +3269,16 @@
       },
       "previous_frame_id": "20:3847",
       "target_key": "administration",
-      "theme_mode": "24:7544"
+      "theme_mode": "24:7544",
+      "latest_design_review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "light/admin-user",
@@ -3310,7 +3328,16 @@
       },
       "previous_frame_id": "20:4993",
       "target_key": "admin-user",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_design_review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "dark/admin-user",
@@ -3360,7 +3387,16 @@
       },
       "previous_frame_id": "20:5131",
       "target_key": "admin-user",
-      "theme_mode": "24:7544"
+      "theme_mode": "24:7544",
+      "latest_design_review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "light/admin-groups",
@@ -3409,7 +3445,16 @@
       },
       "previous_frame_id": "20:3931",
       "target_key": "admin-groups",
-      "theme_mode": "2:0"
+      "theme_mode": "2:0",
+      "latest_design_review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "dark/admin-groups",
@@ -3458,7 +3503,16 @@
       },
       "previous_frame_id": "20:4019",
       "target_key": "admin-groups",
-      "theme_mode": "24:7544"
+      "theme_mode": "24:7544",
+      "latest_design_review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "light/store-detail",
@@ -4517,12 +4571,12 @@
     "artifact_id": 15256786979
   },
   "inventory_check": {
-    "canonical_frames": 37,
-    "capture_keys": 98,
+    "canonical_frames": 54,
+    "capture_keys": 124,
     "pages": 4,
     "theme_modes": 2,
     "status": "draft",
-    "note": "New populated statistics and group confirmation/user creation variants; capture pending."
+    "note": "Four new administration targets registered as capture_pending. Existing CI capture contract remains unchanged."
   },
   "layout_audit": {
     "source": "beta-ui-157",
@@ -4951,7 +5005,16 @@
         "x": 32,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "admin-user",
@@ -4963,7 +5026,16 @@
         "x": 492,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "admin-groups",
@@ -4975,7 +5047,16 @@
         "x": 952,
         "y": 92
       },
-      "status": "draft"
+      "status": "draft",
+      "review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "store-detail",
@@ -5204,6 +5285,103 @@
         "y": 92
       },
       "status": "draft"
+    },
+    {
+      "key": "admin-users",
+      "frame_id": "78:5416",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "section_id": "7:2565",
+      "position": {
+        "x": 1412,
+        "y": 92
+      },
+      "status": "draft",
+      "capture_pending": true,
+      "review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
+    },
+    {
+      "key": "admin-lists",
+      "frame_id": "78:5657",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "section_id": "7:2565",
+      "position": {
+        "x": 1872,
+        "y": 92
+      },
+      "status": "draft",
+      "capture_pending": true,
+      "review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
+    },
+    {
+      "key": "admin-catalog",
+      "frame_id": "78:5910",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2332,
+        "y": 92
+      },
+      "status": "draft",
+      "capture_pending": true,
+      "review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      },
+      "variants": {
+        "component_set": "78:6792",
+        "property": "Tab",
+        "values": [
+          "Продавцы",
+          "Дубликаты",
+          "Структура"
+        ]
+      }
+    },
+    {
+      "key": "admin-mcp",
+      "frame_id": "78:6831",
+      "page": "flows",
+      "section": "06 · Администрирование",
+      "section_id": "7:2565",
+      "position": {
+        "x": 2792,
+        "y": 92
+      },
+      "status": "draft",
+      "capture_pending": true,
+      "review": {
+        "date": "2026-12-01",
+        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
+        "source": "Compose source and live Pixso exports",
+        "light_export": true,
+        "dark_export": true,
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     }
   ],
   "theme_collection": {
@@ -5425,13 +5603,27 @@
       "bottom_anchor": true,
       "compose": "SupabasePanel",
       "status": "draft"
+    },
+    "admin_catalog_content": {
+      "id": "78:6792",
+      "instance": "78:6793",
+      "variant": "Tab",
+      "count": 3,
+      "compose": "AdminCatalogPanel",
+      "status": "draft",
+      "variants": {
+        "Продавцы": "78:6091",
+        "Дубликаты": "78:6339",
+        "Структура": "78:6558"
+      },
+      "note": "Editable source-based variants; sample data and exact Android geometry require new captures."
     }
   },
   "optimization": {
     "date": "2026-11-28",
-    "canonical_frames": 37,
-    "capture_keys": 98,
-    "distinct_capture_states": 49,
+    "canonical_frames": 54,
+    "capture_keys": 124,
+    "distinct_capture_states": 62,
     "removed_duplicate_frames": 39,
     "removed_archive_page_ids": [
       "2:37",
