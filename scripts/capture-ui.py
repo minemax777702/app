@@ -401,6 +401,127 @@ def child(name, labels, expected=()):
     else:
         close_sheet()
 
+def selected_stats_tab(root, label):
+    """Distinguish the statistics tab from a bottom-navigation item with the same label."""
+    parents = {child: parent for parent in root.iter() for child in parent}
+    def controls(text):
+        seen = set()
+        for node in root.iter("node"):
+            if node.get("package") != PKG or text not in (node.get("text"), node.get("content-desc")):
+                continue
+            target = node
+            while target is not None and target.get("package") == PKG:
+                if target.get("class") == "android.widget.EditText" or target.get("enabled") == "false":
+                    break
+                if target.get("clickable") == "true" and target.get("enabled") == "true":
+                    bounds = list(map(int, re.findall(r"\\d+", target.get("bounds", ""))))
+                    if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1] and target not in seen:
+                        seen.add(target)
+                        yield bounds, target.get("selected") == "true" or node.get("selected") == "true"
+                    break
+                target = parents.get(target)
+    overview = list(controls("Обзор"))
+    if len(overview) != 1:
+        return None
+    a = overview[0][0]
+    matches = [(b, selected) for b, selected in controls(label)
+               if abs((b[1]+b[3])-(a[1]+a[3])) <= max(a[3]-a[1], b[3]-b[1])]
+    if len(matches) != 1:
+        return None
+    b, selected = matches[0]
+    return (b[0]+b[2])//2, (b[1]+b[3])//2, selected
+
+
+def capture_empty_stats_tab(label, name):
+    start()
+    if not tap_action("Статистика") or not wait_visible("Обзор"):
+        return fixture_failure(name, "Statistics screen unavailable")
+    for _ in range(5):
+        _, root = hierarchy()
+        tab = selected_stats_tab(root, label)
+        if tab is not None:
+            if tab[2] and {"Обзор", "Нет данных"} <= visible_labels():
+                return capture_exact(name, ("Обзор", "Нет данных", label))
+            if not tab[2]:
+                shell("input", "tap", str(tab[0]), str(tab[1]))
+        time.sleep(.5)
+    fixture_failure(name, "Empty statistics tab not selected: " + label)
+
+
+def open_group_for_capture():
+    start()
+    return (tap_action("Профиль") and (tap_action("Личный профиль", attempts=2) or tap_action("Алексей"))
+            and tap_action("Группы") and tap_action("Семья") and wait_visible("Участники · 2"))
+
+
+def open_store_for_capture():
+    start()
+    return (tap_action("Товары") and tap_action("Магазины") and tap_action("Магнит")
+            and wait_visible("Добавить товар") and wait_visible("Действия с ценой"))
+
+
+def capture_group_editors():
+    for name in ("group-add-member", "group-create-user", "group-list-edit"):
+        if not wants(name):
+            continue
+        if not open_group_for_capture():
+            fixture_failure(name, "Independent group detail unavailable")
+            continue
+        if name == "group-list-edit":
+            if scroll_until_visible("Покупки на неделю") and tap_action("Покупки на неделю"):
+                capture_exact(name, ("Видимость участников", "Сохранить"))
+            else:
+                fixture_failure(name, "Group list editor unavailable")
+        elif tap_action("Добавить участников") and wait_visible("Создать пользователя"):
+            if name == "group-add-member":
+                capture_exact(name, ("Добавить участников", "Создать пользователя"))
+            elif tap_action("Создать пользователя"):
+                capture_exact(name, ("Новый пользователь", "Создать"))
+            else:
+                fixture_failure(name, "Create user action unavailable")
+        else:
+            fixture_failure(name, "Add members sheet unavailable")
+
+
+def capture_store_editors():
+    for name in ("store-product-picker-no-results", "store-custom-product", "store-remove-product"):
+        if not wants(name):
+            continue
+        if not open_store_for_capture():
+            fixture_failure(name, "Independent store detail unavailable")
+            continue
+        if name == "store-remove-product":
+            if tap_action("Действия с ценой") and tap_action("Убрать из магазина"):
+                capture_exact(name, ("Убрать товар из магазина?", "Убрать"))
+            else:
+                fixture_failure(name, "Attached product removal unavailable")
+            continue
+        if not tap_action("Добавить товар") or not wait_visible("Товар магазина"):
+            fixture_failure(name, "Store product picker unavailable")
+            continue
+        if name == "store-custom-product":
+            if tap_action("Создать свой товар"):
+                capture_exact(name, ("Свой товар", "Название товара"))
+            else:
+                fixture_failure(name, "Custom product action unavailable")
+            continue
+        query = "zzzznotfound"
+        if not fill_field(0, query):
+            fixture_failure(name, "Store product search field unavailable")
+            continue
+        for _ in range(5):
+            field = edit_field(0)
+            if field is not None and field.get("text") == query:
+                break
+            time.sleep(.4)
+        else:
+            fixture_failure(name, "Store product search query not entered exactly")
+            continue
+        # The Search IME action hides the keyboard without dismissing the modal.
+        shell("input", "keyevent", "KEYCODE_ENTER")
+        capture_exact(name, ("Товар магазина", "Товары не найдены", "Создать свой товар"))
+
+
 def run_theme(mode):
     global theme
     theme = mode
@@ -436,9 +557,9 @@ def run_theme(mode):
         if route("statistics", ("Статистика",), ("Фильтры", "Обзор")):
             if wants("stats-filters"):
                 child("stats-filters", ("Фильтры",), ("Фильтры статистики", "Применить"))
-            for tab, name in (("Магазины", "stats-stores"), ("Товары", "stats-products"), ("Динамика", "stats-trend")):
-                if wants(name):
-                    route(name, (tab,), ("Фильтры", "Обзор"))
+        for tab, name in (("Магазины", "stats-stores"), ("Товары", "stats-products"), ("Динамика", "stats-trend")):
+            if wants(name):
+                capture_empty_stats_tab(tab, name)
     if wants("profile", "account", "account-registration", "theme", "backup", "updates"):
         start()
         if route("profile", ("Профиль",), ("Оформление", "Обновления приложения")):
@@ -512,29 +633,28 @@ def capture_authenticated():
     if not capture("authenticated", ("Группы",)):
         return
     AUTHENTICATED.add(theme)
-    if wants("cloud-groups", "group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user"):
+    if wants("cloud-groups", "group-detail", "group-remove-member-confirm"):
         if route("cloud-groups", ("Группы",), ("Семья","Дача","Пустая группа")):
-            if wants("group-detail", "group-list-edit", "group-remove-member-confirm", "group-add-member", "group-create-user") and route("group-detail", ("Семья",), ("Участники · 2","Мария")):
+            if wants("group-detail", "group-remove-member-confirm") and route("group-detail", ("Семья",), ("Участники · 2","Мария")):
                 if wants("group-remove-member-confirm") and route("group-remove-member-confirm", ("Исключить из группы",), ("Исключить участника?",)):
                     # Closing confirmation must return to the still-open group editor.
                     close_sheet()
                     wait_visible("Добавить участников")
-                if wants("group-add-member", "group-create-user") and route("group-add-member", ("Добавить участников",), ("Добавить участников",)):
-                    if wants("group-create-user"):
-                        child("group-create-user", ("Создать пользователя",), ("Новый пользователь",))
-                    close_sheet()
-                if wants("group-list-edit"):
-                    route("group-list-edit", ("Покупки на неделю",), ("Видимость участников", "Сохранить"))
                 back()
-    if wants("administration", "admin-user", "admin-groups"):
+    capture_group_editors()
+    if wants("administration", "admin-user"):
         start()
         tap("Профиль")
         if route("administration", ("Администрирование",), ("Пользователи","Группы")):
             if wants("admin-user") and tap("Пользователи"):
                 child("admin-user", ("Мария",), ("Роль","Доступ","Группы"))
                 back()
-            if wants("admin-groups"):
-                route("admin-groups", ("Группы",), ("Семья","Дача"))
+    if wants("admin-groups"):
+        start()
+        if tap_action("Профиль") and tap_action("Администрирование") and tap_action("Группы"):
+            capture_exact("admin-groups", ("Поиск групп", "Семья", "Дача"))
+        else:
+            fixture_failure("admin-groups", "Administrative groups route unavailable")
     if wants("security"):
         start()
         tap("Профиль")
@@ -562,7 +682,7 @@ def capture_authenticated():
         if route("catalog-populated", ("Товары",), ("Молоко 1,4 л","Хлеб ржаной","Яблоки")):
             if wants("product-detail"):
                 child("product-detail", ("Молоко 1,4 л",), ("Молоко 1,4 л",))
-    if wants("store-detail", "store-product-picker", "store-product-price", "store-product-picker-no-results", "store-custom-product", "store-remove-product"):
+    if wants("store-detail", "store-product-picker", "store-product-price"):
         start()
         if tap("Товары") and tap("Магазины"):
             if route("store-detail", ("Магнит",), ("Молоко 1,4 л", "Хлеб ржаной")):
@@ -570,25 +690,7 @@ def capture_authenticated():
                     if wants("store-product-price"):
                         route("store-product-price", ("Молоко 1,4 л",), ("Цена в магазине",))
                     close_sheet()
-                if wants("store-product-picker-no-results", "store-custom-product") and tap("Добавить товар"):
-                    if fill_field(0, "zzzznotfound"):
-                        ime = shell("dumpsys", "input_method")
-                        if re.search(r"mInputShown=true|mIsInputViewShown=true|isInputViewShown=true", ime):
-                            back()
-                        capture("store-product-picker-no-results", ("Товары не найдены",))
-                    if wants("store-custom-product") and tap("Создать свой товар"):
-                        capture("store-custom-product", ("Свой товар",))
-                        # Cancel returns to the picker, not the store detail.
-                        close_sheet()
-                        wait_visible("Товар магазина")
-                    close_sheet()
-                # Always record the actual removal confirmation, or a failed route.
-                if wants("store-remove-product"):
-                    if wait_visible("Действия с ценой") and tap("Действия с ценой"):
-                        child("store-remove-product", ("Убрать из магазина",), ("Убрать товар из магазина?",))
-                    else:
-                        records.append(dict(theme=theme, screen="store-remove-product", status="not_reached",
-                                            reason="Store detail price actions unavailable after closing picker"))
+    capture_store_editors()
     if wants("archive-populated", "archive-expanded", "archive-edit", "archive-product-picker", "receipt-create", "receipt-print", "receipt-list", "receipt-review", "receipt-missing", "archive-barcodes"):
         start()
         # Collapsed archive rows only expose date and summary, not product names.
@@ -716,6 +818,11 @@ def main():
     if FIXTURE and auth_required and not auth_complete:
         raise SystemExit("Fixture UI authentication failed; see manifest and screenshots")
     if FIXTURE and not scope_complete:
+        for record in records:
+            if record["status"] != "captured":
+                print("UI capture failure: " + json.dumps(record, ensure_ascii=False), flush=True)
+        for missing in sorted((mode, screen) for mode in themes for screen in selected if (mode, screen) not in captured):
+            print("UI capture missing: " + "/".join(missing), flush=True)
         raise SystemExit("Incomplete selected fixture UI coverage; see manifest and screenshots")
 
 if __name__ == "__main__":

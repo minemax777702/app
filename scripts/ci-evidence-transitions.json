@@ -66,51 +66,21 @@
     }
   },
   "scripts/capture-ui.py": {
-    "before": "6e9890c43b60dca01f44309d7b2111697047388a",
-    "after": "b30a9604c7be57dfceaa647e8f76c0d76abee2ac",
+    "before": "3a5760ec908c702c37c305015691858c92cdf046",
+    "after": "04532693b50f861235bf43d334e695dd778f1ab0",
     "ui": [
-      "archive-populated",
-      "archive-expanded",
-      "archive-edit",
-      "archive-product-picker",
-      "receipt-print",
-      "receipt-list",
-      "receipt-review",
-      "receipt-missing",
-      "archive-barcodes",
-      "statistics-populated",
-      "stats-stores-populated",
-      "stats-products-populated",
-      "stats-trend-populated",
-      "product-detail",
-      "catalog-populated",
-      "store-detail",
-      "shopping-populated",
-      "notifications-populated",
-      "receipt-import",
-      "receipt-create-preview"
+      "admin-groups",
+      "group-add-member",
+      "group-create-user",
+      "group-list-edit",
+      "stats-products",
+      "stats-stores",
+      "stats-trend",
+      "store-custom-product",
+      "store-product-picker-no-results",
+      "store-remove-product"
     ],
-    "unit": [],
-    "alternatives": {
-      "d0ff10a4f22207bfab0f01e7b9b6e98e2da07e2a": {
-        "ui": [
-          "archive-edit",
-          "archive-product-picker",
-          "archive-barcodes",
-          "receipt-missing",
-          "receipt-import",
-          "receipt-create-preview"
-        ],
-        "unit": []
-      },
-      "b1fb00278075af860266ff5bc5a5337e008d6178": {
-        "ui": [
-          "receipt-missing",
-          "receipt-create-preview"
-        ],
-        "unit": []
-      }
-    }
+    "unit": []
   },
   "design/pixso-sync.json": {
     "before": "7da180b7c2d99892948c532df4e7ada04abd81e9",
@@ -197,20 +167,10 @@
     "unit": []
   },
   "scripts/test-capture-ui.py": {
-    "before": "0cb677f9280019bf6a2c4c426aa91e79fe51828b",
-    "after": "64f0a3642380b9cfff02b23efd7ccebc28f70f35",
+    "before": "6e04ba9d981cb3a7241b87fe44d4b55fa475a94f",
+    "after": "ecf69278a1d601689b54690840303e449845862a",
     "ui": [],
-    "unit": [],
-    "alternatives": {
-      "033ccfd7ec55f0dd824a516d66c74aa4ae80de02": {
-        "ui": [],
-        "unit": []
-      },
-      "4223a0fec51412fd99e3e23ba83392047cbb0092": {
-        "ui": [],
-        "unit": []
-      }
-    }
+    "unit": []
   },
   "scripts/capture-supabase.py": {
     "before": "80ccaa0e991c8de6c194031473c5c458493dc99f",

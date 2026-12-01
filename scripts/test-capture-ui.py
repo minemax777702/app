@@ -43,6 +43,20 @@ class CaptureTests(unittest.TestCase):
         row.set("enabled", "false")
         self.assertIsNone(capture.action_target(root, "Яйца С0"))
 
+    def test_stats_tab_target_excludes_navigation_and_requires_selected_state(self):
+        root = ET.Element("hierarchy")
+        def node(label, bounds, selected=False):
+            return ET.SubElement(root, "node", {"package": capture.PKG, "text": label,
+                "clickable": "true", "enabled": "true", "selected": str(selected).lower(), "bounds": bounds})
+        node("Обзор", "[10,200][100,260]", True)
+        node("Товары", "[200,200][290,260]")
+        node("Товары", "[200,1000][290,1060]", True)
+        self.assertEqual(capture.selected_stats_tab(root, "Товары"), (245, 230, False))
+        root[1].set("selected", "true")
+        self.assertEqual(capture.selected_stats_tab(root, "Товары"), (245, 230, True))
+        root.remove(root[1])
+        self.assertIsNone(capture.selected_stats_tab(root, "Товары"))
+
     def test_verified_input_recovers_partial_delivery(self):
         qr = "t=20261129T1200&s=199.98&fn=9990000000000002&i=988&fp=123456790&n=1"
         value = ""
