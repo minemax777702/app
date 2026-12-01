@@ -382,8 +382,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         return rows
     }
 
-    private suspend fun protectedCatalog(encoded: String, uid: String): Snapshot =
-        com.mok.buylist.data.withServerCatalogRedirects(SharedCatalog.only(decodeSnapshot(encoded)), readCatalogRedirects(uid))
+    private suspend fun protectedCatalog(remote: CatalogRemote, uid: String): Snapshot =
+        com.mok.buylist.data.withServerCatalogRedirects(remote.snapshot(), readCatalogRedirects(uid))
 
     suspend fun adminCatalogProjectionStatus(): CatalogProjectionStatus {
         val uid = requireCatalogAdmin()
@@ -399,10 +399,15 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         check(_status.value == null) { "Сначала синхронизируйте каталог" }
         refreshMutex.withLock {
             check(requireCatalogAdmin() == uid)
+            val remote = readCatalogRemote(uid)
+            if (remote.isRowsV2) return@withLock // Authoritative rows are already current.
+            // Legacy preparation is CAS-checked against the original stored
+            // bytes, not a possibly re-encoded relational repair response.
             val row = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
             val revision = row.getValue("revision").jsonPrimitive.long
             val encoded = row.string("payload").orEmpty()
-            val snapshot = protectedCatalog(encoded, uid)
+            check(encoded != "rows:v2") { "Каталог изменился. Повторите перенос." }
+            val snapshot = protectedCatalog(CatalogRemote(revision, encoded), uid)
             val payload = catalogProjectionPayload(snapshot)
             check(requireCatalogAdmin() == uid)
             val saved = sessionRpc("prepare_catalog_relational", buildJsonObject {
@@ -419,12 +424,21 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val row = Json.parseToJsonElement(sessionRpc("catalog_cutover_report")).jsonObject
         val report = CatalogCutoverReport.fromJson(row, false)
         val verified = if (report.metadataCurrent && report.issues.isEmpty()) {
-            val response = Json.parseToJsonElement(sessionRpc("read_catalog_hybrid", buildJsonObject {
+            val rows = Json.parseToJsonElement(sessionRpc("read_catalog_rows_v2", buildJsonObject {
                 put("since_revision", -1L); put("since_digest", "")
             })).jsonObject
-            response["mode"]?.jsonPrimitive?.content == "rows" &&
-                response["revision"]?.jsonPrimitive?.long == row["revision"]?.jsonPrimitive?.long &&
-                runCatching { acceptCatalogFeed(null, response) }.isSuccess
+            if (rows["mode"]?.jsonPrimitive?.content == "rows_v2") {
+                rows["revision"]?.jsonPrimitive?.long == row["revision"]?.jsonPrimitive?.long &&
+                    runCatching { acceptCatalogRowsV2(null, rows) }.isSuccess
+            } else {
+                check(rows["mode"]?.jsonPrimitive?.content == "legacy")
+                val response = Json.parseToJsonElement(sessionRpc("read_catalog_hybrid", buildJsonObject {
+                    put("since_revision", -1L); put("since_digest", "")
+                })).jsonObject
+                response["mode"]?.jsonPrimitive?.content == "rows" &&
+                    response["revision"]?.jsonPrimitive?.long == row["revision"]?.jsonPrimitive?.long &&
+                    runCatching { acceptCatalogFeed(null, response) }.isSuccess
+            }
         } else false
         check(requireCatalogAdmin() == uid)
         return report.copy(verified = verified)
@@ -432,8 +446,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
 
     suspend fun adminCatalogDirectory(): com.mok.buylist.data.CatalogAdminDirectory {
         val uid = requireCatalogAdmin()
-        val remote = api().from("shared_catalog").select { filter { eq("id", 1) } }.rows().single()
-        val snapshot = protectedCatalog(remote.string("payload").orEmpty(), uid)
+        val remote = readCatalogRemote(uid)
+        val snapshot = protectedCatalog(remote, uid)
         val aliases = api().from("store_aliases").select().rows().map { it.storeAliasRow() }
         check(requireCatalogAdmin() == uid) { "Аккаунт изменился" }
         val stores = (snapshot.stores.filterNot { it.id == com.mok.buylist.data.lentaStoreId() } +
@@ -475,18 +489,20 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             check(requireCatalogAdmin() == uid)
             val baseline = readCatalogRemote(uid)
             val revision = baseline.revision
-            val raw = decodeCatalogWire(baseline.payload)
-            val snapshot = protectedCatalog(baseline.payload, uid)
+            val raw = baseline.snapshot()
+            val snapshot = protectedCatalog(baseline, uid)
             MutationClock.observe(snapshot)
             val plan = com.mok.buylist.data.planStoreMerge(snapshot, sourceId, targetId, MutationClock.next())
             if (!previewOnly && plan.conflictNames.isEmpty()) {
                 val source = snapshot.stores.single { it.id == sourceId }
-                val data = Base64.encodeToString(SyncCodec.encode(plan.snapshot), Base64.NO_WRAP)
                 check(requireCatalogAdmin() == uid)
-                val saved = sessionRpc("merge_catalog_relational", buildJsonObject {
-                    put("expected_revision", revision); put("next_payload", data)
+                val saved = sessionRpc(if (baseline.isRowsV2) "merge_catalog_rows_v2" else "merge_catalog_relational", buildJsonObject {
+                    put("expected_revision", revision)
+                    if (!baseline.isRowsV2) {
+                        put("next_payload", encodeCatalogWire(plan.snapshot))
+                        put("row_patch", runCatching { catalogWirePatch(raw, plan.snapshot) }.getOrNull() ?: JsonNull)
+                    }
                     put("changes", catalogProjectionDelta(raw, plan.snapshot))
-                    put("row_patch", runCatching { catalogWirePatch(raw, plan.snapshot) }.getOrNull() ?: JsonNull)
                     put("wire_meta", catalogWireMetadataDelta(raw, plan.snapshot))
                     put("p_source_key", "store:$sourceId"); put("p_target_key", "store:$targetId")
                     put("p_source_alias", com.mok.buylist.data.receiptNameKey(source.name))
@@ -509,17 +525,19 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             check(requireCatalogAdmin() == uid)
             val baseline = readCatalogRemote(uid)
             val revision = baseline.revision
-            val raw = decodeCatalogWire(baseline.payload)
-            val snapshot = com.mok.buylist.data.enforceCatalogRedirects(protectedCatalog(baseline.payload, uid))
+            val raw = baseline.snapshot()
+            val snapshot = com.mok.buylist.data.enforceCatalogRedirects(protectedCatalog(baseline, uid))
             MutationClock.observe(snapshot)
             val plan = com.mok.buylist.data.planProductMerge(snapshot, sourceKey, targetKey, MutationClock.next())
             if (!previewOnly && plan.conflictNames.isEmpty()) {
-                val data = Base64.encodeToString(SyncCodec.encode(plan.snapshot), Base64.NO_WRAP)
                 check(requireCatalogAdmin() == uid)
-                val saved = sessionRpc("merge_catalog_relational", buildJsonObject {
-                    put("expected_revision", revision); put("next_payload", data)
+                val saved = sessionRpc(if (baseline.isRowsV2) "merge_catalog_rows_v2" else "merge_catalog_relational", buildJsonObject {
+                    put("expected_revision", revision)
+                    if (!baseline.isRowsV2) {
+                        put("next_payload", encodeCatalogWire(plan.snapshot))
+                        put("row_patch", runCatching { catalogWirePatch(raw, plan.snapshot) }.getOrNull() ?: JsonNull)
+                    }
                     put("changes", catalogProjectionDelta(raw, plan.snapshot))
-                    put("row_patch", runCatching { catalogWirePatch(raw, plan.snapshot) }.getOrNull() ?: JsonNull)
                     put("wire_meta", catalogWireMetadataDelta(raw, plan.snapshot))
                     put("p_source_key", sourceKey); put("p_target_key", targetKey)
                 }).trim().toBooleanStrict()
@@ -889,10 +907,13 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun loadCatalogBaseline(uid: String): CatalogRemote? = withContext(Dispatchers.IO) {
         try {
             val file = catalogCacheFile(uid)
-            if (file.baseFile.length() > 8_400_000L) return@withContext null
+            if (file.baseFile.length() > 35_000_000L) return@withContext null
             val row = Json.parseToJsonElement(file.readFully().toString(Charsets.UTF_8)).jsonObject
-            val baseline = CatalogRemote(row.getValue("revision").jsonPrimitive.long, row.getValue("payload").jsonPrimitive.content)
-            baseline.takeIf { it.revision >= 0 && it.payload.length <= 8_388_608 && it.digest == row.string("digest") }
+            val baseline = CatalogRemote(row.getValue("revision").jsonPrimitive.long,
+                row.string("payload").orEmpty(), rowsText = row["rows_text"]?.jsonPrimitive?.contentOrNull)
+            baseline.takeIf { it.revision >= 0 && it.payload.length <= 8_388_608 &&
+                (it.rowsText?.toByteArray(Charsets.UTF_8)?.size ?: 0) <= 16_777_216 &&
+                it.digest == row.string("digest") }?.also { it.snapshot() }
         } catch (_: Exception) { null }
     }
 
@@ -901,7 +922,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         var stream: java.io.FileOutputStream? = null
         try {
             val bytes = buildJsonObject {
-                put("revision", baseline.revision); put("payload", baseline.payload); put("digest", baseline.digest)
+                put("revision", baseline.revision); put("digest", baseline.digest)
+                if (baseline.isRowsV2) put("rows_text", requireNotNull(baseline.rowsText))
+                else put("payload", baseline.payload)
             }.toString().toByteArray(Charsets.UTF_8)
             stream = file.startWrite()
             stream.write(bytes)
@@ -912,6 +935,18 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun readCatalogRemote(uid: String): CatalogRemote {
         check(authenticated(uid))
         val cached = loadCatalogBaseline(uid)
+        val rowsCache = cached?.takeIf { it.isRowsV2 }
+        val rows = Json.parseToJsonElement(sessionRpc("read_catalog_rows_v2", buildJsonObject {
+            put("since_revision", rowsCache?.revision ?: -1L)
+            put("since_digest", rowsCache?.digest.orEmpty())
+        })).jsonObject
+        if (rows["mode"]?.jsonPrimitive?.content != "legacy") {
+            val result = acceptCatalogRowsV2(rowsCache, rows)
+            check(authenticated(uid))
+            if (result != cached) saveCatalogBaseline(uid, result)
+            return result
+        }
+        val legacyCache = cached?.takeUnless { it.isRowsV2 }
         suspend fun request(baseline: CatalogRemote?, relational: Boolean): CatalogRemote {
             val response = Json.parseToJsonElement(sessionRpc(if (relational) "read_catalog_hybrid" else "read_catalog_feed", buildJsonObject {
                 put("since_revision", baseline?.revision ?: -1L)
@@ -919,7 +954,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             })).jsonObject
             return acceptCatalogFeed(baseline, response).also { decodeCatalogWire(it.payload) }
         }
-        val result = try { request(cached, true) }
+        val result = try { request(legacyCache, true) }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) {
             check(authenticated(uid))
@@ -946,7 +981,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             check(authenticated(uid))
             val baseline = readCatalogRemote(uid)
             val revision = baseline.revision
-            val rawRemote = decodeCatalogWire(baseline.payload)
+            val rawRemote = baseline.snapshot()
             val serverRedirects = readCatalogRedirects(uid)
             fun protect(snapshot: Snapshot) = com.mok.buylist.data.withServerCatalogRedirects(snapshot, serverRedirects)
             val remote = SharedCatalog.merge(Snapshot(), protect(rawRemote))
@@ -960,22 +995,24 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             // The one-time operator repair used valid stored-block zlib (78 01).
             // Re-encode once with the app's standard compressed codec so exact
             // digest verification can succeed across subsequent row reads.
-            val needsCanonicalCompression = baseline.requiresCanonicalRewrite || baseline.payload.startsWith("eAE")
+            val needsCanonicalCompression = !baseline.isRowsV2 &&
+                (baseline.requiresCanonicalRewrite || baseline.payload.startsWith("eAE"))
             // Repair a stale legacy write even when the effective protected catalog did not change.
             if (merged != rawRemote || needsCanonicalCompression) {
-                val data = Base64.encodeToString(SyncCodec.encode(merged), Base64.NO_WRAP)
-                require(data.length <= 8388608) { "Shared catalog size limit exceeded" }
+                val data = if (baseline.isRowsV2) null else encodeCatalogWire(merged)
+                require(data == null || data.length <= 8388608) { "Shared catalog size limit exceeded" }
                 check(authenticated(uid))
                 val changes = catalogProjectionDelta(rawRemote, merged)
-                // An invalid/noncanonical legacy baseline must not prevent a normal write.
-                val patch = runCatching { catalogWirePatch(rawRemote, merged) }.getOrNull()
-                val response = Json.parseToJsonElement(sessionRpc("commit_catalog_relational", buildJsonObject {
+                val response = Json.parseToJsonElement(sessionRpc(
+                    if (baseline.isRowsV2) "commit_catalog_rows_v2" else "commit_catalog_relational", buildJsonObject {
                     put("expected_revision", revision)
-                    put("next_payload", data)
                     put("changes", changes)
-                    put("row_patch", patch ?: JsonNull)
+                    if (data != null) {
+                        put("next_payload", data)
+                        put("row_patch", runCatching { catalogWirePatch(rawRemote, merged) }.getOrNull() ?: JsonNull)
+                    }
                     val repaired = SharedCatalog.sanitizeLegacyResidue(rawRemote) != rawRemote
-                    val metadata = if (repaired)
+                    val metadata = if (!baseline.isRowsV2 && repaired)
                         JsonObject(catalogWireMetadata(merged) + ("full_replace" to JsonPrimitive(true)))
                     else catalogWireMetadataDelta(rawRemote, merged)
                     put("wire_meta", metadata)
@@ -984,7 +1021,14 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     "conflict" -> return@repeat
                     "projected" -> {
                         check(authenticated(uid))
-                        saveCatalogBaseline(uid, CatalogRemote(revision + 1, data))
+                        if (baseline.isRowsV2) {
+                            // Read back authoritative rows before advancing the local baseline.
+                            val committed = readCatalogRemote(uid)
+                            check(committed.isRowsV2 && committed.revision > revision)
+                            merged = SharedCatalog.merge(Snapshot(), protect(committed.snapshot()))
+                        } else {
+                            saveCatalogBaseline(uid, CatalogRemote(revision + 1, requireNotNull(data)))
+                        }
                     }
                     else -> error("Unknown catalog commit response")
                 }

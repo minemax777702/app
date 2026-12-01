@@ -218,3 +218,40 @@ if selected & {"admin-catalog", "admin-catalog-duplicates-found", "admin-alias-e
     aliases = read("/rest/v1/store_aliases?select=alias_key,store_id",token)
     assert any(a["alias_key"]=="тестовый продавец" and a["store_id"]==store_id for a in aliases)
     print("Isolated catalog administration fixtures verified")
+
+
+# Exercise the new protocol on the disposable stack, never on production.
+# Existing fixtures and legacy checks above intentionally run before activation.
+v2_read = dict(since_revision=-1, since_digest="")
+assert catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)=={"mode":"legacy"}
+denied(lambda: catalog_rpc(inactive_token,"read_catalog_rows_v2",v2_read))
+assert sql("select buylist_private.activate_catalog_rows_v2(revision,md5(payload),md5(buylist_private.read_catalog_relational_rows()::text)) from public.shared_catalog where id=1")=="t"
+first=catalog_rpc(token,"read_catalog_rows_v2",v2_read)
+assert first["mode"]=="rows_v2" and "payload" not in first
+import hashlib
+assert hashlib.md5(first["rows_text"].encode("utf-8")).hexdigest()==first["digest"]
+assert catalog_rpc(member_token,"read_catalog_rows_v2",dict(since_revision=first["revision"],since_digest=first["digest"]))["mode"]=="unchanged_v2"
+v2_delta={k:[] for k in ("products","stores","claims","links")}
+v2_meta={k:[] for k in ("products","stores","claims","links","tombs")}
+def v2_commit(who, revision, changes=v2_delta, metadata=v2_meta):
+    return catalog_rpc(who,"commit_catalog_rows_v2",dict(expected_revision=revision,changes=changes,wire_meta=metadata))
+assert v2_commit(token,first["revision"])=="projected"
+assert v2_commit(member_token,first["revision"])=="conflict"
+assert v2_commit(member_token,first["revision"]+1)=="projected"
+denied(lambda: v2_commit(inactive_token,first["revision"]+2))
+def legacy_blocked(call):
+    try:
+        call()
+    except urllib.error.HTTPError as error:
+        body=json.loads(error.read())
+        assert body["code"]=="55000",body
+    else:
+        raise AssertionError("Legacy endpoint accepted after row activation")
+legacy_blocked(lambda: catalog_commit(token,first["revision"]+2))
+legacy_blocked(lambda: catalog_rpc(token,"read_catalog_feed",v2_read))
+last=catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)
+assert last["revision"]==first["revision"]+2
+assert json.loads(last["rows_text"])==json.loads(first["rows_text"])
+assert read(catalog_path,token)[0]["payload"]=="rows:v2"
+assert read("/rest/v1/list_states?select=list_id&list_id=eq."+personal_id,member_token)==[]
+print("Row protocol V2 activated in isolated CI; cross-account CAS, digest, legacy denial, RLS verified")

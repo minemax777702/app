@@ -31,6 +31,22 @@ class CatalogRelationalTest {
             "tombs" to JsonArray(listOf(buildJsonObject { put("entity_key", "123"); put("at_ms", 12) }))
         ))
         assertEquals(source, decodeRelationalCatalog(rows))
+        val rowText = rows.toString()
+        val rowResponse = buildJsonObject {
+            put("mode", "rows_v2"); put("revision", 4)
+            put("digest", catalogPayloadDigest(rowText)); put("rows_text", rowText)
+        }
+        val relational = acceptCatalogRowsV2(null, rowResponse)
+        assertTrue(relational.isRowsV2)
+        assertEquals("", relational.payload)
+        assertEquals(source, relational.snapshot())
+        val unchanged = buildJsonObject {
+            put("mode", "unchanged_v2"); put("revision", 4); put("digest", relational.digest)
+        }
+        assertEquals(relational, acceptCatalogRowsV2(relational, unchanged))
+        assertTrue(runCatching { acceptCatalogRowsV2(null, unchanged) }.isFailure)
+        assertTrue(runCatching { acceptCatalogRowsV2(null, JsonObject(rowResponse +
+            ("rows_text" to JsonPrimitive("{}")))) }.isFailure)
         val expected = CatalogRemote(4, encodeCatalogWire(source))
         val response = buildJsonObject { put("mode", "rows"); put("revision", 4); put("digest", expected.digest); put("rows", rows) }
         assertEquals(expected, acceptCatalogFeed(null, response))

@@ -20,8 +20,35 @@ internal fun decodeCatalogWire(payload: String): Snapshot {
     return SharedCatalog.only(SyncCodec.decode(Base64.getDecoder().decode(payload)))
 }
 
-internal data class CatalogRemote(val revision: Long, val payload: String, val requiresCanonicalRewrite: Boolean = false) {
-    val digest: String get() = catalogPayloadDigest(payload)
+internal data class CatalogRemote(
+    val revision: Long,
+    val payload: String,
+    val requiresCanonicalRewrite: Boolean = false,
+    val rowsText: String? = null,
+) {
+    val isRowsV2: Boolean get() = rowsText != null
+    val digest: String get() = catalogPayloadDigest(rowsText ?: payload)
+    fun snapshot(): Snapshot = rowsText?.let { decodeRelationalCatalog(Json.parseToJsonElement(it).jsonObject) }
+        ?: decodeCatalogWire(payload)
+}
+
+/** The row-only protocol verifies the exact UTF-8 server JSON independently of deflate. */
+internal fun acceptCatalogRowsV2(cached: CatalogRemote?, response: JsonObject): CatalogRemote {
+    val revision = response.getValue("revision").jsonPrimitive.long
+    val digest = response.getValue("digest").jsonPrimitive.content
+    require(revision >= 0 && digest.matches(Regex("^[0-9a-f]{32}$")))
+    val result = when (response.getValue("mode").jsonPrimitive.content) {
+        "rows_v2" -> {
+            val text = response.getValue("rows_text").jsonPrimitive.content
+            require(text.toByteArray(Charsets.UTF_8).size <= 16_777_216)
+            CatalogRemote(revision, "", rowsText = text)
+        }
+        "unchanged_v2" -> requireNotNull(cached).also { require(it.isRowsV2 && it.revision == revision) }
+        else -> error("Unknown row catalog response")
+    }
+    require(result.digest == digest) { "Row catalog integrity check failed" }
+    result.snapshot()
+    return result
 }
 
 /** A row patch preserves all legacy fields, including primary codes, raw claims
