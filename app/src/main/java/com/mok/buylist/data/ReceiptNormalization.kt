@@ -9,6 +9,12 @@ private val redWhiteNames = setOf(
 internal fun receiptStoreBrand(seller: String): String? =
     if (receiptNameKey(seller) in redWhiteNames) "Красное & Белое" else null
 
+/** Каноническая подпись известной сети, без изменения исходного имени и ID магазина. */
+internal fun receiptStoreDisplayName(name: String): String = receiptStoreBrand(name) ?: name
+
+internal fun receiptStoreDisplayName(seller: String, selectedStore: ShoppingStore?): String =
+    receiptStoreDisplayName(selectedStore?.name ?: seller)
+
 internal fun resolveReceiptStore(seller: String, stores: List<ShoppingStore>): ShoppingStore? {
     val active = stores.filterNot { it.deleted }
     val brand = receiptStoreBrand(seller)

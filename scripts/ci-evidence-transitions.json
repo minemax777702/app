@@ -268,13 +268,19 @@
     }
   },
   "scripts/capture-ui.py": {
-    "before": "eee82ad5a56478bd2cda69e45afaa5b10c904cf8",
-    "after": "21a041aa1ed82681633aab4ebbf94be4b20e7bfa",
+    "before": "21a041aa1ed82681633aab4ebbf94be4b20e7bfa",
+    "after": "181b86fc953ba4e08d9c792aeee2b3ef3ac361f2",
     "ui": [
       "receipt-create-preview"
     ],
     "unit": [],
     "alternatives": {
+      "eee82ad5a56478bd2cda69e45afaa5b10c904cf8": {
+        "ui": [
+          "receipt-create-preview"
+        ],
+        "unit": []
+      },
       "807250aea0d9df2a8cdbe01eedeea7f654ceed30": {
         "ui": [
           "admin-mcp-fields",
@@ -785,5 +791,36 @@
         "unit": []
       }
     }
+  },
+  "app/src/main/java/com/mok/buylist/data/ReceiptNormalization.kt": {
+    "before": "b8503ca41f9e0ee63f97efb9cae2c9ea9d069c1c",
+    "after": "ba1351c9ff96f0b18d6d2e6b976859fc9b84a605",
+    "ui": [
+      "receipt-create-preview"
+    ],
+    "unit": [
+      "data",
+      "ui"
+    ]
+  },
+  "app/src/main/java/com/mok/buylist/ui/ReceiptCreateScreen.kt": {
+    "before": "80f7d8226258f7f0d08762e4497d7242e2ca2e9d",
+    "after": "d30f0a0f4b8b6ae74060714ca5f7ef77a34b7610",
+    "ui": [
+      "receipt-create-preview"
+    ],
+    "unit": [
+      "ui"
+    ]
+  },
+  "app/src/main/java/com/mok/buylist/ui/StoreSelectField.kt": {
+    "before": "ea9b49c4289c90f36dd912f226be3c4440234efb",
+    "after": "2337ac6faa8bb726aa1ddf527f5872aba4000961",
+    "ui": [
+      "receipt-create-preview"
+    ],
+    "unit": [
+      "ui"
+    ]
   }
 }

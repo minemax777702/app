@@ -89,11 +89,12 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
             } else {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-                        Text(selectedStore?.name ?: receiptStoreBrand(receipt.seller) ?: receipt.seller, color = p.text, style = UiTextStyles.receiptTitle)
+                        Text(receiptStoreDisplayName(receipt.seller, selectedStore), color = p.text, style = UiTextStyles.receiptTitle)
                         Text(formatUiReceiptDate(receipt.date), color = p.textSecondary, style = UiTextStyles.bodySmall)
                         StoreSelectField(stores, selectedStore, { store = it?.name.orEmpty(); storeChosenManually = true; aliasIssue = null },
                             onCreate = viewModel::createStore, allowUnspecified = false,
-                            suggestedName = receiptStoreBrand(receipt.seller).orEmpty())
+                            suggestedName = receiptStoreBrand(receipt.seller).orEmpty(),
+                            displayName = ::receiptStoreDisplayName)
                         if (selectedStore != null && mappedStoreId != selectedStore.id &&
                             receiptStoreBrand(receipt.seller) == null && receiptNameKey(receipt.seller).isNotBlank()) {
                             Text("Продавец: ${receipt.seller}", color = p.textSecondary, style = UiTextStyles.caption)
@@ -137,7 +138,7 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
     if (scanner) ReceiptQrSheet(onDismiss = { scanner = false }, onCode = { scanner = false; fetch(it) })
     if (confirm && receipt != null) AppSheet(onDismissRequest = { confirm = false }, containerColor = p.sheet,
         title = { SheetHeader("Создать архив?") },
-        text = { Text("$store\n${formatUiCount(lines.size, "позиция", "позиции", "позиций")} · ${receiptMoney(receipt.total)}", color = p.text) },
+        text = { Text("${receiptStoreDisplayName(store)}\n${formatUiCount(lines.size, "позиция", "позиции", "позиций")} · ${receiptMoney(receipt.total)}", color = p.text) },
         confirmButton = { SheetActionButton(onClick = {
             confirm = false
             busy = true; issue = null

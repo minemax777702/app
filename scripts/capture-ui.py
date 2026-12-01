@@ -913,16 +913,17 @@ def main():
             lines.append(f"Hierarchy: [{r['hierarchy']}]({r['hierarchy']})")
         lines.append("Visible labels: "+ " · ".join(r.get("visible",[])))
     (OUT/"README.md").write_text("\n".join(lines),encoding="utf-8")
-    if not any(r["status"]=="captured" for r in records):
-        raise SystemExit("No real app screenshots captured")
-    if FIXTURE and auth_required and not auth_complete:
-        raise SystemExit("Fixture UI authentication failed; see manifest and screenshots")
-    if FIXTURE and not scope_complete:
+    if not scope_complete:
         for record in records:
             if record["status"] != "captured":
                 print("UI capture failure: " + json.dumps(record, ensure_ascii=False), flush=True)
         for missing in sorted((mode, screen) for mode in themes for screen in selected if (mode, screen) not in captured):
             print("UI capture missing: " + "/".join(missing), flush=True)
+    if not any(r["status"]=="captured" for r in records):
+        raise SystemExit("No real app screenshots captured")
+    if FIXTURE and auth_required and not auth_complete:
+        raise SystemExit("Fixture UI authentication failed; see manifest and screenshots")
+    if FIXTURE and not scope_complete:
         raise SystemExit("Incomplete selected fixture UI coverage; see manifest and screenshots")
 
 if __name__ == "__main__":

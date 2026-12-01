@@ -16,6 +16,21 @@ class ReceiptNormalizationTest {
         assertNull(receiptStoreBrand("ООО Альфа-Маркет"))
     }
 
+    @Test fun receiptStoreLabelIsCanonicalWithOrWithoutExistingStore() {
+        val canonical = "Красное & Белое"
+        for (alias in listOf(canonical, "Красное и Белое", "КБ", seller)) {
+            val store = ShoppingStore("existing", alias, updatedAt = 1)
+            assertEquals(canonical, receiptStoreDisplayName(alias, null))
+            assertEquals(canonical, receiptStoreDisplayName(seller, store))
+            assertEquals(canonical, receiptStoreDisplayName(store.name))
+            assertEquals(alias, store.name)
+            assertEquals("existing", store.id)
+        }
+        val other = ShoppingStore("other", "Магнит", updatedAt = 1)
+        assertEquals("Магнит", receiptStoreDisplayName(seller, other))
+        assertEquals("ООО Альфа-Маркет", receiptStoreDisplayName("ООО Альфа-Маркет", null))
+    }
+
     @Test fun stripsConfirmedArticlesWithoutChangingRawReceiptOrMergingDistinctCodes() {
         val rows = listOf(ReceiptLine("7372 Пакет-майка", 0, BigDecimal.ONE, 499, 499),
             ReceiptLine("7373 Пакет-майка", 0, BigDecimal.ONE, 499, 499))
