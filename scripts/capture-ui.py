@@ -389,7 +389,7 @@ def capture_receipt_api_scenarios():
             if not (tap_action("Подтвердить") and wait_visible("Итого по чеку", attempts=12)):
                 fixture_failure("receipt-create-preview", "Synthetic receipt response unavailable")
                 return
-            capture_exact("receipt-create-preview", ("Импорт чека", "Красное и Белое", "Итого по чеку"))
+            capture_exact("receipt-create-preview", ("Импорт чека", "Красное & Белое", "Итого по чеку"))
     finally:
         shell("run-as", PKG, "rm", "-f", marker)
         start()

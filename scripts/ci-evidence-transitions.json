@@ -268,15 +268,22 @@
     }
   },
   "scripts/capture-ui.py": {
-    "before": "807250aea0d9df2a8cdbe01eedeea7f654ceed30",
-    "after": "eee82ad5a56478bd2cda69e45afaa5b10c904cf8",
+    "before": "eee82ad5a56478bd2cda69e45afaa5b10c904cf8",
+    "after": "21a041aa1ed82681633aab4ebbf94be4b20e7bfa",
     "ui": [
-      "admin-mcp-fields",
-      "admin-mcp-json",
-      "admin-mcp-request"
+      "receipt-create-preview"
     ],
     "unit": [],
     "alternatives": {
+      "807250aea0d9df2a8cdbe01eedeea7f654ceed30": {
+        "ui": [
+          "admin-mcp-fields",
+          "admin-mcp-json",
+          "admin-mcp-request",
+          "receipt-create-preview"
+        ],
+        "unit": []
+      },
       "05821f88c92d1f3f4cb4412627a95be98b31c32c": {
         "ui": [
           "admin-catalog",
@@ -291,7 +298,8 @@
           "admin-mcp-json",
           "admin-mcp-request",
           "admin-catalog-duplicates",
-          "admin-catalog-empty"
+          "admin-catalog-empty",
+          "receipt-create-preview"
         ],
         "unit": []
       },
@@ -313,7 +321,8 @@
           "admin-mcp",
           "admin-mcp-fields",
           "admin-mcp-json",
-          "admin-mcp-request"
+          "admin-mcp-request",
+          "receipt-create-preview"
         ],
         "unit": []
       },
@@ -338,7 +347,8 @@
           "admin-mcp",
           "admin-mcp-fields",
           "admin-mcp-json",
-          "admin-mcp-request"
+          "admin-mcp-request",
+          "receipt-create-preview"
         ],
         "unit": []
       },
@@ -370,7 +380,8 @@
           "admin-mcp",
           "admin-mcp-fields",
           "admin-mcp-json",
-          "admin-mcp-request"
+          "admin-mcp-request",
+          "receipt-create-preview"
         ],
         "unit": []
       },
@@ -395,7 +406,8 @@
           "admin-mcp",
           "admin-mcp-fields",
           "admin-mcp-json",
-          "admin-mcp-request"
+          "admin-mcp-request",
+          "receipt-create-preview"
         ],
         "unit": []
       }
