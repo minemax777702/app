@@ -84,7 +84,7 @@ internal fun applyCatalogWirePatch(before: Snapshot, patch: JsonObject): Snapsho
 internal fun acceptCatalogFeed(cached: CatalogRemote?, response: JsonObject): CatalogRemote {
     val revision = response.getValue("revision").jsonPrimitive.long
     val digest = response.getValue("digest").jsonPrimitive.content
-    require(revision >= 0)
+    require(revision >= 0 && digest.matches(Regex("^[0-9a-f]{32}$")))
     val result = when (response.getValue("mode").jsonPrimitive.content) {
         "full" -> CatalogRemote(revision, response.getValue("payload").jsonPrimitive.content)
         "rows" -> {
