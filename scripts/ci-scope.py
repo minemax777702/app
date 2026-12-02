@@ -294,12 +294,41 @@ def domain_impact(path, base, current, kind):
     return None
 
 
+
+def nonfunctional_change(path, base, current):
+    if path not in {"gradle.properties", ".github/workflows/figma-redesign-apk.yml",
+                    ".github/workflows/multi-catalog-checks.yml"}:
+        return False
+    try:
+        before, after = (git("show", rev + ":" + path) for rev in (base, current))
+        if path == "gradle.properties":
+            def properties(source):
+                lines = source.splitlines()
+                if any(line.rstrip().endswith("\\") for line in lines):
+                    return None
+                return [line for line in lines if line.strip() and not line.lstrip().startswith(("#", "!"))]
+            old, new = properties(before), properties(after)
+            return old is not None and new is not None and old == new
+        def body(source):
+            lines = source.splitlines()
+            if lines and re.fullmatch(r"name: [^#]+", lines[0]):
+                return lines[1:]
+            return None
+        old, new = body(before), body(after)
+        return old is not None and new is not None and old == new
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return False
+
 def unit_scenario_affected(path, base, current, migration=False):
+    if nonfunctional_change(path, base, current):
+        return set()
     impact = domain_impact(path, base, current, "unit")
     return unit_affected(path, migration) if impact is None else impact
 
 
 def scenario_affected(path, base, current, migration=False):
+    if nonfunctional_change(path, base, current):
+        return set()
     impact = domain_impact(path, base, current, "ui")
     if impact is not None:
         return impact
@@ -422,10 +451,12 @@ def groups_from_manifest(manifest, commit):
 def previous(repo, branch):
     unit, ui = {}, {}
     found = set()
-    runs = gh(f"repos/{repo}/actions/workflows/figma-redesign-apk.yml/runs?branch={branch}&status=completed&per_page=20")["workflow_runs"]
+    # Uploaded evidence is usable while unrelated maintenance keeps the run pending.
+    runs = gh(f"repos/{repo}/actions/workflows/figma-redesign-apk.yml/runs?branch={branch}&per_page=30")["workflow_runs"]
     # The legacy successful signed build and partial capture are useful initial
     # evidence. They are verified through the API, not blindly assumed.
-    ids = [r["id"] for r in runs]
+    current_run = os.getenv("GITHUB_RUN_ID")
+    ids = [r["id"] for r in runs if str(r["id"]) != current_run]
     if branch == "beta" and LEGACY_RUN not in ids:
         ids.append(LEGACY_RUN)
     for rid in ids:
@@ -440,7 +471,8 @@ def previous(repo, branch):
                         data = json.loads((Path(tmp) / (kind + "-evidence.json")).read_text())
                         evidence = expand_ui_evidence(data) if kind == "ui" else (
                             data["passed"] if data.get("schema") == 1 else None)
-                        if evidence is not None:
+                        if isinstance(evidence, dict):
+                            # Never fill failed or missing scenarios from older snapshots.
                             target.update(evidence)
                             found.add(kind)
             if rid == LEGACY_RUN:

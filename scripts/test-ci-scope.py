@@ -319,6 +319,43 @@ class ScopeTests(unittest.TestCase):
             self.assertEqual(scope.expand_ui_evidence({**evidence, "capture_themes": themes}), evidence["passed"])
         self.assertIsNone(scope.expand_ui_evidence({**evidence, "capture_themes": ["dark"]}))
 
+    def test_comment_only_gradle_change_and_workflow_rename(self):
+        for path, old, new in (
+                ("gradle.properties", "x=1\n# old", "x=1\n# new"),
+                (".github/workflows/figma-redesign-apk.yml", "name: Old\non: push", "name: New\non: push")):
+            with patch.object(scope, "git", side_effect=[old, new]):
+                self.assertEqual(scope.scenario_affected(path, BASE, HEAD), set())
+            with patch.object(scope, "git", side_effect=[old, new]):
+                self.assertEqual(scope.unit_scenario_affected(path, BASE, HEAD), set())
+        with patch.object(scope, "git", side_effect=["x=1", "x=2"]):
+            self.assertFalse(scope.nonfunctional_change("gradle.properties", BASE, HEAD))
+        with patch.object(scope, "git", side_effect=["name: Old\non: push", "name: New\non: pull_request"]):
+            self.assertFalse(scope.nonfunctional_change(".github/workflows/figma-redesign-apk.yml", BASE, HEAD))
+
+    def test_family_scope_is_catalog_only(self):
+        self.assertEqual(scope.scenario_affected(scope.BASE + "ui/ProductFamilyCandidates.kt", BASE, HEAD),
+                         {"catalog", "catalog-populated"})
+
+    def test_previous_reads_uploaded_evidence_from_pending_run(self):
+        def gh(path):
+            if "/workflows/" in path:
+                self.assertNotIn("status=completed", path)
+                return {"workflow_runs": [{"id": 30}, {"id": 29, "status": "in_progress"}, {"id": 28}]}
+            self.assertIn("/29/artifacts", path)
+            return {"artifacts": [{"name": "ci-unit-evidence", "expired": False},
+                                  {"name": "ci-ui-evidence", "expired": False}]}
+        def download(*args):
+            name = args[args.index("--name") + 1]
+            kind = name.split("-")[1]
+            payload = {"schema": 1 if kind == "unit" else 2,
+                       "passed": {"data" if kind == "unit" else "catalog": BASE}}
+            Path(args[args.index("--dir") + 1], kind + "-evidence.json").write_text(json.dumps(payload))
+        with patch.dict(scope.os.environ, {"GITHUB_RUN_ID": "30"}), patch.object(scope, "gh", side_effect=gh), patch.object(scope, "run", side_effect=download):
+            unit, ui = scope.previous("owner/repo", "beta")
+        self.assertEqual(unit, {"data": BASE})
+        self.assertEqual(ui, {"catalog": BASE})
+        self.assertNotIn("custom-product", ui)
+
     def test_unknown_migration_remains_full(self):
         self.assertEqual(scope.scenario_affected("supabase/migrations/new.sql", BASE, HEAD), scope.SCENARIOS)
 

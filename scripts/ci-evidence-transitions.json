@@ -1,7 +1,7 @@
 {
   "scripts/ci-scope.py": {
-    "before": "f1d5a7a8d5ea11fd3956a100c45e30f56e19d576",
-    "after": "3a608b9b826e7cafcc849f19275289d7ef460a56",
+    "before": "3225ba692f7aa00bc6133a7f70883498d1a9688d",
+    "after": "bc9ce18ddeba9f8f25a918ad01ac6ded38cc8b5a",
     "ui": [],
     "unit": []
   },
@@ -12,28 +12,10 @@
     "unit": []
   },
   "scripts/test-ci-scope.py": {
-    "before": "12b760ac2a20dee7cfe4297688578a1ffd72148e",
-    "after": "7bc2d1b458507c832435ada1b4baa6e5fdc2383d",
+    "before": "71d69d7dbd7be38d3c6052194c21fc89a114f5f5",
+    "after": "6354d3971b2fd76d8b878ec5c7834064d6f09ec9",
     "ui": [],
-    "unit": [],
-    "alternatives": {
-      "1314f7cd3c9d88dec11ff28e70977bcbec9176ae": {
-        "ui": [],
-        "unit": []
-      },
-      "ac087554947a2d0c97ccef89240eec5e321a25eb": {
-        "ui": [],
-        "unit": []
-      },
-      "dfbdb5ea9ef6d2e8b9d164bb40a22e9890a2ca0a": {
-        "ui": [],
-        "unit": []
-      },
-      "6dac719c8ed1ada63a5b85bcc3b94bc125f019fd": {
-        "ui": [],
-        "unit": []
-      }
-    }
+    "unit": []
   },
   "scripts/ci-ui-dependencies.json": {
     "before": "9bf90e0b11c54ad99742219e82436c3b306efe7c",
@@ -166,10 +148,10 @@
     }
   },
   "scripts/capture-ui.py": {
-    "before": "e658c528e28fe527546d40cf5a0297e860f08c02",
-    "after": "7f6b274eb1bfc28c98740d985ad35633a64791e5",
+    "before": "b2c2a09e96c1f83b156cf2d83df11d452b81c61c",
+    "after": "6451e9803fa5af9980526e026517d7a7fb05d6eb",
     "ui": [
-      "theme"
+      "custom-product"
     ],
     "unit": []
   },
@@ -311,10 +293,16 @@
     }
   },
   ".github/workflows/figma-redesign-apk.yml": {
-    "before": "55cf7b943a141e18eb7073942b5dbbb48bac5ce9",
-    "after": "267e3ecb7af5a83e51ec887270289fa2e832d508",
+    "before": "f1cebd923d63b390d87dec280a2c688d9daf7df3",
+    "after": "67ddf81b3b57d1014c0f3b423e3e95a7fb21fb0d",
     "ui": [],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "d39308547363b4cf102afb6726a955d99f3ee747": {
+        "ui": [],
+        "unit": []
+      }
+    }
   },
   ".github/workflows/multi-catalog-checks.yml": {
     "before": "e9e18a0dc89fd9410a6bd72d08f869af2d6cc365",
@@ -411,8 +399,8 @@
     }
   },
   "scripts/test-capture-ui.py": {
-    "before": "e82199a949930ee495e0c808b2359a75178f03e4",
-    "after": "e0480442dc83dc034a216ca167f8301cc1dfc255",
+    "before": "ab03c96a3c331a0b00fa688ca4093739dbc030aa",
+    "after": "a32f836e1535b97d0e76ea750e4ee881e9bb7629",
     "ui": [],
     "unit": []
   },

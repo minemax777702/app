@@ -197,6 +197,7 @@ def capture(name, expected=()):
         raise RuntimeError("Invalid screenshot")
     (folder / (name+".png")).write_bytes(png)
     (folder / (name+".xml")).write_bytes(raw)
+    print(f"UI captured: {theme}/{name}", flush=True)
     records.append(dict(theme=theme, screen=name, status="captured", screenshot=f"{theme}/{name}.png", hierarchy=f"{theme}/{name}.xml", sha256=hashlib.sha256(png).hexdigest(), visible=labels, layout=layout_name))
     return True
 
@@ -527,7 +528,7 @@ def run_theme(mode):
             child("notifications", ("Уведомления",), ("Уведомления", "Нет уведомлений"))
         if wants("add", "custom-product") and route("add", ("Добавить", "Добавить товар"), ("Создать свой товар", "Введите название или штрихкод", "Что нужно купить?")):
             if wants("custom-product"):
-                child("custom-product", ("Создать свой товар",), ("Название товара", "Свой товар"))
+                child("custom-product", ("Добавить вручную",), ("Название товара", "Свой товар"))
             start()
     if wants("catalog", "stores", "store-edit", "store-detail-empty", "store-product-picker-empty"):
         if route("catalog", ("Товары",), ("Нет товаров", "Действия каталога", "Магазины")):

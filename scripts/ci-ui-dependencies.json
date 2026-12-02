@@ -303,6 +303,9 @@
       "shopping",
       "catalog",
       "archive"
+    ],
+    "ProductFamilyCandidates.kt": [
+      "catalog"
     ]
   },
   "files": {
@@ -343,6 +346,10 @@
       "admin-mcp-fields",
       "admin-mcp-json",
       "admin-mcp-request"
+    ],
+    "ProductFamilyCandidates.kt": [
+      "catalog",
+      "catalog-populated"
     ]
   },
   "declarations": {

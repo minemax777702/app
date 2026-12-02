@@ -25,6 +25,11 @@ class CaptureTests(unittest.TestCase):
                         capture.os.environ, {"GITHUB_REF_NAME": branch, "FULL_UI_AUDIT": full}):
                     self.assertEqual(capture.capture_themes(), ("light",))
 
+    def test_manual_product_route_uses_current_action(self):
+        with patch.object(capture, "SELECTED", {"custom-product"}), patch.object(capture, "shell"), patch.object(capture, "start"), patch.object(capture, "capture", return_value=False), patch.object(capture, "route", return_value=True), patch.object(capture, "child") as child:
+            capture.run_theme("light")
+        child.assert_called_once_with("custom-product", ("Добавить вручную",), ("Название товара", "Свой товар"))
+
     def test_selected_scenario_does_not_request_unrelated_routes(self):
         with patch.object(capture, "SELECTED", {"archive-populated"}):
             self.assertTrue(capture.wants("archive-populated", "archive-expanded"))
