@@ -37,7 +37,7 @@ From the extracted folder:
 
 ## Manual installation
 
-Copy the entire `mobile-ui-ux-designer-skill` directory, retaining its contents, to one or both locations:
+Copy this skill directory, retaining its contents, to one or both locations:
 
 ```text
 # Codex repository skill

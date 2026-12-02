@@ -1,6 +1,0 @@
-{
-  "channel": "beta",
-  "requestedAt": "2026-12-02",
-  "sourceCommit": "987fe0a56194d57a77fec3b3cb6a3068bc581753",
-  "reason": "V2-only catalog client, admin cleanup and current backup format"
-}
