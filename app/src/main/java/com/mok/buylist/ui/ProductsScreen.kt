@@ -69,7 +69,8 @@ import kotlinx.coroutines.launch
 fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel: ShoppingViewModel,
     onProductClick: (String) -> Unit) {
     val p = LocalPalette.current
-    val catalog = LocalContext.current.lentaCatalog
+    val context = LocalContext.current
+    val catalog = context.lentaCatalog
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     val scope = rememberCoroutineScope()
     val products by catalog.products.collectAsStateWithLifecycle()
@@ -131,9 +132,21 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 ?: searchCatalogPrice(product, address))
         }).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
-    val familyCandidates = remember(catalogRows) { productFamilyCandidates(catalogRows) }
+    val familyPreferences = remember(catalog) { ProductFamilyPreferences(context) }
+    var confirmedFamilies by remember(familyPreferences) { mutableStateOf(familyPreferences.read()) }
+    val familyCandidates = remember(catalogRows, confirmedFamilies) {
+        productFamilyCandidates(catalogRows).filterValues { variants ->
+            confirmedFamilies.values.none { members -> variants.all { it.key in members } }
+        }
+    }
+    val confirmedRows = remember(catalogRows, confirmedFamilies) {
+        confirmedFamilies.mapValues { (_, members) -> catalogRows.filter { it.key in members } }
+            .filterValues { it.size >= 2 }
+    }
+    val groupedKeys = confirmedRows.values.flatten().mapTo(HashSet()) { it.key }
+    val ungroupedRows = catalogRows.filterNot { it.key in groupedKeys }
     var selectedFamily by remember { mutableStateOf<String?>(null) }
-    val familyRows = selectedFamily?.let { familyCandidates[it] }.orEmpty()
+    val familyRows = selectedFamily?.let { confirmedRows[it] ?: familyCandidates[it] }.orEmpty()
     Column(Modifier.fillMaxSize().background(p.background)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -189,6 +202,14 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 modifier = Modifier.weight(1f),
             )
         } else LazyColumn(Modifier.weight(1f), state = catalogListState, overscrollEffect = null, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(confirmedRows.entries.toList(), key = { it.key }) { (key, variants) ->
+                val first = variants.first()
+                val name = first.custom?.name ?: first.lenta?.name.orEmpty()
+                val best = variants.mapNotNull { it.normalized }.minByOrNull { it.kopecks }
+                FreshCutListRow(R.drawable.ic_package, name,
+                    "${variants.size} варианта" + (best?.let { " · от " + it.label() } ?: ""),
+                    onClick = { selectedFamily = key })
+            }
             if (familyCandidates.isNotEmpty()) item(key = "family-candidates") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Возможные варианты товара", color = p.textSecondary, fontSize = 13.sp)
@@ -201,7 +222,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     }
                 }
             }
-            items(catalogRows.take(shownCount), key = { it.key }) { row ->
+            items(ungroupedRows.take(shownCount), key = { it.key }) { row ->
                 val own = row.custom
                 val lenta = row.lenta
                 if (own != null) {
@@ -259,7 +280,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                         })
                 }
             }
-            if (shownCount < catalogRows.size) item {
+            if (shownCount < ungroupedRows.size) item {
                 FreshCutSecondaryButton("Показать ещё", { shownCount += 20 })
             }
         }
@@ -330,7 +351,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         title = { SheetHeader("Варианты товара") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Возможные совпадения. Цены, упаковки и штрихкоды остаются отдельными.",
+                Text(if (selectedFamily in confirmedFamilies.keys) "Цены и упаковки сохранены отдельно." else "Проверьте совпадение товаров перед группировкой.",
                     color = p.textSecondary, fontSize = 13.sp)
                 familyRows.sortedBy { it.normalized?.kopecks }.forEach { row ->
                     val name = row.custom?.name ?: row.lenta?.name.orEmpty()
@@ -342,7 +363,22 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { selectedFamily = null }) { Text("Закрыть") } }
+        confirmButton = {
+            val key = selectedFamily
+            if (key != null && key in confirmedFamilies) {
+                SheetActionButton(onClick = {
+                    confirmedFamilies = confirmedFamilies - key
+                    familyPreferences.save(confirmedFamilies)
+                    selectedFamily = null
+                }) { Text("Разгруппировать") }
+            } else {
+                SheetActionButton(onClick = {
+                    confirmedFamilies = confirmProductFamily(confirmedFamilies, familyRows.map { it.key }.toSet())
+                    familyPreferences.save(confirmedFamilies)
+                    selectedFamily = null
+                }) { Text("Объединить варианты") }
+            }
+        }
     )
     if (addressOpen) LentaSettings { addressOpen = false }
     if (scanning || scanningOnline) BarcodeScannerSheet(onDismiss = { scanning = false; scanningOnline = false }, onCode = { code ->

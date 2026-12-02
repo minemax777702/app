@@ -24,3 +24,24 @@ internal fun productFamilyCandidates(rows: List<ProductSearchRow>): Map<String, 
         val key = productFamilyCandidate(name) ?: return@mapNotNull null
         (measure.unit.name + ":" + key) to row
     }.groupBy({ it.first }, { it.second }).filterValues { it.map { row -> row.key }.distinct().size > 1 }
+
+/** Confirmed groups are independent from catalog identities and never redirect purchases. */
+internal class ProductFamilyPreferences(context: android.content.Context) {
+    private val preferences = context.applicationContext.getSharedPreferences("product_families_v1", android.content.Context.MODE_PRIVATE)
+    fun read(): Map<String, Set<String>> = preferences.all.mapNotNull { (key, value) ->
+        val members = (value as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
+        if (key.startsWith("family:") && members.size >= 2) key to members else null
+    }.toMap()
+    fun save(groups: Map<String, Set<String>>) {
+        val editor = preferences.edit().clear()
+        groups.forEach { (key, members) -> if (members.size >= 2) editor.putStringSet(key, members) }
+        editor.apply()
+    }
+}
+internal fun confirmProductFamily(groups: Map<String, Set<String>>, members: Set<String>): Map<String, Set<String>> {
+    require(members.size >= 2)
+    val overlapping = groups.filterValues { it.any(members::contains) }
+    val combined = members + overlapping.values.flatten()
+    val key = overlapping.keys.minOrNull() ?: ("family:" + java.util.UUID.randomUUID())
+    return groups.filterKeys { it !in overlapping } + (key to combined)
+}
