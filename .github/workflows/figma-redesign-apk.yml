@@ -259,7 +259,8 @@ jobs:
           path: release
       - name: Publish signed APK to GitHub Releases
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ needs.build.outputs.channel == 'beta' && secrets.BUYLIST_RELEASE_TOKEN || github.token }}
+          BETA_RELEASE_TOKEN_CONFIGURED: ${{ secrets.BUYLIST_RELEASE_TOKEN != '' }}
           TAG: ${{ needs.build.outputs.tag }}
           VERSION: ${{ needs.build.outputs.version }}
           CHANNEL: ${{ needs.build.outputs.channel }}
@@ -267,6 +268,12 @@ jobs:
         run: |
           set -eu
           test -s release/app-release.apk
+          # A beta commit may modify workflow files relative to the default branch.
+          # The built-in GITHUB_TOKEN cannot grant Workflows: write.
+          if [[ "$CHANNEL" == "beta" && "$BETA_RELEASE_TOKEN_CONFIGURED" != "true" ]]; then
+            echo "::error::Configure repository Actions secret BUYLIST_RELEASE_TOKEN with Contents and Workflows read/write permissions for this repository. Signed APK remains available as fresh-cut-release."
+            exit 1
+          fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; leaving published assets unchanged."
             exit 0
@@ -287,6 +294,7 @@ jobs:
         if: needs.build.outputs.channel == 'beta'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN: ${{ secrets.BUYLIST_RELEASE_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -305,7 +313,7 @@ jobs:
                 gh api --method DELETE "repos/$repo/actions/artifacts/$artifact"
               done < "$RUNNER_TEMP/old-beta-artifacts"
             done
-            gh release delete "$tag" --repo "$repo" --cleanup-tag --yes
+            GH_TOKEN="$RELEASE_TOKEN" gh release delete "$tag" --repo "$repo" --cleanup-tag --yes
           done < "$RUNNER_TEMP/old-beta-tags"
 
   ui-handoff:
