@@ -12,6 +12,15 @@ import unittest
 GB = 1_000_000_000
 TARGET = 8 * GB
 LONG_LIVED = {"refs/heads/main", "refs/heads/beta"}
+# Explicitly approved retired experiment branches: remove only their cache
+# entries, not the refs themselves. Exact matches, never a feat/* wildcard.
+RETIRED_CACHE_REFS = {
+    "refs/heads/refactor/ui-unification",
+    "refs/heads/feat/ci-incremental-cache",
+    "refs/heads/feat/ci-member-scope",
+    "refs/heads/feat/ci-scenario-coverage",
+    "refs/heads/feat/ci-supabase-cache",
+}
 GRACE = timedelta(minutes=30)
 HOME = re.compile(r"^(gradle-home-v\d+\|[^|]+\|[^[]+\[[^]]+\])-[a-f0-9]{40}$")
 COMPONENT = re.compile(r"^(gradle-(?:dependencies|transforms|wrapper-zips|generated-gradle-jars|instrumented-jars|kotlin-dsl|groovy-dsl|configuration-cache)-v\d+)-[a-f0-9]+$")
@@ -34,14 +43,20 @@ def family(key):
 
 
 def plan(entries, active_refs, closed_refs, now, target=TARGET):
-    # Protect unknown keys and refs unless positively known to be closed/deleted.
+    # Protect unknown refs unless closed/deleted or explicitly retired.
     groups = defaultdict(list)
     candidates = []
     protected = set()
     for c in entries:
         ref, key = c["ref"], c["key"]
         age = now - max(timestamp(c["last_accessed_at"]), timestamp(c["created_at"]))
-        if ref in active_refs or age < GRACE:
+        if ref in active_refs:
+            protected.add(c["id"])
+        elif ref in RETIRED_CACHE_REFS:
+            # User-approved cache cleanup even for existing branches and unknown key families.
+            # Respect active builds; recently used retired caches are otherwise expendable.
+            candidates.append((0, c))
+        elif age < GRACE:
             protected.add(c["id"])
         elif ref in closed_refs:
             candidates.append((0, c))
@@ -146,7 +161,18 @@ def main(apply):
         totals[k][1] += c["size_in_bytes"]
     for k, (count, size) in sorted(totals.items(), key=lambda item: -item[1][1]):
         summary.append(f"| {k.replace('|', '/')} | {count} | {size / GB:.2f} |")
+    summary.extend(["", "| Ref | Entries | GB |", "|---|---:|---:|"])
+    by_ref = defaultdict(lambda: [0, 0])
+    for c in entries:
+        by_ref[c["ref"]][0] += 1
+        by_ref[c["ref"]][1] += c["size_in_bytes"]
+    for ref, (count, size) in sorted(by_ref.items(), key=lambda item: -item[1][1]):
+        summary.append(f"| {ref} | {count} | {size / GB:.2f} |")
+    retired = [c for c in removals if c["ref"] in RETIRED_CACHE_REFS]
+    summary.append(f"\nRetired branch caches selected: {len(retired)} ({sum(c['size_in_bytes'] for c in retired) / GB:.2f} GB)")
     deleted = 0
+    retired_deleted = 0
+    retired_bytes = 0
     if apply and removals:
         # Re-read before deletion, so a recently restored entry or a new
         # build is not removed based on the earlier snapshot.
@@ -160,8 +186,15 @@ def main(apply):
                 continue
             subprocess.run(["gh", "api", "--method", "DELETE", f"repos/{repo}/actions/caches/{int(c['id'])}"], check=True, stdout=subprocess.DEVNULL)
             deleted += 1
-        actual = sum(c["size_in_bytes"] for c in collect(repo))
+            if c["ref"] in RETIRED_CACHE_REFS:
+                retired_deleted += 1
+                retired_bytes += c["size_in_bytes"]
+        actual_entries = collect(repo)
+        actual = sum(c["size_in_bytes"] for c in actual_entries)
         summary.append(f"\nDeleted: {deleted}; actual remaining: {actual / GB:.2f} GB")
+        summary.append(f"Retired branch caches deleted: {retired_deleted} ({retired_bytes / GB:.2f} GB)")
+        remaining_retired = [c for c in actual_entries if c["ref"] in RETIRED_CACHE_REFS]
+        summary.append(f"Retired branch caches remaining: {len(remaining_retired)} ({sum(c['size_in_bytes'] for c in remaining_retired) / GB:.2f} GB)")
     if projected > TARGET:
         summary.append("\nTarget not reached: protected/recent/unknown caches are retained.")
     output = "\n".join(summary) + "\n"
@@ -190,6 +223,19 @@ class Tests(unittest.TestCase):
                 self.entry(3, kind="unknown"), self.entry(4, "refs/heads/feature")]
         removed, _ = plan(rows, set(), {"refs/pull/1/merge"}, self.now)
         self.assertEqual([c["id"] for c in removed], [1])
+
+    def test_explicit_retired_refs_and_active_protection(self):
+        refs = sorted(RETIRED_CACHE_REFS)
+        rows = [self.entry(i + 1, ref=ref, kind="unknown", days=0) for i, ref in enumerate(refs)]
+        rows += [self.entry(10, ref="refs/heads/feat/unrelated", days=3),
+                 self.entry(11, ref="refs/heads/beta", days=3),
+                 self.entry(12, ref="refs/heads/main", days=3)]
+        removed, total = plan(rows, {refs[0]}, set(), self.now)
+        self.assertEqual({c["ref"] for c in removed}, set(refs[1:]))
+        self.assertEqual(total, 4 * GB)
+        removed, total = plan(rows, set(), set(), self.now, target=100 * GB)
+        self.assertEqual({c["ref"] for c in removed}, RETIRED_CACHE_REFS)
+        self.assertEqual(total, 3 * GB)
 
     def test_components_and_recent(self):
         rows = [self.entry(i, kind="gradle-dependencies-v1", days=i) for i in range(1, 6)]
