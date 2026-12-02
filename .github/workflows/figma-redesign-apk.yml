@@ -47,8 +47,9 @@ permissions:
   actions: read
 
 concurrency:
-  group: fresh-cut-workflow-${{ github.ref }}-${{ ((github.event_name == 'workflow_dispatch' && inputs.cache_only == 'history') || contains(github.event.head_commit.message, '[history-cleanup]')) && 'history' || 'build' }}
-  cancel-in-progress: true
+  # Non-publishing checks must not cancel a requested release.
+  group: fresh-cut-workflow-${{ github.ref }}-${{ ((github.event_name == 'workflow_dispatch' && inputs.cache_only == 'history') || contains(github.event.head_commit.message, '[history-cleanup]')) && 'history' || (((github.event_name == 'workflow_dispatch' && inputs.publish && (inputs.cache_only == 'off' || inputs.cache_only == '')) || contains(github.event.head_commit.message, '[release]')) && 'release' || 'check') }}
+  cancel-in-progress: ${{ !((github.event_name == 'workflow_dispatch' && inputs.publish && (inputs.cache_only == 'off' || inputs.cache_only == '')) || contains(github.event.head_commit.message, '[release]')) }}
 
 jobs:
   scope:
@@ -114,8 +115,8 @@ jobs:
     env:
       RELEASE_BUILD: ${{ (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main') && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]') || (github.ref == 'refs/heads/beta' && ((github.event_name == 'workflow_dispatch' && inputs.candidate) || contains(github.event.head_commit.message, '[beta-candidate]')))) }}
     concurrency:
-      group: fresh-cut-apk-${{ github.ref }}
-      cancel-in-progress: true
+      group: fresh-cut-apk-${{ github.ref }}-${{ ((github.event_name == 'workflow_dispatch' && inputs.publish && (inputs.cache_only == 'off' || inputs.cache_only == '')) || contains(github.event.head_commit.message, '[release]')) && 'release' || 'check' }}
+      cancel-in-progress: ${{ !((github.event_name == 'workflow_dispatch' && inputs.publish && (inputs.cache_only == 'off' || inputs.cache_only == '')) || contains(github.event.head_commit.message, '[release]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
