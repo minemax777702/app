@@ -181,7 +181,7 @@ class ScopeTests(unittest.TestCase):
         old = "package ui\n\nprivate fun ArchiveCard() { old() }\n"
         new = old.replace("old()", "new()")
         with patch.object(scope, "git", side_effect=[old, new]):
-            self.assertEqual(scope.scenario_affected(path, BASE, HEAD), {"archive-expanded", "archive-edit", "receipt-print", "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import"})
+            self.assertEqual(scope.scenario_affected(path, BASE, HEAD), {"archive-expanded", "archive-edit", "archive-purchase-edit", "receipt-print", "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import"})
 
     def test_shared_root_header_checks_representative_states(self):
         path = scope.BASE + "ui/FreshCutComponents.kt"
@@ -210,7 +210,7 @@ class ScopeTests(unittest.TestCase):
         with patch.object(scope, "git", side_effect=git):
             selected, reused = scope.selected({n: BASE for n in scope.SCENARIOS},
                                               scope.SCENARIOS, scope.scenario_affected, HEAD)
-        self.assertEqual(set(selected), {"archive-expanded", "archive-edit", "receipt-print", "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import"})
+        self.assertEqual(set(selected), {"archive-expanded", "archive-edit", "archive-purchase-edit", "receipt-print", "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import"})
         self.assertEqual(len(reused), len(scope.SCENARIOS) - 7)
 
     def test_stable_still_selects_every_scenario(self):
