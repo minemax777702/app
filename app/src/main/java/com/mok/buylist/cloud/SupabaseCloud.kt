@@ -71,7 +71,10 @@ internal data class CloudDirectory(
 }
 internal data class CloudWorkspace(val namespace: String, val userId: String, val listId: String,
     val db: AppDatabase, val profile: UserProfile, val repository: ShoppingRepository, val catalog: LentaCatalog,
-    val job: Job)
+    val job: Job) {
+    // Доступ только под refreshMutex: подтверждение и проверка Room не гоняются.
+    val syncObservation = CloudSyncObservation()
+}
 
 // PostgREST returns a JSON array even for one row. Avoid generic KType/reflection
 // resolution in the mobile release: all values already have a concrete JSON type.
@@ -92,7 +95,14 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         CoroutineExceptionHandler { _, error -> reportFailure("worker", error) })
     val configured = (BuildConfig.SUPABASE_URL.startsWith("https://") || (BuildConfig.UI_CAPTURE && BuildConfig.SUPABASE_URL == "http://10.0.2.2:54321")) && BuildConfig.SUPABASE_KEY.isNotBlank()
     private val client = if (configured) createSupabaseClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_KEY) {
-        httpEngine = OkHttp.create()
+        httpEngine = OkHttp.create {
+            config {
+                connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+                writeTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+                callTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
         install(Auth) {
             flowType = FlowType.PKCE
             scheme = "com.mok.buylist"
@@ -122,6 +132,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     val pendingCount = _pendingCount.asStateFlow()
     private val _refreshing = MutableStateFlow(false)
     val refreshing = _refreshing.asStateFlow()
+    private val _syncingChanges = MutableStateFlow(false)
+    val syncingChanges = _syncingChanges.asStateFlow()
+
+    private fun markSyncChanges() {
+        if (_refreshing.value) _syncingChanges.value = true
+    }
 
     private fun reportFailure(stage: String, error: Throwable) {
         // Keep exception types and stack frames for diagnosis, but never log request URLs, tokens or data.
@@ -206,7 +222,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             scope.launch {
                 while (isActive) {
                     withTimeoutOrNull(15000) { signals.receive() }
-                    if (signedIn.value) refresh()
+                    if (signedIn.value) {
+                        refresh()
+                        // События остаются в conflated-канале, но не раскручивают
+                        // непрерывный цикл собственных Realtime/Room уведомлений.
+                        delay(if (_status.value == null) 750L else 5000L)
+                    }
                 }
             }
         }
@@ -625,7 +646,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             put("profiles", JsonArray(profiles)); put("groups", JsonArray(groups))
             put("lists", JsonArray(lists)); put("members", JsonArray(members))
         }
-        prefs.edit().putString("directory_$uid", data.toString()).apply()
+        val encoded = data.toString()
+        if (prefs.getString("directory_$uid", null) != encoded)
+            prefs.edit().putString("directory_$uid", encoded).apply()
     }
 
     private fun decodeDirectory(uid: String, profiles: List<JsonObject>, groups: List<JsonObject>,
@@ -697,101 +720,117 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private fun authenticated(uid: String): Boolean =
         account == uid && api().auth.currentUserOrNull()?.id == uid
 
-    suspend fun refresh(): Unit = refreshMutex.withLock refresh@ {
-        val uid = account ?: return@refresh
-        if (!authenticated(uid)) { _status.value = "Офлайн"; return@refresh }
+    suspend fun refresh(): Unit = refreshMutex.withLock {
+        val uid = account ?: return@withLock
+        if (!authenticated(uid)) { _status.value = "Офлайн"; return@withLock }
         _refreshing.value = true
+        _syncingChanges.value = false
         try {
-            if (!BuildConfig.UI_CAPTURE) {
-                val valid = sessionRpc("buylist_session_valid").trim().toBooleanStrict()
-                if (!authenticated(uid)) return@refresh
-                if (!valid) { signOut(); return@refresh }
+            // Отдельные HTTP-запросы ограничены по времени. Общая граница также
+            // защищает от зависания серии запросов/локальной обработки.
+            val finished = withTimeoutOrNull(120_000L) {
+                refreshAccount(uid)
+                true
             }
-            val profiles = rows("profiles")
-            if (!authenticated(uid)) return@refresh
-            if (profiles.none { it.string("id") == uid && it.flag("active") }) {
-                mutex.withLock {
-                    if (account != uid) return@withLock
-                    prefs.edit().remove("directory_$uid").remove("last_account").apply()
-                    resetWorkspace(); lentaSettings.selectAccount(null); _directory.value = CloudDirectory(); _status.value = "Доступ отключён"
-                }
-                updateWidget()
-                return@refresh
-            }
-            // The queue is durable. A lost HTTP response is safe: created rows have client UUIDs.
-            var pendingError: Exception? = null
-            try { syncLentaAddress(uid) }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { pendingError = e; reportFailure("lenta settings", e) }
-            if (!authenticated(uid)) return@refresh
-            try { flushPending(uid) }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { pendingError = e; reportFailure("pending CRUD", e) }
-            if (!authenticated(uid)) return@refresh
-            val groups = rows("groups")
-            val listRows = rows("shopping_lists")
-            val members = rows("group_members")
-            val currentCaches = mutex.withLock {
-                if (!authenticated(uid)) return@withLock emptyList<CloudWorkspace>()
-                val directory = withPending(uid, decodeDirectory(uid, profiles, groups, listRows, members))
-                val me = requireNotNull(directory.me)
-                rememberDirectory(uid, profiles, groups, listRows, members)
-                _directory.value = directory
-                val preferred = prefs.getString("selected_$uid", null)
-                val selected = directory.accessibleLists.firstOrNull { it.id == preferred }
-                    ?: directory.accessibleLists.firstOrNull { it.id == _workspace.value?.listId }
-                    ?: primaryPersonalList(uid, directory) ?: directory.accessibleLists.firstOrNull()
-                if (selected != null) prefs.edit().putString("selected_$uid", selected.id).apply()
-                val allowed = directory.accessibleLists.mapTo(HashSet()) { it.id }
-                if (_workspace.value?.listId?.let { it !in allowed } == true) publishWorkspace(null)
-                caches.values.filter { it.userId != uid || it.listId !in allowed }.forEach {
-                    closeLater(it); caches.remove(it.namespace)
-                }
-                // Merge the local personal list before exposing its cloud-backed cache.
-                // This prevents showing an empty replacement list during the transition.
-                migrateGuest(me, directory)
-                // Open Room without any network wait. Incoming data will be merged afterwards.
-                if (_workspace.value?.listId != selected?.id)
-                    publishWorkspace(selected?.let { open(me, it, cachedOnly = true) })
-                // Reopen other existing per-list caches: an offline edit must not require
-                // manually selecting that list again after a process restart.
-                for (list in directory.accessibleLists) {
-                    val namespace = "cloud-${me.id}-${list.id}"
-                    if (namespace !in caches && context.getDatabasePath("$namespace.db").exists()) {
-                        try { open(me, list, cachedOnly = true) }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { reportFailure("local cache", e) }
-                    }
-                }
-                caches.values.toList()
+            if (finished != true && authenticated(uid))
+                reportFailure("refresh timeout", java.io.IOException("Cloud refresh timed out"))
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { if (authenticated(uid)) reportFailure("refresh", e) }
+        catch (e: LinkageError) { if (authenticated(uid)) reportFailure("refresh linkage", e) }
+        finally {
+            _syncingChanges.value = false
+            _refreshing.value = false
+        }
+    }
+
+    private suspend fun refreshAccount(uid: String) {
+        if (!BuildConfig.UI_CAPTURE) {
+            val valid = sessionRpc("buylist_session_valid").trim().toBooleanStrict()
+            if (!authenticated(uid)) return
+            if (!valid) { signOut(); return }
+        }
+        val profiles = rows("profiles")
+        if (!authenticated(uid)) return
+        if (profiles.none { it.string("id") == uid && it.flag("active") }) {
+            mutex.withLock {
+                if (account != uid) return@withLock
+                prefs.edit().remove("directory_$uid").remove("last_account").apply()
+                resetWorkspace(); lentaSettings.selectAccount(null); _directory.value = CloudDirectory(); _status.value = "Доступ отключён"
             }
             updateWidget()
-            val realLists = listRows.mapNotNull { it.string("id") }.toSet()
-            var ok = pendingError == null
-            for (cache in currentCaches) {
-                if (!authenticated(uid)) return@refresh
-                if (cache.listId !in realLists || !cache.job.isActive) continue
-                try {
-                    val person = _directory.value.me ?: break
-                    if (cache.profile.profile.value?.name != person.name) cache.repository.saveProfile(person.name)
-                    sync(cache)
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { reportFailure("sync", e); ok = false }
-                catch (e: LinkageError) { reportFailure("sync linkage", e); ok = false }
+            return
+        }
+        // The queue is durable. A lost HTTP response is safe: created rows have client UUIDs.
+        var pendingError: Exception? = null
+        try { syncLentaAddress(uid) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { pendingError = e; reportFailure("lenta settings", e) }
+        if (!authenticated(uid)) return
+        try { flushPending(uid) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { pendingError = e; reportFailure("pending CRUD", e) }
+        if (!authenticated(uid)) return
+        val groups = rows("groups")
+        val listRows = rows("shopping_lists")
+        val members = rows("group_members")
+        val currentCaches = mutex.withLock {
+            if (!authenticated(uid)) return@withLock emptyList<CloudWorkspace>()
+            val directory = withPending(uid, decodeDirectory(uid, profiles, groups, listRows, members))
+            val me = requireNotNull(directory.me)
+            rememberDirectory(uid, profiles, groups, listRows, members)
+            if (_directory.value != directory) markSyncChanges()
+            _directory.value = directory
+            val preferred = prefs.getString("selected_$uid", null)
+            val selected = directory.accessibleLists.firstOrNull { it.id == preferred }
+                ?: directory.accessibleLists.firstOrNull { it.id == _workspace.value?.listId }
+                ?: primaryPersonalList(uid, directory) ?: directory.accessibleLists.firstOrNull()
+            if (selected != null) prefs.edit().putString("selected_$uid", selected.id).apply()
+            val allowed = directory.accessibleLists.mapTo(HashSet()) { it.id }
+            if (_workspace.value?.listId?.let { it !in allowed } == true) publishWorkspace(null)
+            caches.values.filter { it.userId != uid || it.listId !in allowed }.forEach {
+                closeLater(it); caches.remove(it.namespace)
             }
-            if (authenticated(uid)) {
-                try {
-                    val legacy = _directory.value.accessibleLists.map { it.id }.filter { it in realLists }
-                    syncSharedCatalog(uid, currentCaches, legacy)
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { reportFailure("shared catalog", e); ok = false }
-                catch (e: LinkageError) { reportFailure("shared catalog linkage", e); ok = false }
+            // Merge the local personal list before exposing its cloud-backed cache.
+            // This prevents showing an empty replacement list during the transition.
+            migrateGuest(me, directory)
+            // Open Room without any network wait. Incoming data will be merged afterwards.
+            if (_workspace.value?.listId != selected?.id)
+                publishWorkspace(selected?.let { open(me, it, cachedOnly = true) })
+            // Reopen other existing per-list caches: an offline edit must not require
+            // manually selecting that list again after a process restart.
+            for (list in directory.accessibleLists) {
+                val namespace = "cloud-${me.id}-${list.id}"
+                if (namespace !in caches && context.getDatabasePath("$namespace.db").exists()) {
+                    try { open(me, list, cachedOnly = true) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { reportFailure("local cache", e) }
+                }
             }
-            if (authenticated(uid) && ok) _status.value = null
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { reportFailure("refresh", e) }
-        catch (e: LinkageError) { reportFailure("refresh linkage", e) }
-        finally { _refreshing.value = false }
+            caches.values.toList()
+        }
+        updateWidget()
+        val realLists = listRows.mapNotNull { it.string("id") }.toSet()
+        var ok = pendingError == null
+        for (cache in currentCaches) {
+            if (!authenticated(uid)) return
+            if (cache.listId !in realLists || !cache.job.isActive) continue
+            try {
+                val person = _directory.value.me ?: break
+                if (cache.profile.profile.value?.name != person.name) cache.repository.saveProfile(person.name)
+                sync(cache)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { reportFailure("sync", e); ok = false }
+            catch (e: LinkageError) { reportFailure("sync linkage", e); ok = false }
+        }
+        if (authenticated(uid)) {
+            try {
+                val legacy = _directory.value.accessibleLists.map { it.id }.filter { it in realLists }
+                syncSharedCatalog(uid, currentCaches, legacy)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { reportFailure("shared catalog", e); ok = false }
+            catch (e: LinkageError) { reportFailure("shared catalog linkage", e); ok = false }
+        }
+        if (authenticated(uid) && ok) _status.value = null
     }
 
     /** A preference belongs to an account, not to an individual shopping list. */
@@ -801,10 +840,15 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         if (!authenticated(uid)) return
         val remote = row?.let { LentaAddressVersion(it.string("address").orEmpty(),
             it.getValue("change_at").jsonPrimitive.long, it.string("change_id").orEmpty()) }
-        if (remote != null) lentaSettings.acceptRemote(uid, remote)
+        val previous = lentaSettings.read(uid)
+        if (remote != null) {
+            if (previous == null || remote > previous) markSyncChanges()
+            lentaSettings.acceptRemote(uid, remote)
+        }
         val local = lentaSettings.read(uid) ?: return
         if (remote != null && local <= remote) return
         if (!authenticated(uid)) return
+        markSyncChanges()
         val body = stamped(buildJsonObject { put("address", local.address) }, local.at, local.id)
         if (remote == null) {
             // If another device inserts concurrently, the next refresh resolves the conflict.
@@ -854,7 +898,18 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             caches[namespace] = value
             cacheScope.launch {
                 db.invalidationTracker.createFlow("items","archived_lists","tombstones","users","lenta_products","product_barcodes","custom_products","stores","custom_product_barcodes","store_products","archive_receipts","receipt_links")
-                    .debounce(400).collect { signal() }
+                    .debounce(400).collect {
+                        // Room уведомляет и о собственных записях синхронизации.
+                        // Ждём окончания обмена, затем сверяем с подтверждённым
+                        // снимком, не отбрасывая правки пользователя во время него.
+                        refreshMutex.withLock {
+                            if (!authenticated(me.id) || !job.isActive) return@withLock
+                            try {
+                                if (value.syncObservation.shouldSignal(repository.exportSnapshot())) signal()
+                            } catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { signal() } // Повторная проверка не теряется.
+                        }
+                    }
             }
             return value
         } catch (e: Exception) {
@@ -1011,6 +1066,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 (baseline.requiresCanonicalRewrite || baseline.payload.startsWith("eAE"))
             // Repair a stale legacy write even when the effective protected catalog did not change.
             if (merged != rawRemote || needsCanonicalCompression) {
+                markSyncChanges()
                 val data = if (baseline.isRowsV2) null else encodeCatalogWire(merged)
                 require(data == null || data.length <= 8388608) { "Shared catalog size limit exceeded" }
                 check(authenticated(uid))
@@ -1048,7 +1104,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             for (cache in replicas) {
                 check(authenticated(uid))
                 if (cache.userId == uid && cache.job.isActive)
-                    cache.repository.applySharedCatalog(merged)
+                    cache.repository.applySharedCatalog(merged, ::markSyncChanges)
             }
             check(authenticated(uid))
             if (completed.isNotEmpty())
@@ -1069,19 +1125,29 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val merged = SyncMerge.merge(local, remote)
             if (merged != SyncMerge.merge(local, local)) {
                 check(authenticated(cache.userId) && cache.job.isActive)
+                markSyncChanges()
                 cache.repository.applyRemote(remote)
             }
             // Applying remote changes is transactional, but local edits may have
             // arrived since the first export. Publish the latest durable snapshot.
             val outgoing = SyncMerge.merge(cache.repository.exportSnapshot(), remote)
-            if (outgoing == SyncMerge.merge(remote, remote)) return
+            if (outgoing == SyncMerge.merge(remote, remote)) {
+                cache.syncObservation.acknowledge(outgoing)
+                return
+            }
+            markSyncChanges()
             val data = Base64.encodeToString(SyncCodec.encode(outgoing), Base64.NO_WRAP)
             require(data.length <= 8388608)
             check(authenticated(cache.userId) && cache.job.isActive)
             val saved = api().from("list_states").update(body = buildJsonObject {
                 put("revision", revision+1); put("payload", data)
             }) { select(); filter { eq("list_id", cache.listId); eq("revision", revision) } }.rows()
-            if (saved.size == 1) return
+            if (saved.size == 1) {
+                // Подтверждаем именно отправленный снимок, а не новый export:
+                // последующая локальная правка должна инициировать обмен.
+                cache.syncObservation.acknowledge(outgoing)
+                return
+            }
         }
         error("Concurrent update")
     }
@@ -1207,6 +1273,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun flushPending(uid: String) {
         while (authenticated(uid)) {
             val op = mutex.withLock { pending(uid).firstOrNull() } ?: return
+            markSyncChanges()
             val id = requireNotNull(op.string("id"))
             val kind = requireNotNull(op.string("kind"))
             val table = if (kind.startsWith("group_")) "groups" else "shopping_lists"

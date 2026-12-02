@@ -247,7 +247,7 @@ private fun NoticeBanner(
 internal fun CloudSyncOverlay() {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.mok.buylist.ShoppingApp
     val signedIn = app.cloud.signedIn.collectAsStateWithLifecycle().value
-    val refreshing = app.cloud.refreshing.collectAsStateWithLifecycle().value
+    val refreshing = app.cloud.syncingChanges.collectAsStateWithLifecycle().value
     val status = app.cloud.status.collectAsStateWithLifecycle().value
     val label = if (signedIn && refreshing && status == null) "Синхронизация…" else null
     var visible by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }

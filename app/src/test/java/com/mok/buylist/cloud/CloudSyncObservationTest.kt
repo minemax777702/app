@@ -1,0 +1,54 @@
+package com.mok.buylist.cloud
+
+import com.mok.buylist.sync.Snapshot
+import com.mok.buylist.sync.SyncItem
+import com.mok.buylist.sync.SyncMerge
+import com.mok.buylist.sync.SyncTomb
+import com.mok.buylist.sync.TombKind
+import org.junit.Assert.*
+import org.junit.Test
+
+class CloudSyncObservationTest {
+    private fun item(name: String, at: Long = 1, quantity: Int = 1) =
+        SyncItem(name, 1, at, false, "owner", quantity)
+
+    @Test fun ownRoomInvalidationAfterAcknowledgementDoesNotSignal() {
+        val state = CloudSyncObservation()
+        val snapshot = Snapshot(items = listOf(item("Milk")))
+        assertTrue(state.shouldSignal(snapshot))
+        state.acknowledge(SyncMerge.merge(snapshot, snapshot))
+        assertFalse(state.shouldSignal(snapshot))
+        assertFalse(state.shouldSignal(snapshot))
+    }
+
+    @Test fun remoteApplicationAndOrderOnlyInvalidationsStayQuiet() {
+        val state = CloudSyncObservation()
+        val incoming = Snapshot(items = listOf(item("Milk"), item("Bread")))
+        state.acknowledge(SyncMerge.merge(incoming, incoming))
+        assertFalse(state.shouldSignal(incoming))
+        assertFalse(state.shouldSignal(incoming.copy(items = incoming.items.reversed())))
+    }
+
+    @Test fun editsDuringUploadAreNotAcknowledgedByOlderResponse() {
+        val state = CloudSyncObservation()
+        val sent = Snapshot(items = listOf(item("Milk")))
+        val edited = sent.copy(items = listOf(item("Milk", 2, 3)))
+        assertTrue(state.shouldSignal(sent))
+        state.acknowledge(SyncMerge.merge(sent, sent))
+        assertTrue(state.shouldSignal(edited))
+        assertFalse(state.shouldSignal(edited)) // резервный опрос всё равно повторяет неудачный обмен
+        state.acknowledge(SyncMerge.merge(edited, edited))
+        val deleted = Snapshot(tombs = listOf(SyncTomb(TombKind.ITEM, edited.items.single().key, 3)))
+        assertTrue(state.shouldSignal(deleted))
+    }
+
+    @Test fun returningToAcknowledgedStateDoesNotSuppressLaterChange() {
+        val state = CloudSyncObservation()
+        val saved = Snapshot(items = listOf(item("Milk")))
+        val changed = saved.copy(items = listOf(item("Milk", 2, 2)))
+        state.acknowledge(SyncMerge.merge(saved, saved))
+        assertTrue(state.shouldSignal(changed))
+        assertFalse(state.shouldSignal(saved))
+        assertTrue(state.shouldSignal(changed))
+    }
+}

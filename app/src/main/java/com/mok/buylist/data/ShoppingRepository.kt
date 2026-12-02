@@ -1292,7 +1292,7 @@ class ShoppingRepository(
     }
 
     /** Catalog-only transaction: do not rewrite items, buyers, archives or receipts. */
-    internal suspend fun applySharedCatalog(remote: Snapshot) = db.withTransaction {
+    internal suspend fun applySharedCatalog(remote: Snapshot, onChange: () -> Unit = {}) = db.withTransaction {
         val local = buildCatalogSnapshot()
         val cleanRemote = SharedCatalog.only(remote)
         com.mok.buylist.sync.MutationClock.observe(local)
@@ -1300,6 +1300,7 @@ class ShoppingRepository(
         val merged = SharedCatalog.merge(local, cleanRemote)
         if (merged != SharedCatalog.merge(local, local) || enforceCatalogRedirects(local) != local ||
             SharedCatalog.sanitizeLegacyResidue(local) != local) {
+            onChange()
             writeCatalog(SharedCatalog.withLocalPrices(merged, local))
             dao.clearTombstonesByKind(TombKind.PRODUCT.code)
             dao.upsertTombstones(merged.tombs.map { Tombstone(it.kind.code, it.key, it.at) })
