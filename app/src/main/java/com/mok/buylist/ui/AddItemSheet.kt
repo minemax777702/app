@@ -75,7 +75,7 @@ private val Recording = Color(0xFFD93A3A)
 internal fun AddItemSheet(
     onQueryChange: (String) -> Unit,
     onAdd: (LentaProduct, (Boolean) -> Unit) -> Unit,
-    onAddMagnit: (com.mok.buylist.data.MagnitProduct, (Boolean) -> Unit) -> Unit,
+    onAddMagnit: (com.mok.buylist.data.MagnitProduct, (Boolean, String?) -> Unit) -> Unit,
     customProducts: List<CustomProduct>,
     customBarcodes: List<CustomProductBarcode>,
     onAddCustom: (CustomProduct, (Boolean) -> Unit) -> Unit,
@@ -168,8 +168,8 @@ internal fun AddItemSheet(
                     session = catalogSearch,
                     onMagnit = { product ->
                         dismissKeyboard()
-                        onAddMagnit(product) { added ->
-                            activity?.notifyUser(if (added) "Добавлено в список" else "Не удалось добавить товар или он уже в списке")
+                        onAddMagnit(product) { added, issue ->
+                            activity?.notifyUser(if (added) "Добавлено в список" else issue ?: "Не удалось добавить товар")
                             if (added) { text = ""; onQueryChange(""); scannedCode = null }
                         }
                     },

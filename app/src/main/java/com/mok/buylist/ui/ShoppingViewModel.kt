@@ -348,11 +348,12 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     }
 
     internal fun importMagnitProduct(product: com.mok.buylist.data.MagnitProduct, addToList: Boolean,
-        onResult: (com.mok.buylist.data.MagnitSavedProduct?, Boolean) -> Unit) {
+        onResult: (com.mok.buylist.data.MagnitSavedProduct?, Boolean, String?) -> Unit) {
         viewModelScope.launch {
             val result = try {
                 actionMutex.withLock {
-                    val saved = repository.saveMagnitProduct(product) ?: return@withLock null
+                    val saved = repository.saveMagnitProduct(product)
+                        ?: return@withLock Triple(null, false, "Не удалось сохранить товар Магнита")
                     val added = if (!addToList) true else {
                         val ok = saved.custom?.let { repository.addCustomToList(it, plannedStoreId = saved.storeId) }
                             ?: saved.lenta?.let { repository.addProduct(it, plannedStoreId = saved.storeId) } ?: false
@@ -361,12 +362,17 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                         }
                         ok
                     }
-                    saved to added
+                    val issue = if (added) null else if (repository.containsActiveProduct(saved.key))
+                        "Товар уже в списке" else "Товар сохранён в каталог, но не добавлен в список"
+                    Triple(saved, added, issue)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { null }
-            onResult(result?.first, result?.second == true)
-            val custom = result?.first?.custom
+            catch (e: Exception) {
+                android.util.Log.e("CatalogImport", "Magnit product import failed", e)
+                Triple(null, false, "Ошибка сохранения товара Магнита")
+            }
+            onResult(result.first, result.second, result.third)
+            val custom = result.first?.custom
             if (custom != null && product.image.isNotBlank()) {
                 CustomProductPreviews.setFromMagnit(app, custom.id, product.image, workspaceNamespace)
             }

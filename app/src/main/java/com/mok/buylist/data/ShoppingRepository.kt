@@ -24,6 +24,7 @@ import com.mok.buylist.widget.ShoppingWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -53,7 +54,7 @@ class ShoppingRepository(
     private val dao = db.shoppingDao()
     fun observeItems(): Flow<List<ShoppingItem>> = dao.observeItems()
     fun observeCustomProducts(): Flow<List<CustomProduct>> = dao.observeCustomProducts()
-    fun observeStores(): Flow<List<ShoppingStore>> = dao.observeStores().map { rows ->
+    fun observeStores(): Flow<List<ShoppingStore>> = dao.observeStores().onStart { ensureStandardStores() }.map { rows ->
         val builtin = ShoppingStore(lentaStoreId(), "Лента", updatedAt = 0L)
         if (rows.any { it.id == builtin.id && !it.deleted }) rows
         else rows.filterNot { it.id == builtin.id } + builtin
@@ -84,6 +85,19 @@ class ShoppingRepository(
         null
     }
 
+    /** Seed the shared directory idempotently; keep existing IDs and explicit deletions. */
+    internal suspend fun ensureStandardStores() = db.withTransaction {
+        val stores = dao.getStores()
+        val redirects = currentCatalogRedirects()
+        for (name in listOf("Магнит", "Пятёрочка", "Чижик", "Перекрёсток")) {
+            val key = nameKeyOf(name)
+            val id = stableStoreId(name)
+            if (stores.none { it.nameKey == key || it.id == id } && "store:$id" !in redirects) {
+                dao.upsertStore(ShoppingStore(id, name, updatedAt = com.mok.buylist.sync.MutationClock.next()))
+            }
+        }
+    }
+
     /** A store is created explicitly, never as a side effect of typing in checkout. */
     suspend fun createStore(rawName: String): ShoppingStore? = db.withTransaction {
         val name = normalizeName(rawName)
@@ -100,11 +114,13 @@ class ShoppingRepository(
         val redirects = currentCatalogRedirects()
         val known = stores.firstOrNull { !it.deleted && it.nameKey == key }
             ?: stores.firstOrNull { it.nameKey == key && "store:${it.id}" in redirects }
+            ?: stores.filter { it.deleted && it.nameKey == key }.maxByOrNull { it.updatedAt }
         val id = known?.id ?: stableStoreId(name)
         val redirected = redirects["store:$id"]?.removePrefix("store:")
         if (redirected != null) return stores.firstOrNull { it.id == redirected && !it.deleted }
         if (known != null && !known.deleted) return known
-        return ShoppingStore(id, name, updatedAt = at).also { dao.upsertStore(it) }
+        val prior = stores.firstOrNull { it.id == id }
+        return ShoppingStore(id, name, updatedAt = maxOf(at, (prior?.updatedAt ?: 0L) + 1)).also { dao.upsertStore(it) }
     }
 
     /** Purchase forms resolve an existing store; creation is an explicit separate action. */
@@ -189,13 +205,10 @@ class ShoppingRepository(
         if (name.isBlank() || name.length > MAX_CUSTOM_PRODUCT_NAME_LENGTH) return@withTransaction null
         val now = com.mok.buylist.sync.MutationClock.next()
         val redirects = currentCatalogRedirects()
-        val storeKey = nameKeyOf(MAGNIT_STORE_NAME)
-        val stores = dao.getStores()
-        // A deleted store must not be silently restored by a catalog lookup.
-        if (stores.none { !it.deleted && it.nameKey == storeKey } &&
-            stores.any { it.deleted && it.nameKey == storeKey && "store:${it.id}" !in redirects })
-            return@withTransaction null
-        val store = resolveOrCreateStore(MAGNIT_STORE_NAME, now) ?: return@withTransaction null
+        // Selecting an actual provider product is explicit consent to use its store.
+        // Restore only the selected source's store; passive searching never revives one.
+        val store = resolveOrCreateStore(MAGNIT_STORE_NAME, now)
+            ?: error("Не удалось восстановить магазин Магнит")
         val originalKey = customKey(remote.catalogId)
         val key = redirects[originalKey] ?: originalKey
         val saved = when {
@@ -225,7 +238,7 @@ class ShoppingRepository(
             it.productKey == saved.key && !it.deleted }
         val price = remote.priceKopecks ?: existingLink?.priceKopecks
         if (existingLink == null || existingLink.priceKopecks != price) {
-            check(saveStoreProduct(store.id, saved.key, price) == null)
+            saveStoreProduct(store.id, saved.key, price)?.let { error(it) }
         }
         saved
     }
@@ -504,6 +517,8 @@ class ShoppingRepository(
 
     private suspend fun hasActiveIdentity(key: String): Boolean =
         findActiveIdentity(key) != null
+
+    internal suspend fun containsActiveProduct(key: String): Boolean = hasActiveIdentity(key)
 
     suspend fun addCustomToList(product: CustomProduct, quantity: Int = 1, plannedStoreId: String? = null): Boolean {
         if (product.deleted) return false

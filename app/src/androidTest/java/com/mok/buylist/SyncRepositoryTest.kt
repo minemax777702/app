@@ -94,6 +94,38 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun magnitImportRestoresSelectedStoreAndSyncsPriceWithoutBarcode() = runBlocking {
+        a.ensureStandardStores()
+        a.ensureStandardStores()
+        val shops = a.observeStores().first()
+        for (name in listOf("Лента", "Магнит", "Пятёрочка", "Чижик", "Перекрёсток")) {
+            assertEquals(1, shops.count { it.name == name && !it.deleted })
+        }
+        val magnet = shops.single { it.name == "Магнит" }
+        assertEquals(null, a.deleteStore(magnet.id))
+        a.ensureStandardStores()
+        assertTrue(a.observeStores().first().single { it.id == magnet.id }.deleted)
+        val remote = com.mok.buylist.data.MagnitProduct(
+            "1000334343", "Колбаса 350 г", 13999L, 22999L, false, "", 8)
+        val saved = a.saveMagnitProduct(remote)!!
+        assertEquals(magnet.id, saved.storeId)
+        val product = saved.custom!!
+        assertEquals("", product.barcode)
+        assertTrue(a.addCustomToList(product, plannedStoreId = saved.storeId))
+        assertTrue(a.containsActiveProduct(saved.key))
+        assertTrue(!a.addCustomToList(product, plannedStoreId = saved.storeId))
+        val repeated = a.saveMagnitProduct(remote.copy(priceKopecks = 11999L))!!
+        assertEquals(saved.key, repeated.key)
+        assertEquals(11999L, a.latestStorePrice(saved.key, magnet.id))
+        assertEquals(null, a.latestStorePrice(saved.key, com.mok.buylist.data.lentaStoreId()))
+        sync()
+        assertEquals(magnet.id, b.getItems().single().plannedStoreId)
+        assertEquals(11999L, b.latestStorePrice(saved.key, magnet.id))
+        assertEquals(1, b.observeCustomProducts().first().count { !it.deleted && it.id == product.id })
+        assertTrue(!b.observeStores().first().single { it.id == magnet.id }.deleted)
+    }
+
+    @Test
     fun plannedShopSyncAndArchiveCorrectionDoNotRestoreDeletedShop() = runBlocking {
         val firstShop = a.createStore("Магнит")!!
         val secondShop = a.createStore("Пятёрочка")!!

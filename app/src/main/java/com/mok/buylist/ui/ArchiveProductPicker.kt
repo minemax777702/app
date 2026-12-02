@@ -59,11 +59,11 @@ internal fun ArchiveProductPicker(
                     session = catalogSearch,
                     onMagnit = { product ->
                         hideKeyboard()
-                        viewModel.importMagnitProduct(product, false) { saved, _ ->
+                        viewModel.importMagnitProduct(product, false) { saved, _, issue ->
                             when {
                                 saved?.custom != null -> onCustom(saved.custom)
                                 saved?.lenta != null -> onLenta(saved.lenta)
-                                else -> activity?.notifyUser("Не удалось сохранить товар")
+                                else -> activity?.notifyUser(issue ?: "Не удалось сохранить товар")
                             }
                         }
                     },

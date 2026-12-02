@@ -302,9 +302,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     session = catalogSearch,
                     onMagnit = { product ->
                         dismissKeyboard()
-                        viewModel.importMagnitProduct(product, false) { saved, _ ->
+                        viewModel.importMagnitProduct(product, false) { saved, _, issue ->
                             if (saved != null) { adding = false; activity?.notifyUser("Товар сохранён") }
-                            else activity?.notifyUser("Не удалось сохранить товар")
+                            else activity?.notifyUser(issue ?: "Не удалось сохранить товар")
                         }
                     })
         }
