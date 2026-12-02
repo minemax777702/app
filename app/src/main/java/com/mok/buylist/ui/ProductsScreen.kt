@@ -131,6 +131,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 ?: searchCatalogPrice(product, address))
         }).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
+    val familyCandidates = remember(catalogRows) { productFamilyCandidates(catalogRows) }
+    var selectedFamily by remember { mutableStateOf<String?>(null) }
+    val familyRows = selectedFamily?.let { familyCandidates[it] }.orEmpty()
     Column(Modifier.fillMaxSize().background(p.background)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -186,6 +189,18 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 modifier = Modifier.weight(1f),
             )
         } else LazyColumn(Modifier.weight(1f), state = catalogListState, overscrollEffect = null, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (familyCandidates.isNotEmpty()) item(key = "family-candidates") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Возможные варианты товара", color = p.textSecondary, fontSize = 13.sp)
+                    familyCandidates.forEach { (key, variants) ->
+                        val first = variants.first()
+                        val name = first.custom?.name ?: first.lenta?.name.orEmpty()
+                        TextButton(onClick = { selectedFamily = key }) {
+                            Text("$name · ${variants.size} варианта", color = p.text)
+                        }
+                    }
+                }
+            }
             items(catalogRows.take(shownCount), key = { it.key }) { row ->
                 val own = row.custom
                 val lenta = row.lenta
@@ -309,6 +324,26 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     })
         }
     }
+    if (familyRows.isNotEmpty()) AppSheet(
+        onDismissRequest = { selectedFamily = null },
+        containerColor = p.sheet,
+        title = { SheetHeader("Варианты товара") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Возможные совпадения. Цены, упаковки и штрихкоды остаются отдельными.",
+                    color = p.textSecondary, fontSize = 13.sp)
+                familyRows.sortedBy { it.normalized?.kopecks }.forEach { row ->
+                    val name = row.custom?.name ?: row.lenta?.name.orEmpty()
+                    val shops = shopPrices[row.key].orEmpty().joinToString(" · ") { it.storeName }
+                    FreshCutListRow(R.drawable.ic_package, name,
+                        listOfNotNull(row.normalized?.label(), shops.takeIf { it.isNotBlank() }).joinToString(" · "),
+                        value = row.price?.let(::formatUiMoney),
+                        onClick = { selectedFamily = null; onProductClick(row.key) })
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { selectedFamily = null }) { Text("Закрыть") } }
+    )
     if (addressOpen) LentaSettings { addressOpen = false }
     if (scanning || scanningOnline) BarcodeScannerSheet(onDismiss = { scanning = false; scanningOnline = false }, onCode = { code ->
         if (scanningOnline) { onlineQuery = code; scannedOnlineCode = code } else query = code
