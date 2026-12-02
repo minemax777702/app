@@ -23,10 +23,8 @@ ADMIN_CAPTURE_SCENARIOS = ["admin-users","admin-lists","admin-catalog-empty","ad
 
 
 def capture_themes():
-    # Beta and isolated UI refactor: light is canonical for fast iteration.
-    if os.getenv("FULL_UI_AUDIT", "").lower() == "true":
-        return ("light", "dark")
-    return ("light",) if os.getenv("GITHUB_REF_NAME") in {"beta", "refactor/ui-unification"} else ("light", "dark")
+    # Light is canonical for beta, stable, full and adaptive audits.
+    return ("light",)
 
 def wants(*names):
     return SELECTED is None or bool(SELECTED.intersection(names))

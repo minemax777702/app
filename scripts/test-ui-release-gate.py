@@ -26,18 +26,21 @@ class GateTests(unittest.TestCase):
                                       "sha256": hashlib.sha256(png).hexdigest()} for t in ("light", "dark")]}
 
     def check(self):
-        return gate.check(self.registry, self.manifest, self.root, "current", 2)
+        # Historical two-theme evidence remains readable, but new CI never requests it.
+        return gate.check(self.registry, self.manifest, self.root, "current", 2, themes=("light", "dark"))
 
     def test_complete(self):
         report = self.check()
         self.assertTrue(report["passed"])
         self.assertFalse(report["visual_parity_verified"])
 
-    def test_beta_light_only(self):
-        self.registry["screens"].pop()
+    def test_canonical_full_audit_light_only_preserves_design_registry(self):
         self.manifest["screens"].pop()
         self.manifest["capture_themes"] = ["light"]
-        self.assertTrue(gate.check(self.registry, self.manifest, self.root, "current", 1, themes=["light"])["passed"])
+        filtered = gate.capture_registry(self.registry)
+        self.assertEqual(len(filtered["screens"]), 1)
+        self.assertEqual(len(self.registry["screens"]), 2)
+        self.assertTrue(gate.check(filtered, self.manifest, self.root, "current", 1)["passed"])
         self.assertFalse(self.check()["passed"])
 
     def test_beta_cannot_claim_light_evidence_with_dark_capture(self):

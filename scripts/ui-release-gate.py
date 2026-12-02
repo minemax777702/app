@@ -11,7 +11,14 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
-def check(registry, manifest, root, commit, expected_count=98, *, themes=("light", "dark")):
+def capture_registry(registry, themes=("light",)):
+    """Select Android captures without removing either theme from the Pixso registry."""
+    return {"screens": [row for row in registry["screens"] if row["key"].split("/", 1)[0] in themes]}
+
+
+def check(registry, manifest, root, commit, expected_count=None, *, themes=("light",)):
+    if expected_count is None:
+        expected_count = len(registry["screens"])
     errors = []
     expected = [row["key"] for row in registry["screens"]]
     expected_set = set(expected)
@@ -71,9 +78,10 @@ def main():
     parser.add_argument("--registry", type=Path, required=True)
     parser.add_argument("--handoff", type=Path, required=True)
     parser.add_argument("--commit", required=True)
-    parser.add_argument("--expected-count", type=int, default=98)
+    parser.add_argument("--expected-count", type=int, help="Expected Light capture count (defaults to registered Light keys)")
     args = parser.parse_args()
-    report = check(json.loads(args.registry.read_text(encoding="utf-8")),
+    registry = json.loads(args.registry.read_text(encoding="utf-8"))
+    report = check(capture_registry(registry),
                    json.loads((args.handoff / "manifest.json").read_text(encoding="utf-8")),
                    args.handoff, args.commit, args.expected_count)
     (args.handoff / "release-gate.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

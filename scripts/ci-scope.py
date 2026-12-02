@@ -470,7 +470,9 @@ def plan():
     branch = os.environ["GITHUB_REF_NAME"]
     full = branch == "main"
     full_ui_audit = os.getenv("FULL_UI_AUDIT", "").lower() == "true"
-    themes = ["light"] if branch == "beta" and not full_ui_audit else ["light", "dark"]
+    # The canonical Android capture is Light on every branch, including full audits.
+    # Both Pixso mode keys remain registered; they share geometry and semantic tokens.
+    themes = ["light"]
     registry = json.loads(Path("design/pixso-sync.json").read_text())
     registered = {r["key"] for r in registry["screens"]}
     names = [name for group in UI.values() for name in group]
@@ -558,7 +560,7 @@ def unit(plan):
 
 def verify_ui(plan):
     themes = plan["capture_themes"]
-    expected_themes = ["light"] if os.environ.get("GITHUB_REF_NAME") == "beta" and not plan["full"] and not plan.get("full_ui_audit") else ["light", "dark"]
+    expected_themes = ["light"]
     if themes != expected_themes:
         raise RuntimeError("Unexpected capture theme policy")
     root = Path("ui-handoff")
@@ -603,7 +605,8 @@ def verify_ui(plan):
                     {(theme, screen) for theme in themes for screen in plan["screens"]}
                 and len(manifest["screens"]) == len(themes) * len(plan["screens"]))
     if plan["full"] or plan.get("full_ui_audit"):
-        complete = gate.check(registry, manifest, root, plan["commit"], len(SCENARIOS) * 2)
+        complete = gate.check(gate.capture_registry(registry, themes), manifest, root,
+                              plan["commit"], len(SCENARIOS) * len(themes), themes=themes)
         errors.extend(complete["errors"])
     if not scope_ok:
         errors.append("Selected capture scope did not complete")

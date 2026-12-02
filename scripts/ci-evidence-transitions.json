@@ -1,111 +1,9 @@
 {
   "scripts/ci-scope.py": {
-    "before": "2c6b834478c529f83c46bb7c26706963c9d89da6",
-    "after": "7b608877a5b9fe3ffa4104f0a35815aec22b95e2",
-    "ui": [
-      "admin-catalog",
-      "admin-catalog-duplicates-found",
-      "admin-alias-edit",
-      "admin-merge-stores",
-      "admin-merge-stores-conflict",
-      "admin-merge-products",
-      "admin-merge-products-preview",
-      "admin-mcp",
-      "admin-mcp-fields",
-      "admin-mcp-json",
-      "admin-mcp-request"
-    ],
-    "unit": [],
-    "alternatives": {
-      "c90cc9952f38fb0919f1db53f4831e6335375749": {
-        "ui": [
-          "admin-users",
-          "admin-lists",
-          "admin-catalog-empty",
-          "admin-catalog-duplicates",
-          "admin-catalog-structure",
-          "admin-alias-create",
-          "admin-catalog",
-          "admin-catalog-duplicates-found",
-          "admin-alias-edit",
-          "admin-merge-stores",
-          "admin-merge-stores-conflict",
-          "admin-merge-products",
-          "admin-merge-products-preview",
-          "admin-mcp",
-          "admin-mcp-fields",
-          "admin-mcp-json",
-          "admin-mcp-request"
-        ],
-        "unit": []
-      },
-      "e8794b24d3a6420d5a828e3b4b009562afdcb12f": {
-        "ui": [
-          "admin-users",
-          "admin-lists",
-          "admin-catalog-empty",
-          "admin-catalog-duplicates",
-          "admin-catalog-structure",
-          "admin-alias-create",
-          "admin-catalog",
-          "admin-catalog-duplicates-found",
-          "admin-alias-edit",
-          "admin-merge-stores",
-          "admin-merge-stores-conflict",
-          "admin-merge-products",
-          "admin-merge-products-preview",
-          "admin-mcp",
-          "admin-mcp-fields",
-          "admin-mcp-json",
-          "admin-mcp-request"
-        ],
-        "unit": []
-      },
-      "6cb848a8d738a07fdab579aea893399f1fb687b4": {
-        "ui": [
-          "admin-users",
-          "admin-lists",
-          "admin-catalog-empty",
-          "admin-catalog-duplicates",
-          "admin-catalog-structure",
-          "admin-alias-create",
-          "admin-catalog",
-          "admin-catalog-duplicates-found",
-          "admin-alias-edit",
-          "admin-merge-stores",
-          "admin-merge-stores-conflict",
-          "admin-merge-products",
-          "admin-merge-products-preview",
-          "admin-mcp",
-          "admin-mcp-fields",
-          "admin-mcp-json",
-          "admin-mcp-request"
-        ],
-        "unit": []
-      },
-      "5087822bc1f9709be6fc2ba295bb19d63f6d4565": {
-        "ui": [
-          "admin-users",
-          "admin-lists",
-          "admin-catalog-empty",
-          "admin-catalog-duplicates",
-          "admin-catalog-structure",
-          "admin-alias-create",
-          "admin-catalog",
-          "admin-catalog-duplicates-found",
-          "admin-alias-edit",
-          "admin-merge-stores",
-          "admin-merge-stores-conflict",
-          "admin-merge-products",
-          "admin-merge-products-preview",
-          "admin-mcp",
-          "admin-mcp-fields",
-          "admin-mcp-json",
-          "admin-mcp-request"
-        ],
-        "unit": []
-      }
-    }
+    "before": "f1d5a7a8d5ea11fd3956a100c45e30f56e19d576",
+    "after": "3a608b9b826e7cafcc849f19275289d7ef460a56",
+    "ui": [],
+    "unit": []
   },
   "scripts/ci-member-scope.py": {
     "before": null,
@@ -268,156 +166,12 @@
     }
   },
   "scripts/capture-ui.py": {
-    "before": "21a041aa1ed82681633aab4ebbf94be4b20e7bfa",
-    "after": "181b86fc953ba4e08d9c792aeee2b3ef3ac361f2",
+    "before": "e658c528e28fe527546d40cf5a0297e860f08c02",
+    "after": "7f6b274eb1bfc28c98740d985ad35633a64791e5",
     "ui": [
-      "receipt-create-preview"
+      "theme"
     ],
-    "unit": [],
-    "alternatives": {
-      "eee82ad5a56478bd2cda69e45afaa5b10c904cf8": {
-        "ui": [
-          "receipt-create-preview"
-        ],
-        "unit": []
-      },
-      "807250aea0d9df2a8cdbe01eedeea7f654ceed30": {
-        "ui": [
-          "admin-mcp-fields",
-          "admin-mcp-json",
-          "admin-mcp-request",
-          "receipt-create-preview"
-        ],
-        "unit": []
-      },
-      "05821f88c92d1f3f4cb4412627a95be98b31c32c": {
-        "ui": [
-          "admin-catalog",
-          "admin-catalog-duplicates-found",
-          "admin-alias-edit",
-          "admin-merge-stores",
-          "admin-merge-stores-conflict",
-          "admin-merge-products",
-          "admin-merge-products-preview",
-          "admin-mcp",
-          "admin-mcp-fields",
-          "admin-mcp-json",
-          "admin-mcp-request",
-          "admin-catalog-duplicates",
-          "admin-catalog-empty",
-          "receipt-create-preview"
-        ],
-        "unit": []
-      },
-      "16c95334c6faaa424322d0ed5d46eb97aef0dcce": {
-        "ui": [
-          "admin-users",
-          "admin-lists",
-          "admin-catalog-empty",
-          "admin-catalog-duplicates",
-          "admin-catalog-structure",
-          "admin-alias-create",
-          "admin-catalog",
-          "admin-catalog-duplicates-found",
-          "admin-alias-edit",
-          "admin-merge-stores",
-          "admin-merge-stores-conflict",
-          "admin-merge-products",
-          "admin-merge-products-preview",
-          "admin-mcp",
-          "admin-mcp-fields",
-          "admin-mcp-json",
-          "admin-mcp-request",
-          "receipt-create-preview"
-        ],
-        "unit": []
-      },
-      "645a4e416a786e23c9eaf35ee1d58f42e9cec33c": {
-        "ui": [
-          "stats-products",
-          "stats-stores",
-          "stats-trend",
-          "admin-users",
-          "admin-lists",
-          "admin-catalog-empty",
-          "admin-catalog-duplicates",
-          "admin-catalog-structure",
-          "admin-alias-create",
-          "admin-catalog",
-          "admin-catalog-duplicates-found",
-          "admin-alias-edit",
-          "admin-merge-stores",
-          "admin-merge-stores-conflict",
-          "admin-merge-products",
-          "admin-merge-products-preview",
-          "admin-mcp",
-          "admin-mcp-fields",
-          "admin-mcp-json",
-          "admin-mcp-request",
-          "receipt-create-preview"
-        ],
-        "unit": []
-      },
-      "3a5760ec908c702c37c305015691858c92cdf046": {
-        "ui": [
-          "admin-groups",
-          "group-add-member",
-          "group-create-user",
-          "group-list-edit",
-          "stats-products",
-          "stats-stores",
-          "stats-trend",
-          "store-custom-product",
-          "store-product-picker-no-results",
-          "store-remove-product",
-          "admin-users",
-          "admin-lists",
-          "admin-catalog-empty",
-          "admin-catalog-duplicates",
-          "admin-catalog-structure",
-          "admin-alias-create",
-          "admin-catalog",
-          "admin-catalog-duplicates-found",
-          "admin-alias-edit",
-          "admin-merge-stores",
-          "admin-merge-stores-conflict",
-          "admin-merge-products",
-          "admin-merge-products-preview",
-          "admin-mcp",
-          "admin-mcp-fields",
-          "admin-mcp-json",
-          "admin-mcp-request",
-          "receipt-create-preview"
-        ],
-        "unit": []
-      },
-      "04532693b50f861235bf43d334e695dd778f1ab0": {
-        "ui": [
-          "stats-products",
-          "stats-stores",
-          "stats-trend",
-          "admin-users",
-          "admin-lists",
-          "admin-catalog-empty",
-          "admin-catalog-duplicates",
-          "admin-catalog-structure",
-          "admin-alias-create",
-          "admin-catalog",
-          "admin-catalog-duplicates-found",
-          "admin-alias-edit",
-          "admin-merge-stores",
-          "admin-merge-stores-conflict",
-          "admin-merge-products",
-          "admin-merge-products-preview",
-          "admin-mcp",
-          "admin-mcp-fields",
-          "admin-mcp-json",
-          "admin-mcp-request",
-          "receipt-create-preview"
-        ],
-        "unit": []
-      }
-    }
+    "unit": []
   },
   "design/pixso-sync.json": {
     "before": "0f8a15d3d3b95cd1adc791fb54725350fcc5b622",
@@ -557,13 +311,9 @@
     }
   },
   ".github/workflows/figma-redesign-apk.yml": {
-    "before": "f2ff9aad329d1748f72ca79a77d2ce9a7d20c2ad",
-    "after": "a2371250d6114eda311358c545997dab939f65de",
-    "ui": [
-      "receipt-create",
-      "receipt-list",
-      "profile-admin-receipt-api"
-    ],
+    "before": "55cf7b943a141e18eb7073942b5dbbb48bac5ce9",
+    "after": "267e3ecb7af5a83e51ec887270289fa2e832d508",
+    "ui": [],
     "unit": []
   },
   ".github/workflows/multi-catalog-checks.yml": {
@@ -573,14 +323,14 @@
     "unit": []
   },
   "scripts/ui-release-gate.py": {
-    "before": "ba1245d8e5e225f6947ad56ba5c1eb24cb75c0b4",
-    "after": "59193f9aa0ce56c29c13fa9f7a0c99456d7ed8f9",
+    "before": "59193f9aa0ce56c29c13fa9f7a0c99456d7ed8f9",
+    "after": "824340d841550dea1741a7bed386cd004c420de4",
     "ui": [],
     "unit": []
   },
   "scripts/test-ui-release-gate.py": {
-    "before": "30a5f593d4e77f0dfadf527ddff0d6fd9888ebc2",
-    "after": "19321ec80e998ed7fd6eba95be1f4318b18945b3",
+    "before": "19321ec80e998ed7fd6eba95be1f4318b18945b3",
+    "after": "397995b8745f06699451da3da730683d6415ca0f",
     "ui": [],
     "unit": []
   },
@@ -661,24 +411,10 @@
     }
   },
   "scripts/test-capture-ui.py": {
-    "before": "d86489359a41ffa04c702a389d4fd8520fd86efa",
-    "after": "8c25d01f5968ccd7c4f50adacf529e8746fc7277",
+    "before": "e82199a949930ee495e0c808b2359a75178f03e4",
+    "after": "e0480442dc83dc034a216ca167f8301cc1dfc255",
     "ui": [],
-    "unit": [],
-    "alternatives": {
-      "f9cc8e561500c0b636e2884782cdb601acd4315f": {
-        "ui": [],
-        "unit": []
-      },
-      "ecf69278a1d601689b54690840303e449845862a": {
-        "ui": [],
-        "unit": []
-      },
-      "6e04ba9d981cb3a7241b87fe44d4b55fa475a94f": {
-        "ui": [],
-        "unit": []
-      }
-    }
+    "unit": []
   },
   "scripts/capture-supabase.py": {
     "before": "80ccaa0e991c8de6c194031473c5c458493dc99f",
