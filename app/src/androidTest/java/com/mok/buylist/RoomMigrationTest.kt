@@ -35,9 +35,12 @@ class RoomMigrationTest {
                     val table = entity.getString("tableName")
                     val placeholder = "\$" + "{TABLE_NAME}"
                     db.execSQL(entity.getString("createSql").replace(placeholder, table))
-                    val indices = entity.getJSONArray("indices")
-                    for (j in 0 until indices.length()) {
-                        db.execSQL(indices.getJSONObject(j).getString("createSql").replace(placeholder, table))
+                    // Room omits the indices property for tables without secondary indices.
+                    val indices = entity.optJSONArray("indices")
+                    if (indices != null) {
+                        for (j in 0 until indices.length()) {
+                            db.execSQL(indices.getJSONObject(j).getString("createSql").replace(placeholder, table))
+                        }
                     }
                 }
                 val setup = schema.getJSONArray("setupQueries")
