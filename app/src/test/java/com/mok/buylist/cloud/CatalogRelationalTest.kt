@@ -114,4 +114,47 @@ class CatalogRelationalTest {
             ("rows_text" to JsonPrimitive(rows))).toString()) }.isFailure)
     }
 
+
+    @Test fun incrementalRowsPreserveExactTextAndRejectCorruption() {
+        val a = """{"name": "Молоко \"А\"", "product_key": "custom:x", "primary_code": "", "updated_at_ms": 10, "deleted": false, "weighted": false, "image": "", "pack": ""}"""
+        val b = a.replace("Молоко", "Кефир 🥛")
+        val c = a.replace("custom:x", "custom:y").replace("Молоко", "Сок")
+        fun text(vararg rows: String) = "{\"links\": [], \"tombs\": [], \"claims\": [], \"stores\": [], \"products\": " +
+            rows.joinToString(", ", "[", "]") + "}"
+        fun full(revision: Long, content: String) = buildJsonObject {
+            put("mode", "rows_v2"); put("revision", revision)
+            put("digest", catalogPayloadDigest(content)); put("rows_text", content)
+        }
+        val before = acceptCatalogRowsV2(null, full(10, text(a, c)))
+        val manifest = requireNotNull(catalogRowsManifest(before))
+        assertEquals(listOf(catalogPayloadDigest(a), catalogPayloadDigest(c)),
+            manifest.getValue("products").jsonArray.map { it.jsonPrimitive.content })
+        val afterText = text(b)
+        val delta = buildJsonObject {
+            put("mode", "delta_v2"); put("revision", 12)
+            put("base_revision", before.revision); put("base_digest", before.digest)
+            put("digest", catalogPayloadDigest(afterText))
+            put("sections", buildJsonObject {
+                put("products", buildJsonObject {
+                    put("order", JsonArray(listOf(JsonPrimitive(catalogPayloadDigest(b)))))
+                    put("rows", buildJsonObject { put(catalogPayloadDigest(b), b) })
+                })
+            })
+        }
+        val restored = acceptCatalogRowsV2(before, delta)
+        assertEquals(acceptCatalogRowsV2(null, full(12, afterText)), restored)
+        assertEquals(afterText, restored.rowsText)
+        assertEquals(restored, decodeCatalogBaseline(encodeCatalogBaseline(restored)))
+        assertTrue(runCatching { acceptCatalogRowsV2(null, delta) }.isFailure)
+        assertTrue(runCatching { acceptCatalogRowsV2(before, JsonObject(delta +
+            ("base_revision" to JsonPrimitive(9)))) }.isFailure)
+        assertTrue(runCatching { acceptCatalogRowsV2(before, JsonObject(delta +
+            ("digest" to JsonPrimitive("0".repeat(32))))) }.isFailure)
+        assertTrue(runCatching { acceptCatalogRowsV2(before, JsonObject(delta +
+            ("sections" to buildJsonObject { put("products", buildJsonObject {
+                put("order", JsonArray(listOf(JsonPrimitive(catalogPayloadDigest(b)))))
+                put("rows", buildJsonObject { put(catalogPayloadDigest(b), c) })
+            }) }))) }.isFailure)
+    }
+
 }

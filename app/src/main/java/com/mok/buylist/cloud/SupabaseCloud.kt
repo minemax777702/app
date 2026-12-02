@@ -927,12 +927,33 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         check(authenticated(uid))
         val cached = loadCatalogBaseline(uid)
         val rowsCache = cached?.takeIf { it.isRowsV2 }
-        val rows = Json.parseToJsonElement(sessionRpc("read_catalog_rows_v2", buildJsonObject {
-            put("since_revision", rowsCache?.revision ?: -1L)
-            put("since_digest", rowsCache?.digest.orEmpty())
-        })).jsonObject
+        suspend fun requestRows(baseline: CatalogRemote?, manifest: JsonObject? = null): JsonObject =
+            Json.parseToJsonElement(sessionRpc(
+                if (manifest == null) "read_catalog_rows_v2" else "read_catalog_rows_v2_incremental",
+                buildJsonObject {
+                    put("since_revision", baseline?.revision ?: -1L)
+                    put("since_digest", baseline?.digest.orEmpty())
+                    if (manifest != null) put("known_rows", manifest)
+                }
+            )).jsonObject
+        val manifest = rowsCache?.let(::catalogRowsManifest)
+        val rows = if (manifest == null) requestRows(rowsCache) else {
+            try { requestRows(rowsCache, manifest) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                // Older server or unavailable optional endpoint: use the compatible reader.
+                check(authenticated(uid))
+                requestRows(rowsCache)
+            }
+        }
         if (rows["mode"]?.jsonPrimitive?.content != "legacy") {
-            val result = acceptCatalogRowsV2(rowsCache, rows)
+            val result = try { acceptCatalogRowsV2(rowsCache, rows) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                check(authenticated(uid))
+                // No invalid delta or unchanged response is written to the cache.
+                acceptCatalogRowsV2(null, requestRows(null))
+            }
             check(authenticated(uid))
             if (result != cached) saveCatalogBaseline(uid, result)
             return result

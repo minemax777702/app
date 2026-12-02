@@ -313,3 +313,48 @@ end $catalog_two_clients$;
 rollback;""")
 assert catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)==last, "Scenario modified capture fixtures"
 print("V2 two-client row mutations, conflict retry, price, deletion and rollback verified")
+
+
+
+# Incremental reader: multiple revisions, unchanged rows, stale client, full fallback and session guard.
+incremental_rpc = "read_catalog_rows_v2_incremental"
+assert catalog_rpc(member_token,incremental_rpc,dict(since_revision=-1,since_digest="",known_rows={}))["mode"]=="rows_v2"
+denied(lambda: catalog_rpc(inactive_token,incremental_rpc,dict(since_revision=-1,since_digest="",known_rows={})))
+bulk_products=[dict(product,product_key="custom:"+uid(),name="CI incremental item "+str(i)+" / Молоко",updated_at_ms=now) for i in range(40)]
+bulk_meta=scenario_meta(products=[dict(product_key=p["product_key"],primary_code="",present=True) for p in bulk_products])
+bulk_change=scenario_delta(products=bulk_products)
+bulk_edit=scenario_delta(products=[dict(bulk_products[0],name="CI changed item 🥛",updated_at_ms=now+1)])
+sql(f"""begin;
+set local role authenticated;
+do $catalog_incremental$
+declare base jsonb; current_rows jsonb; manifest jsonb; reply jsonb; rev bigint;
+begin
+  perform set_config('request.jwt.claim.sub','{admin}',true);
+  rev := (public.read_catalog_rows_v2(-1,'')->>'revision')::bigint;
+  if {commit_sql("rev",bulk_change,bulk_meta)} <> 'projected' then raise exception 'Bulk insert failed'; end if;
+  base := public.read_catalog_rows_v2(-1,'');
+  select jsonb_object_agg(key,hashes) into manifest
+  from (
+    select key,coalesce((select jsonb_agg(md5(x::text) order by n)
+      from jsonb_array_elements(value) with ordinality t(x,n)),'[]'::jsonb) hashes
+    from jsonb_each((base->>'rows_text')::jsonb)
+  ) s;
+  if public.read_catalog_rows_v2_incremental(rev+1,base->>'digest',manifest)->>'mode' <> 'unchanged_v2'
+    then raise exception 'Unchanged response failed'; end if;
+  if {commit_sql("rev+1",bulk_edit,scenario_meta())} <> 'projected' then raise exception 'Bulk edit failed'; end if;
+  if {commit_sql("rev+2",scenario_delta(),scenario_meta())} <> 'projected' then raise exception 'Second revision failed'; end if;
+  perform set_config('request.jwt.claim.sub','{member}',true);
+  current_rows := public.read_catalog_rows_v2(-1,'');
+  reply := public.read_catalog_rows_v2_incremental(rev+1,base->>'digest',manifest);
+  if reply->>'mode' <> 'delta_v2' or reply->>'digest' <> current_rows->>'digest'
+    or (reply->>'revision')::bigint <> rev+3 or (reply->>'base_revision')::bigint <> rev+1
+    or (select count(*) from jsonb_object_keys(reply->'sections')) <> 1
+    or (select count(*) from jsonb_object_keys(reply->'sections'->'products'->'rows')) <> 1
+    or jsonb_array_length(reply->'sections'->'products'->'order') < 40
+    then raise exception 'Incremental response mismatch'; end if;
+  if public.read_catalog_rows_v2_incremental(rev+1,base->>'digest','{{}}'::jsonb)->>'mode' <> 'rows_v2'
+    then raise exception 'Invalid manifest fallback failed'; end if;
+end $catalog_incremental$;
+rollback;""")
+assert catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)==last, "Incremental scenario changed fixtures"
+print("V2 incremental reader: changed rows, multiple revisions, full fallback, RLS and rollback verified")
