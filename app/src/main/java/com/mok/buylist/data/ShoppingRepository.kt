@@ -213,8 +213,8 @@ class ShoppingRepository(
         val redirects = currentCatalogRedirects()
         // Selecting an actual provider product is explicit consent to use its store.
         // Restore only the selected source's store; passive searching never revives one.
-        val store = resolveOrCreateStore(MAGNIT_STORE_NAME, now)
-            ?: error("Не удалось восстановить магазин Магнит")
+        val store = resolveOrCreateStore(remote.storeName, now)
+            ?: error("Не удалось восстановить магазин ${remote.storeName}")
         val originalKey = customKey(remote.catalogId)
         val key = redirects[originalKey] ?: originalKey
         val saved = when {

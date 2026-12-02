@@ -66,7 +66,7 @@ internal object CustomProductPreviews {
     /** A local preview is optional and must not overwrite a user-selected image. */
     suspend fun setFromMagnit(context: Context, id: String, url: String, namespace: String) {
         val app = context.applicationContext as com.mok.buylist.ShoppingApp
-        if (!com.mok.buylist.data.isMagnitImage(url) || app.workspaceNamespace != namespace) return
+        if ((!com.mok.buylist.data.isMagnitImage(url) && !com.mok.buylist.data.isPerekrestokImage(url)) || app.workspaceNamespace != namespace) return
         val saved = withContext(Dispatchers.IO) {
             try {
                 if (file(context, id, namespace).exists()) return@withContext false

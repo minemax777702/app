@@ -85,12 +85,17 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     val useLenta = session?.let { it.options.usesLenta(it.source) } ?: true
     val requestedMagnit = session?.let { it.options.usesMagnit(it.source) } == true && onMagnit != null
     val useMagnit = requestedMagnit && !isBarcodeSearch(trimmed)
+    val requestedX5 = session?.let { it.options.usesPerekrestok(it.source) } == true && onMagnit != null
+    val useX5 = requestedX5 && !isBarcodeSearch(trimmed)
     val networkAddress = if (useLenta) address else ""
     val listState = key(trimmed, networkAddress, session?.source) { rememberLazyListState() }
     val dismissKeyboard = rememberDismissKeyboard()
     val scope = rememberCoroutineScope()
     val controller = remember(catalog, scope) { LentaSearchController(catalog::search, scope, catalog::barcodeAliases) }
     val magnitController = remember(app, scope) { MagnitSearchController(app.magnitCatalog::search, scope) }
+    val x5Controller = remember(app, scope) { MagnitSearchController(PerekrestokCatalog()::search, scope) }
+    val x5Observed by x5Controller.state.collectAsStateWithLifecycle()
+    val x5 = if (useX5 && x5Observed.query == trimmed) x5Observed else MagnitSearchState(query = trimmed, complete = !useX5)
     val observedState by controller.state.collectAsStateWithLifecycle()
     val magnitObserved by magnitController.state.collectAsStateWithLifecycle()
     val state = if (observedState.requestQuery == trimmed && observedState.requestAddress == networkAddress) observedState
@@ -104,13 +109,13 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
             saved.any { matchesProductSearch(it.name, it.pack, trimmed) }
     }
     val otherLocalMatches = preferLocal && customResults.isNotEmpty()
-    val resultRows = remember(state.local, state.online, magnit.products, address, sort, customResults, trimmed, priceIndex) {
-        val externalRows = magnit.products.map { ProductSearchRow.magnit(it) }
+    val resultRows = remember(state.local, state.online, magnit.products, x5.products, address, sort, customResults, trimmed, priceIndex) {
+        val externalRows = (magnit.products + x5.products).map { ProductSearchRow.magnit(it) }
         val externalKeys = externalRows.mapTo(HashSet()) { it.key }
         val local = customResults.filterNot { it.key in externalKeys }.map { row ->
             val custom = row.custom
-            if (custom != null && magnitExternalId(custom.id) != null && priceIndex != null) {
-                val price = priceIndex.prices(row.key).firstOrNull { it.storeName == MAGNIT_STORE_NAME }?.priceKopecks
+            if (custom != null && (magnitExternalId(custom.id) != null || isPerekrestokId(custom.id)) && priceIndex != null) {
+                val price = priceIndex.prices(row.key).firstOrNull { it.storeName == (if (isPerekrestokId(custom.id)) PEREKRESTOK_STORE_NAME else MAGNIT_STORE_NAME) }?.priceKopecks
                 ProductSearchRow.custom(custom, price ?: row.price)
             } else row
         }
@@ -134,19 +139,25 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
         magnitController.update(trimmed, useMagnit && ready, !onlineOnly && (otherLocalMatches || localSavedMatch),
             sort != ProductSort.DEFAULT)
     }
-    val fullSort = sort != ProductSort.DEFAULT && (networkAddress.isNotBlank() || useMagnit) && trimmed.length >= 2
+    LaunchedEffect(trimmed, useX5, ready, onlineOnly, otherLocalMatches, localSavedMatch, sort) {
+        x5Controller.update(trimmed, useX5 && ready, !onlineOnly && (otherLocalMatches || localSavedMatch), sort != ProductSort.DEFAULT)
+    }
+    val fullSort = sort != ProductSort.DEFAULT && (networkAddress.isNotBlank() || useMagnit || useX5) && trimmed.length >= 2
     val lentaSearching = useLenta && (state.pending || state.loading)
     val magnitSearching = useMagnit && (magnit.pending || magnit.loading)
-    val searching = lentaSearching || magnitSearching || (!ready && trimmed.length >= 2)
+    val x5Searching = useX5 && (x5.pending || x5.loading)
+    val searching = lentaSearching || magnitSearching || x5Searching || (!ready && trimmed.length >= 2)
     val lentaDone = !useLenta || state.complete
     val magnitDone = !useMagnit || magnit.complete
-    val failed = (useLenta && state.failed) || (useMagnit && magnit.failed)
+    val failed = (useLenta && state.failed) || (useMagnit && magnit.failed) || (useX5 && x5.failed)
     fun comparison(row: ProductSearchRow): String {
         if (session?.options?.comparePrices != true || priceIndex == null) return ""
         val offers = priceIndex.prices(row.key).filter { it.priceKopecks != null }
         val primary = when {
             row.lenta != null -> "Лента"
-            row.magnit != null || row.custom?.let { magnitExternalId(it.id) != null } == true -> MAGNIT_STORE_NAME
+            row.magnit != null -> row.magnit.storeName
+            row.custom?.let { isPerekrestokId(it.id) } == true -> PEREKRESTOK_STORE_NAME
+            row.custom?.let { magnitExternalId(it.id) != null } == true -> MAGNIT_STORE_NAME
             else -> null
         }
         if (offers.size < 2 && (primary == null || row.price == null || offers.none { it.storeName != primary })) return ""
@@ -166,12 +177,12 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Загружаем все результаты", color = p.textSecondary, fontSize = 12.sp)
                     FreshCutProgress()
-                    FreshCutSecondaryButton("Остановить поиск", { controller.stop(); magnitController.stop() })
+                    FreshCutSecondaryButton("Остановить поиск", { controller.stop(); magnitController.stop(); x5Controller.stop() })
                 }
             }
             val emptyResult = trimmed.length >= 2 && !hasOtherResults &&
-                resultRows.isEmpty() && lentaDone && magnitDone && !searching && !failed &&
-                !(requestedMagnit && !useMagnit)
+                resultRows.isEmpty() && lentaDone && magnitDone && (!useX5 || x5.complete) && !searching && !failed &&
+                !(requestedMagnit && !useMagnit) && !(requestedX5 && !useX5)
             if (emptyResult) {
                 FreshCutEmptyState(icon = R.drawable.ic_search, title = stringResource(R.string.empty_search_title),
                     description = stringResource(R.string.empty_search_description), modifier = Modifier.weight(1f))
@@ -195,6 +206,18 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                 if (requestedMagnit && !useMagnit && trimmed.length >= 2 && resultRows.isEmpty()) item(key = "magnit-ean") {
                     Text("Магнит поддерживает поиск по названию. Штрихкод можно добавить после покупки.",
                         color = p.textSecondary, fontSize = 13.sp)
+                }
+                if (useX5 && x5.failed && !x5Searching) item(key = "x5-error") {
+                    FreshCutStatusCard("Не удалось загрузить товары Перекрёстка", "Каталог магазина недоступен. Сохранённые товары доступны.", "Повторить", x5Controller::searchOnline, warning = true)
+                }
+                if (requestedX5 && !useX5 && trimmed.length >= 2 && resultRows.isEmpty()) item(key = "x5-ean") {
+                    Text("Перекрёсток: поиск по названию", color = p.textSecondary, fontSize = 13.sp)
+                }
+                if (useX5 && !x5.started && !x5Searching && !x5.complete && !x5.paused && (localSavedMatch || otherLocalMatches)) {
+                    item { FreshCutSecondaryButton("Найти в Перекрёстке", x5Controller::searchOnline) }
+                }
+                if (useX5 && x5.paused && !x5Searching && !x5.complete && !x5.failed) {
+                    item { FreshCutSecondaryButton("Продолжить поиск в Перекрёстке", x5Controller::searchOnline) }
                 }
                 leadingResults()
                 if (!fullSort || !searching) items(resultRows, key = { it.key }) { row ->
@@ -234,7 +257,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                     FreshCutLoading(if (ready) "Ищем товары…" else "Загружаем каталог…", compact = true)
                 }
                 if (searching && !fullSort && ready) item(key = "search-stop") {
-                    FreshCutSecondaryButton("Остановить поиск", { controller.stop(); magnitController.stop() })
+                    FreshCutSecondaryButton("Остановить поиск", { controller.stop(); magnitController.stop(); x5Controller.stop() })
                 }
                 if (useLenta && state.hasMore && !state.failed && !lentaSearching && !state.paused && !state.stalled) {
                     item { FreshCutSecondaryButton(if (session == null) "Показать ещё" else "Ещё в Ленте", controller::searchOnline) }
@@ -278,7 +301,7 @@ private fun LentaResult(product: LentaProduct, row: ProductSearchRow, onClick: (
 @Composable
 private fun MagnitResult(product: MagnitProduct, row: ProductSearchRow, onClick: () -> Unit, comparison: String) {
     val price = row.price?.let { formatUiMoney(it) + if (product.isWeighted) "/кг" else "" } ?: "Цена неизвестна"
-    CatalogResultCard(product.name, product.image, "Магнит · $price",
+    CatalogResultCard(product.name, product.image, "${product.storeName} · $price",
         row.normalized?.label().takeIf { !product.isWeighted }, comparison, onClick)
 }
 
