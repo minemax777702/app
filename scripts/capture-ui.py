@@ -549,7 +549,7 @@ def run_theme(mode):
         for tab, name in (("Магазины", "stats-stores"), ("Товары", "stats-products"), ("Динамика", "stats-trend")):
             if wants(name):
                 capture_empty_stats_tab(tab, name)
-    if wants("profile", "account", "account-registration", "theme", "backup", "updates"):
+    if wants("profile", "account", "account-registration", "theme", "backup", "updates", "profile-search-settings"):
         start()
         if route("profile", ("Профиль",), ("Оформление", "Обновления приложения")):
             if wants("account", "account-registration") and route("account", ("Личный профиль",), ("Войти",)):
@@ -558,6 +558,7 @@ def run_theme(mode):
             for name, label, expected in (
                 ("theme", "Оформление", ("Светлая", "Тёмная", "Тема оформления", "Системная")),
                 ("backup", "Резервная копия", ("Сохранить в файл", "Восстановить из файла")),
+                ("profile-search-settings", "Поиск товаров", ("Магазин по умолчанию", "Поиск во всех магазинах", "Сравнение цен")),
                 ("updates", "Обновления приложения", ("Текущая версия",)),
             ):
                 if wants(name):
@@ -835,21 +836,22 @@ def capture_authenticated():
                                 else:
                                     fixture_failure("archive-purchase-edit", "Archive purchase editor unavailable")
                             if wants("archive-barcodes"):
-                                if tap("Без штрихкода"):
+                                if open_archive_trip() and tap("Состав и штрихкоды") and wait_visible("Состав архива") and tap("Без штрихкода"):
                                     capture_exact("archive-barcodes", ("Состав архива", "Без штрихкода", "Штрихкод не указан"))
-                                    tap("Все покупки")
                                 else:
-                                    records.append(dict(theme=theme, screen="archive-barcodes", status="not_reached", reason="Missing barcode filter unavailable"))
-                            if wants("archive-product-picker") and tap("Добавить покупку"):
-                                if fill_field(0, "1,4") and wait_visible("Молоко 1,4 л"):
-                                    ime = shell("dumpsys", "input_method")
-                                    if re.search(r"mInputShown=true|mIsInputViewShown=true|isInputViewShown=true", ime):
-                                        back()
-                                    capture("archive-product-picker", ("Молоко 1,4 л",))
+                                    fixture_failure("archive-barcodes", "Missing barcode filter unavailable")
+                            if wants("archive-product-picker"):
+                                if open_archive_trip() and tap("Состав и штрихкоды") and wait_visible("Состав архива") and tap("Добавить покупку"):
+                                    if fill_field(0, "1,4") and wait_visible("Молоко 1,4 л"):
+                                        ime = shell("dumpsys", "input_method")
+                                        if re.search(r"mInputShown=true|mIsInputViewShown=true|isInputViewShown=true", ime):
+                                            back()
+                                        capture("archive-product-picker", ("Молоко 1,4 л",))
+                                    else:
+                                        fixture_failure("archive-product-picker", "Local catalog search result unavailable")
+                                    close_sheet()
                                 else:
-                                    records.append(dict(theme=theme, screen="archive-product-picker", status="not_reached",
-                                                        reason="Local catalog search result unavailable"))
-                                close_sheet()
+                                    fixture_failure("archive-product-picker", "Archive picker unavailable")
     capture_receipt_api_scenarios()
     if wants("profile-admin-receipt-api"):
         start()
@@ -893,7 +895,7 @@ def main():
             if FIXTURE:
                 shell("pm", "clear", PKG)
                 shell("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
-            if wants("welcome", "registration", "shopping", "notifications", "add", "custom-product", "catalog", "stores", "store-edit", "store-detail-empty", "store-product-picker-empty", "archive", "statistics", "stats-filters", "stats-stores", "stats-products", "stats-trend", "profile", "account", "account-registration", "theme", "backup", "updates"):
+            if wants("welcome", "registration", "shopping", "notifications", "add", "custom-product", "catalog", "stores", "store-edit", "store-detail-empty", "store-product-picker-empty", "archive", "statistics", "stats-filters", "stats-stores", "stats-products", "stats-trend", "profile", "account", "account-registration", "theme", "backup", "updates", "profile-search-settings"):
                 run_theme(mode)
             else:
                 globals()["theme"] = mode
@@ -902,7 +904,7 @@ def main():
                 capture_authenticated()
         except (subprocess.SubprocessError, ET.ParseError, RuntimeError, ValueError) as e:
             records.append(dict(theme=mode, screen="capture-error", status="error", reason=str(e)))
-    required = {"welcome", "registration", "shopping", "notifications", "add", "custom-product", "catalog", "stores", "archive", "statistics", "stats-filters", "stats-stores", "stats-products", "stats-trend", "profile", "theme", "updates", "backup", "account", "account-registration", "login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-add-member", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "archive-populated", "archive-expanded", "statistics-populated"}
+    required = {"profile-search-settings", "welcome", "registration", "shopping", "notifications", "add", "custom-product", "catalog", "stores", "archive", "statistics", "stats-filters", "stats-stores", "stats-products", "stats-trend", "profile", "theme", "updates", "backup", "account", "account-registration", "login-form", "authenticated", "cloud-groups", "group-detail", "group-list-edit", "group-add-member", "administration", "admin-user", "admin-groups", "security", "shopping-populated", "notifications-populated", "catalog-populated", "product-detail", "archive-populated", "archive-expanded", "statistics-populated"}
     if FIXTURE:
         required.update({"store-detail", "store-detail-empty", "store-product-picker", "store-product-picker-empty",
                          "store-product-picker-no-results", "store-product-price", "store-custom-product",

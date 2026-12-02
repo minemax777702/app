@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import com.mok.buylist.R
 import com.mok.buylist.data.CustomProduct
 import com.mok.buylist.data.LentaProduct
+import com.mok.buylist.data.MagnitProduct
 import com.mok.buylist.data.parsePriceKopecks
 import com.mok.buylist.ui.theme.LocalPalette
 import java.math.BigDecimal
@@ -94,6 +95,7 @@ internal data class ProductSearchRow(
     val normalized: NormalizedPrice?,
     val custom: CustomProduct? = null,
     val lenta: LentaProduct? = null,
+    val magnit: MagnitProduct? = null,
 ) {
     companion object {
         fun custom(product: CustomProduct, price: Long? = product.estimatedPriceKopecks): ProductSearchRow {
@@ -101,6 +103,11 @@ internal data class ProductSearchRow(
                 else parsePackMeasure(product.name)
             return ProductSearchRow("custom:" + product.id, price, unitPrice(price, measure), custom = product)
         }
+
+        fun magnit(product: MagnitProduct): ProductSearchRow = ProductSearchRow(
+            "custom:" + product.catalogId, product.priceKopecks,
+            unitPrice(product.priceKopecks, if (product.isWeighted) PackMeasure(BigDecimal.ONE, MeasureUnit.MASS) else parsePackMeasure(product.name)),
+            magnit = product)
 
         fun lenta(product: LentaProduct, price: Long?): ProductSearchRow =
             ProductSearchRow("lenta:" + product.id, price, unitPrice(price, if (product.isWeighted == true) PackMeasure(BigDecimal.ONE, MeasureUnit.MASS) else productMeasure(product.pack, product.name)), lenta = product)

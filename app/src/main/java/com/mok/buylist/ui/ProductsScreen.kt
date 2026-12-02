@@ -144,7 +144,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     }
                     AppDropdownMenu(expanded = catalogMenu, onDismissRequest = { catalogMenu = false }) {
                         AppDropdownMenuItem(text = { Text("Сканировать штрихкод") }, onClick = { catalogMenu = false; scanning = true })
-                        AppDropdownMenuItem(text = { Text("Найти в Ленте") }, onClick = {
+                        AppDropdownMenuItem(text = { Text("Найти в магазинах") }, onClick = {
                             catalogMenu = false; onlineQuery = query; scannedOnlineCode = null; adding = true
                         })
                         AppDropdownMenuItem(text = { Text("Создать свой товар") }, onClick = {
@@ -272,6 +272,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         )
     }
     if (adding) {
+        val catalogSearch = rememberCatalogSearchSession()
         ProductPickerSheet(onDismiss = { adding = false }, title = "Добавить продукт", heightFraction = 0.85f) { dismissKeyboard ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ProductSearch(onlineQuery, { onlineQuery = it; scannedOnlineCode = null }, Modifier.weight(1f))
@@ -279,6 +280,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                         Icon(painterResource(R.drawable.ic_camera), "Поиск по штрихкоду", tint = p.text)
                     }
                 }
+                CatalogSearchSourceMenu(catalogSearch)
                 LentaSuggestions(onlineQuery, Modifier.weight(1f), onAdd = { product ->
                     dismissKeyboard()
                     scope.launch {
@@ -289,7 +291,22 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                         adding = false
                         activity?.notifyUser("Товар сохранён")
                     }
-                }, onSettings = { dismissKeyboard(); addressOpen = true }, onlineOnly = true)
+                }, onSettings = { dismissKeyboard(); addressOpen = true },
+                    onlineOnly = catalogSearch.source != com.mok.buylist.data.CatalogSearchSource.LOCAL,
+                    customResults = if (catalogSearch.source == com.mok.buylist.data.CatalogSearchSource.LOCAL) {
+                        localIndex.search(onlineQuery, minLength = 2).map { ProductSearchRow.custom(it) }
+                    } else emptyList(),
+                    customContent = { row -> LocalProductResultRow(row) {
+                        adding = false; activity?.notifyUser("Товар уже в каталоге")
+                    } },
+                    session = catalogSearch,
+                    onMagnit = { product ->
+                        dismissKeyboard()
+                        viewModel.importMagnitProduct(product, false) { saved, _ ->
+                            if (saved != null) { adding = false; activity?.notifyUser("Товар сохранён") }
+                            else activity?.notifyUser("Не удалось сохранить товар")
+                        }
+                    })
         }
     }
     if (addressOpen) LentaSettings { addressOpen = false }

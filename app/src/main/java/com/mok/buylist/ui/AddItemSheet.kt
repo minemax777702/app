@@ -72,9 +72,10 @@ private val Recording = Color(0xFFD93A3A)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddItemSheet(
+internal fun AddItemSheet(
     onQueryChange: (String) -> Unit,
     onAdd: (LentaProduct, (Boolean) -> Unit) -> Unit,
+    onAddMagnit: (com.mok.buylist.data.MagnitProduct, (Boolean) -> Unit) -> Unit,
     customProducts: List<CustomProduct>,
     customBarcodes: List<CustomProductBarcode>,
     onAddCustom: (CustomProduct, (Boolean) -> Unit) -> Unit,
@@ -82,6 +83,7 @@ fun AddItemSheet(
     onDismiss: () -> Unit,
 ) {
     val p = LocalPalette.current
+    val catalogSearch = rememberCatalogSearchSession()
     var text by rememberSaveable { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     var addressOpen by rememberSaveable { mutableStateOf(false) }
@@ -141,6 +143,7 @@ fun AddItemSheet(
                     }
                 },
             )
+            if (!voice.listening) CatalogSearchSourceMenu(catalogSearch)
             if (voice.listening) {
                 ListeningIndicator(voice.levels)
                 Spacer(Modifier.weight(1f))
@@ -161,6 +164,15 @@ fun AddItemSheet(
                     modifier = Modifier.weight(1f),
                     hasOtherResults = matches.isNotEmpty(),
                     customResults = customRows,
+                    preferLocal = true,
+                    session = catalogSearch,
+                    onMagnit = { product ->
+                        dismissKeyboard()
+                        onAddMagnit(product) { added ->
+                            activity?.notifyUser(if (added) "Добавлено в список" else "Не удалось добавить товар или он уже в списке")
+                            if (added) { text = ""; onQueryChange(""); scannedCode = null }
+                        }
+                    },
                     customContent = { row ->
                         LocalProductResultRow(row, showNormalizedPrice = true) { custom ->
                             dismissKeyboard()

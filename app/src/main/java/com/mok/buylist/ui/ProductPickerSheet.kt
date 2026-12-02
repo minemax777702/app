@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.mok.buylist.ui.theme.LocalPalette
 
 /** Shared search sheet geometry and keyboard dismissal; result actions belong to callers. */
@@ -39,8 +40,13 @@ internal fun LocalProductResultRow(
     onSelect: (com.mok.buylist.data.CustomProduct) -> Unit,
 ) {
     val product = row.custom ?: return
-    val kind = if (product.isWeighted) "Весовой товар" else "Свой товар"
+    val kind = if (com.mok.buylist.data.magnitExternalId(product.id) != null) {
+        if (product.isWeighted) "Магнит · Весовой" else "Магнит"
+    } else if (product.isWeighted) "Весовой товар" else "Свой товар"
     val subtitle = if (showNormalizedPrice) listOfNotNull(kind, row.normalized?.label()).joinToString(" · ") else kind
     FreshCutListRow(com.mok.buylist.R.drawable.ic_package, product.name, subtitle,
-        value = row.price?.let(::formatUiMoney), onClick = { onSelect(product) })
+        value = row.price?.let(::formatUiMoney), onClick = { onSelect(product) },
+        leading = if (com.mok.buylist.data.magnitExternalId(product.id) != null) { {
+            CustomProductImage(product.id, Modifier.size(UiMetrics.touchTarget))
+        } } else null)
 }

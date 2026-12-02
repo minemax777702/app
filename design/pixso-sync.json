@@ -6159,6 +6159,40 @@
       "target_key": "archive-purchase-edit",
       "theme_mode": "24:7544",
       "last_verified": null
+    },
+    {
+      "key": "light/profile-search-settings",
+      "screen": "profile-search-settings",
+      "theme": "light",
+      "frame_id": "90:5678",
+      "page": "flows",
+      "section": "04 · Настройки",
+      "section_id": "7:2542",
+      "position": {
+        "x": 492,
+        "y": 1092
+      },
+      "status": "draft",
+      "target_key": "profile-search-settings",
+      "theme_mode": "2:0",
+      "last_verified": null
+    },
+    {
+      "key": "dark/profile-search-settings",
+      "screen": "profile-search-settings",
+      "theme": "dark",
+      "frame_id": "90:5678",
+      "page": "flows",
+      "section": "04 · Настройки",
+      "section_id": "7:2542",
+      "position": {
+        "x": 492,
+        "y": 1092
+      },
+      "status": "draft",
+      "target_key": "profile-search-settings",
+      "theme_mode": "24:7544",
+      "last_verified": null
     }
   ],
   "structure_status": "shared_theme_modes_and_state_aliases",
@@ -6201,8 +6235,8 @@
     ]
   },
   "inventory_check": {
-    "canonical_frames": 59,
-    "capture_keys": 162,
+    "canonical_frames": 61,
+    "capture_keys": 164,
     "pages": 4,
     "theme_modes": 2,
     "status": "draft",
@@ -6510,7 +6544,13 @@
       },
       "status": "draft",
       "light_capture_available": true,
-      "dark_capture_pending": true
+      "dark_capture_pending": true,
+      "review": {
+        "date": "2026-12-02",
+        "source": "Catalog search integration, editable Pixso",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "authenticated",
@@ -6594,7 +6634,13 @@
       },
       "status": "draft",
       "light_capture_available": true,
-      "dark_capture_pending": true
+      "dark_capture_pending": true,
+      "review": {
+        "date": "2026-12-02",
+        "source": "Catalog search integration, editable Pixso",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "custom-product",
@@ -6636,7 +6682,13 @@
       },
       "status": "draft",
       "light_capture_available": true,
-      "dark_capture_pending": true
+      "dark_capture_pending": true,
+      "review": {
+        "date": "2026-12-02",
+        "source": "Catalog search integration, editable Pixso",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "backup",
@@ -6650,7 +6702,13 @@
       },
       "status": "draft",
       "light_capture_available": true,
-      "dark_capture_pending": true
+      "dark_capture_pending": true,
+      "review": {
+        "date": "2026-12-02",
+        "source": "Catalog search integration, editable Pixso",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "updates",
@@ -6664,7 +6722,13 @@
       },
       "status": "draft",
       "light_capture_available": true,
-      "dark_capture_pending": true
+      "dark_capture_pending": true,
+      "review": {
+        "date": "2026-12-02",
+        "source": "Catalog search integration, editable Pixso",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "security",
@@ -6929,7 +6993,13 @@
       },
       "status": "draft",
       "light_capture_available": true,
-      "dark_capture_pending": true
+      "dark_capture_pending": true,
+      "review": {
+        "date": "2026-12-02",
+        "source": "Catalog search integration, editable Pixso",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "receipt-create",
@@ -6985,7 +7055,13 @@
       },
       "status": "draft",
       "light_capture_available": true,
-      "dark_capture_pending": true
+      "dark_capture_pending": true,
+      "review": {
+        "date": "2026-12-02",
+        "source": "Catalog search integration, editable Pixso",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "receipt-review",
@@ -7251,6 +7327,26 @@
       "review": {
         "date": "2026-12-02",
         "source": "Compose ArchivePurchaseEditor and existing editable Pixso nodes",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
+    },
+    {
+      "key": "profile-search-settings",
+      "frame_id": "90:5678",
+      "page": "flows",
+      "section": "04 · Настройки",
+      "section_id": "7:2542",
+      "position": {
+        "x": 492,
+        "y": 1092
+      },
+      "status": "draft",
+      "light_capture_available": false,
+      "dark_capture_pending": true,
+      "review": {
+        "date": "2026-12-02",
+        "source": "CatalogSearchSettingsSheet and live editable Pixso",
         "visual_parity_verified": false,
         "android_capture_pending": true
       }
@@ -7525,13 +7621,23 @@
         "JSON": "79:6811",
         "Запрос": "79:7666"
       }
+    },
+    "search_source": {
+      "id": "90:5606",
+      "compose": "CatalogSearchSourceMenu",
+      "count": 1,
+      "status": "draft",
+      "targets": [
+        "add",
+        "archive-product-picker"
+      ]
     }
   },
   "optimization": {
     "date": "2026-11-28",
-    "canonical_frames": 59,
-    "capture_keys": 162,
-    "distinct_capture_states": 81,
+    "canonical_frames": 61,
+    "capture_keys": 164,
+    "distinct_capture_states": 82,
     "removed_duplicate_frames": 39,
     "removed_archive_page_ids": [
       "2:37",
@@ -7552,7 +7658,8 @@
     "notes": [
       "One shared geometry per state; light geometry retained, including security sheet. Theme-specific capture geometry differences are not represented by separate frames.",
       "Component property TEXT API failed across variant set; product row texts are editable instance text overrides.",
-      "Old audit metrics describe pre-migration screenshots, not the new architecture."
+      "Old audit metrics describe pre-migration screenshots, not the new architecture.",
+      "Search source selector and profile search settings added; Android capture pending."
     ]
   },
   "ui_ux_audit": {

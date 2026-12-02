@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.mok.buylist.R
 import com.mok.buylist.ui.theme.LocalPalette
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -33,14 +34,16 @@ import java.io.File
 internal object CustomProductPreviews {
     private val revisions = mutableStateMapOf<String, Int>()
     fun version(id: String): Int = revisions[id] ?: 0
-    private fun file(context: Context, id: String): File {
+    private fun file(context: Context, id: String,
+        namespace: String = (context.applicationContext as com.mok.buylist.ShoppingApp).workspaceNamespace): File {
         require(id.matches(Regex("[0-9a-fA-F-]{36}")))
-        val namespace = (context.applicationContext as com.mok.buylist.ShoppingApp).workspaceNamespace
         return File(File(context.filesDir, "custom_previews" + namespace).apply { mkdirs() }, id + ".jpg")
     }
     fun image(context: Context, id: String): Bitmap? =
         runCatching { BitmapFactory.decodeFile(file(context, id).path) }.getOrNull()
-    private fun save(context: Context, id: String, bytes: ByteArray): Boolean {
+    private fun save(context: Context, id: String, bytes: ByteArray,
+        namespace: String = (context.applicationContext as com.mok.buylist.ShoppingApp).workspaceNamespace,
+        onlyIfMissing: Boolean = false): Boolean {
         if (bytes.size > 4_000_000) return false
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -49,8 +52,9 @@ internal object CustomProductPreviews {
         while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
             BitmapFactory.Options().apply { inSampleSize = sample }) ?: return false
-        val destination = file(context, id)
-        val tmp = File(destination.parentFile, id + ".tmp")
+        val destination = file(context, id, namespace)
+        if (onlyIfMissing && destination.exists()) { bitmap.recycle(); return false }
+        val tmp = File.createTempFile(id, ".tmp", destination.parentFile)
         val success = runCatching {
             tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             if (!tmp.renameTo(destination)) { tmp.copyTo(destination, overwrite = true); tmp.delete() }
@@ -59,6 +63,41 @@ internal object CustomProductPreviews {
         if (!success) tmp.delete()
         return success
     }
+    /** A local preview is optional and must not overwrite a user-selected image. */
+    suspend fun setFromMagnit(context: Context, id: String, url: String, namespace: String) {
+        val app = context.applicationContext as com.mok.buylist.ShoppingApp
+        if (!com.mok.buylist.data.isMagnitImage(url) || app.workspaceNamespace != namespace) return
+        val saved = withContext(Dispatchers.IO) {
+            try {
+                if (file(context, id, namespace).exists()) return@withContext false
+                val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                try {
+                    c.connectTimeout = 8_000
+                    c.readTimeout = 8_000
+                    c.instanceFollowRedirects = false
+                    if (c.responseCode != 200 || c.contentLength > 4_000_000) return@withContext false
+                    val output = ByteArrayOutputStream()
+                    c.inputStream.use { input ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            if (output.size() + n > 4_000_000) return@withContext false
+                            output.write(buffer, 0, n)
+                        }
+                    }
+                    if (app.workspaceNamespace != namespace) return@withContext false
+                    save(context, id, output.toByteArray(), namespace, onlyIfMissing = true)
+                } finally { c.disconnect() }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { false }
+        }
+        if (saved && app.workspaceNamespace == namespace) withContext(Dispatchers.Main) {
+            revisions[id] = version(id) + 1
+        }
+    }
+
     suspend fun setFromUri(context: Context, id: String, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         val bytes = runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->

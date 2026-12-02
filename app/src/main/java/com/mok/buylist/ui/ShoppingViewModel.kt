@@ -347,6 +347,32 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         }
     }
 
+    internal fun importMagnitProduct(product: com.mok.buylist.data.MagnitProduct, addToList: Boolean,
+        onResult: (com.mok.buylist.data.MagnitSavedProduct?, Boolean) -> Unit) {
+        viewModelScope.launch {
+            val result = try {
+                actionMutex.withLock {
+                    val saved = repository.saveMagnitProduct(product) ?: return@withLock null
+                    val added = if (!addToList) true else {
+                        val ok = saved.custom?.let { repository.addCustomToList(it, plannedStoreId = saved.storeId) }
+                            ?: saved.lenta?.let { repository.addProduct(it, plannedStoreId = saved.storeId) } ?: false
+                        if (ok) repository.actionItemByKey(saved.key)?.let {
+                            journal.record("Добавлен товар", it.name, after = it)
+                        }
+                        ok
+                    }
+                    saved to added
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+            onResult(result?.first, result?.second == true)
+            val custom = result?.first?.custom
+            if (custom != null && product.image.isNotBlank()) {
+                CustomProductPreviews.setFromMagnit(app, custom.id, product.image, workspaceNamespace)
+            }
+        }
+    }
+
     fun saveStoreProduct(storeId: String, productKey: String, price: Long?,
         onResult: (String?) -> Unit) {
         viewModelScope.launch {

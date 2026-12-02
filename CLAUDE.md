@@ -1,5 +1,9 @@
 # Список покупок (Android)
 
+## Поиск по каталогам
+
+`data/MagnitCatalog.kt` — отдельный JSON-клиент, проверенный филиал 992105, кеш и стабильная идентичность; `data/CatalogSearchSettings.kt` — настройки аккаунта на устройстве; `ui/CatalogSearchUi.kt`, `ui/MagnitSearchController.kt` и `ui/LentaUi.kt` — источник, состояния поиска и общая выдача. `ShoppingRepository.saveMagnitProduct` сохраняет товар и цену магазина, `ShoppingViewModel.importMagnitProduct` добавляет в список и сохраняет локальное фото. Штрихкод не обязателен. Сравнение по подтверждённым связям, без сетевого обновления всех цен.
+
 Приложение-список покупок: Kotlin, Jetpack Compose (Material3), Room, виджет на Glance. Один модуль `:app`,
 пакет `com.mok.buylist`, minSdk 29, targetSdk 37. Интерфейс и комментарии в коде — на русском; пользователь пишет по-русски.
 

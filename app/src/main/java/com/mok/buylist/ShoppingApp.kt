@@ -19,6 +19,8 @@ class ShoppingApp : Application() {
     }
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     internal val lentaAddressSettings by lazy { com.mok.buylist.data.LentaAddressSettings(this) }
+    internal val catalogSearchSettings by lazy { com.mok.buylist.data.CatalogSearchSettings(this) }
+    internal val magnitCatalog by lazy { com.mok.buylist.data.MagnitCatalog() }
     internal val cloud: SupabaseCloud by lazy { SupabaseCloud(this, appScope, lentaAddressSettings) }
     internal val localProfile by lazy { UserProfile(this) }
     private val database by lazy { AppDatabase.create(this) }

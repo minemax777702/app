@@ -42,6 +42,9 @@ data class RepeatItemsResult(val added: Int, val skipped: Int)
 
 data class ScannedPurchaseResult(val item: ShoppingItem, val impulsive: Boolean)
 
+internal data class MagnitSavedProduct(val key: String, val storeId: String,
+    val custom: CustomProduct? = null, val lenta: LentaProduct? = null)
+
 class ShoppingRepository(
     private val context: Context,
     private val db: AppDatabase,
@@ -178,6 +181,53 @@ class ShoppingRepository(
         // The global product survives store deletion. Only the store-price link is added.
         if (saveStoreProduct(storeId, key, storePrice) != null) return@withTransaction null
         key
+    }
+
+    /** Explicit selection imports a remote identity without assuming an EAN or name match. */
+    internal suspend fun saveMagnitProduct(remote: MagnitProduct): MagnitSavedProduct? = db.withTransaction {
+        val name = normalizeName(remote.name)
+        if (name.isBlank() || name.length > MAX_CUSTOM_PRODUCT_NAME_LENGTH) return@withTransaction null
+        val now = com.mok.buylist.sync.MutationClock.next()
+        val redirects = currentCatalogRedirects()
+        val storeKey = nameKeyOf(MAGNIT_STORE_NAME)
+        val stores = dao.getStores()
+        // A deleted store must not be silently restored by a catalog lookup.
+        if (stores.none { !it.deleted && it.nameKey == storeKey } &&
+            stores.any { it.deleted && it.nameKey == storeKey && "store:${it.id}" !in redirects })
+            return@withTransaction null
+        val store = resolveOrCreateStore(MAGNIT_STORE_NAME, now) ?: return@withTransaction null
+        val originalKey = customKey(remote.catalogId)
+        val key = redirects[originalKey] ?: originalKey
+        val saved = when {
+            key.startsWith("lenta:") -> {
+                val id = key.removePrefix("lenta:").toLongOrNull() ?: return@withTransaction null
+                val product = dao.findLentaProduct(id)?.toProduct() ?: return@withTransaction null
+                MagnitSavedProduct(key, store.id, lenta = product)
+            }
+            key.startsWith("custom:") -> {
+                val id = key.removePrefix("custom:")
+                val existing = dao.getCustomProducts().firstOrNull { it.id == id }
+                // Follow a confirmed merge; never recreate a redirected product.
+                if (key != originalKey && (existing == null || existing.deleted)) return@withTransaction null
+                val product = when {
+                    existing == null -> CustomProduct(id = id, name = name, updatedAt = now, isWeighted = remote.isWeighted)
+                    existing.deleted -> existing.copy(deleted = false, updatedAt = maxOf(now, existing.updatedAt + 1))
+                    else -> existing
+                }
+                if (product != existing) dao.upsertCustomProduct(product)
+                MagnitSavedProduct(key, store.id, custom = product)
+            }
+            else -> return@withTransaction null
+        }
+        // The source price belongs to this store, never to the generic estimate or Lenta.
+        // A missing price is unknown; do not overwrite a known explicit price with it.
+        val existingLink = dao.getStoreProducts().firstOrNull { it.storeId == store.id &&
+            it.productKey == saved.key && !it.deleted }
+        val price = remote.priceKopecks ?: existingLink?.priceKopecks
+        if (existingLink == null || existingLink.priceKopecks != price) {
+            check(saveStoreProduct(store.id, saved.key, price) == null)
+        }
+        saved
     }
 
     suspend fun saveStoreProduct(storeId: String, productKey: String, price: Long?): String? =

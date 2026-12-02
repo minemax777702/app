@@ -107,8 +107,10 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
     val state by controller.state.collectAsStateWithLifecycle()
     val activity = LocalActivity.current as? MainActivity
     var showAddress by rememberSaveable { mutableStateOf(false) }
+    var showCatalogSearch by rememberSaveable { mutableStateOf(false) }
     val lentaSelection by app.lentaAddressSettings.current.collectAsStateWithLifecycle()
     val address = lentaSelection.address
+    val searchOptions by remember(app, lentaSelection.account) { app.catalogSearchSettings.forAccount(lentaSelection.account) }.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     val localPage = rememberSaveable { mutableStateOf("profile") }
     var page by (profilePage ?: localPage)
@@ -217,6 +219,8 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
                     }, onOpenTheme)
                     ProfileMenuRow(R.drawable.ic_store, "Магазин Ленты",
                         if (address.isBlank()) "Адрес не выбран" else address, { showAddress = true })
+                    ProfileMenuRow(R.drawable.ic_store, "Поиск товаров",
+                        searchOptions.defaultSource().label, { showCatalogSearch = true })
                     ProfileMenuRow(R.drawable.ic_download_update, "Обновления приложения",
                         "Версия ${installedVersion.name}", { activity?.openUpdates() })
                     if (isAdmin) ProfileMenuRow(R.drawable.ic_receipt, "API проверки чека",
@@ -277,6 +281,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
         onSave = { token -> app.cloud.setReceiptApiToken(token); receiptApiConfigured = true },
         onRemove = { app.cloud.setReceiptApiToken(null); receiptApiConfigured = false })
     if (showAddress) LentaSettings { showAddress = false }
+    if (showCatalogSearch) CatalogSearchSettingsSheet { showCatalogSearch = false }
     if (state.pendingCloudRestore && restoreAvailable) AppSheet(
         onDismissRequest = controller::cancelRestore, containerColor = p.sheet,
         title = { SheetHeader("Восстановить данные?") },

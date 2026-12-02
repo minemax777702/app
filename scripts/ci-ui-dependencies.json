@@ -160,7 +160,8 @@
     ],
     "ProductSearchSort.kt": [
       "shopping",
-      "catalog"
+      "catalog",
+      "archive"
     ],
     "SwipeCommit.kt": [
       "shopping"
@@ -291,6 +292,17 @@
     ],
     "AdminCatalogPanel.kt": [
       "groups"
+    ],
+    "CatalogSearchUi.kt": [
+      "shopping",
+      "catalog",
+      "archive",
+      "profile"
+    ],
+    "MagnitSearchController.kt": [
+      "shopping",
+      "catalog",
+      "archive"
     ]
   },
   "files": {
@@ -411,7 +423,8 @@
         "statistics-populated",
         "store-product-picker",
         "receipt-missing",
-        "receipt-create-preview"
+        "receipt-create-preview",
+        "profile-search-settings"
       ],
       "FreshCutTabs": [
         "statistics-populated",
@@ -428,7 +441,8 @@
         "profile-admin-receipt-api",
         "authenticated",
         "account",
-        "administration"
+        "administration",
+        "profile-search-settings"
       ],
       "ProfileMenuRow": [
         "profile",
@@ -589,7 +603,8 @@
         "store-product-picker",
         "store-product-picker-no-results",
         "archive-product-picker",
-        "receipt-missing"
+        "receipt-missing",
+        "profile-search-settings"
       ],
       "unit": [
         "data",

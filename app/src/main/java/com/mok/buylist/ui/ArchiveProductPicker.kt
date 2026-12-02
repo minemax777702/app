@@ -29,6 +29,8 @@ internal fun ArchiveProductPicker(
     onDismiss: () -> Unit,
 ) {
     val p = LocalPalette.current
+    val catalogSearch = rememberCatalogSearchSession()
+    val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     var scanner by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
@@ -44,6 +46,7 @@ internal fun ArchiveProductPicker(
                 trailing = { FreshCutToolbarAction(R.drawable.ic_scan_barcode, "Сканировать штрихкод", {
                     hideKeyboard(); scanner = true
                 }, quiet = true) })
+            CatalogSearchSourceMenu(catalogSearch)
             if (query.trim().length < 2) {
                 Text("Введите название или штрихкод", color = p.textSecondary, fontSize = 13.sp)
                 Spacer(Modifier.weight(1f))
@@ -53,6 +56,17 @@ internal fun ArchiveProductPicker(
                     onSettings = { hideKeyboard(); settings = true },
                     hasOtherResults = matches.isNotEmpty(), preferLocal = true,
                     customResults = customRows,
+                    session = catalogSearch,
+                    onMagnit = { product ->
+                        hideKeyboard()
+                        viewModel.importMagnitProduct(product, false) { saved, _ ->
+                            when {
+                                saved?.custom != null -> onCustom(saved.custom)
+                                saved?.lenta != null -> onLenta(saved.lenta)
+                                else -> activity?.notifyUser("Не удалось сохранить товар")
+                            }
+                        }
+                    },
                     customContent = { row ->
                         LocalProductResultRow(row) { product -> hideKeyboard(); onCustom(product) }
                     },
