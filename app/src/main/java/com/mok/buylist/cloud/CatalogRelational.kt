@@ -106,15 +106,3 @@ internal fun decodeRelationalCatalog(rows: JsonObject): Snapshot {
         tombs = section("tombs").map { p -> SyncTomb(TombKind.PRODUCT, p.str("entity_key"), p.num("at_ms")) }.sortedBy { it.key },
     )
 }
-
-internal data class CatalogCutoverIssue(val type: String, val key: String)
-internal data class CatalogCutoverReport(val metadataCurrent: Boolean, val issues: List<CatalogCutoverIssue>, val verified: Boolean) {
-    companion object {
-        fun fromJson(row: JsonObject, verified: Boolean) = CatalogCutoverReport(
-            row.getValue("metadata_current").jsonPrimitive.boolean,
-            row.getValue("issues").jsonArray.map {
-                val issue = it.jsonObject
-                CatalogCutoverIssue(issue.getValue("type").jsonPrimitive.content, issue.getValue("key").jsonPrimitive.content)
-            }, verified)
-    }
-}

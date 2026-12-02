@@ -315,7 +315,6 @@
     "AdminCatalogPanel.kt": [
       "admin-catalog-empty",
       "admin-catalog-duplicates",
-      "admin-catalog-structure",
       "admin-alias-create",
       "admin-catalog",
       "admin-catalog-duplicates-found",

@@ -9,7 +9,7 @@ class BackupContents(val ownerId: String, val ownerName: String, val snapshot: S
  */
 object BackupCodec {
     private val MAGIC = byteArrayOf('B'.code.toByte(), 'L'.code.toByte(), 'B'.code.toByte(), 'K'.code.toByte())
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     fun encode(contents: BackupContents): ByteArray {
         val w = ByteWriter()
@@ -17,7 +17,7 @@ object BackupCodec {
         w.byte(VERSION)
         w.string(contents.ownerId)
         w.string(contents.ownerName)
-        w.raw(SyncCodec.encode(contents.snapshot))
+        w.raw(SyncCodec.encodeCurrent(contents.snapshot))
         return w.toByteArray()
     }
 
@@ -29,6 +29,6 @@ object BackupCodec {
         if (r.byte() != VERSION) throw SyncFormatException("копия сделана другой версией приложения")
         val ownerId = r.string()
         val ownerName = r.string()
-        return BackupContents(ownerId, ownerName, SyncCodec.decode(r.rest()))
+        return BackupContents(ownerId, ownerName, SyncCodec.decodeCurrent(r.rest()))
     }
 }

@@ -37,8 +37,6 @@ class CatalogRelationalTest {
             put("digest", catalogPayloadDigest(rowText)); put("rows_text", rowText)
         }
         val relational = acceptCatalogRowsV2(null, rowResponse)
-        assertTrue(relational.isRowsV2)
-        assertEquals("", relational.payload)
         assertEquals(source, relational.snapshot())
         val unchanged = buildJsonObject {
             put("mode", "unchanged_v2"); put("revision", 4); put("digest", relational.digest)
@@ -47,73 +45,17 @@ class CatalogRelationalTest {
         assertTrue(runCatching { acceptCatalogRowsV2(null, unchanged) }.isFailure)
         assertTrue(runCatching { acceptCatalogRowsV2(null, JsonObject(rowResponse +
             ("rows_text" to JsonPrimitive("{}")))) }.isFailure)
-        val expected = CatalogRemote(4, encodeCatalogWire(source))
-        val response = buildJsonObject { put("mode", "rows"); put("revision", 4); put("digest", expected.digest); put("rows", rows) }
-        assertEquals(expected, acceptCatalogFeed(null, response))
-        assertTrue(runCatching { acceptCatalogFeed(null, JsonObject(response + ("digest" to JsonPrimitive("bad")))) }.isFailure)
-        val text = rows.toString()
-        val repaired = JsonObject(response + mapOf(
-            "digest" to JsonPrimitive("00000000000000000000000000000000"),
-            "repair_rows_text" to JsonPrimitive(text),
-            "repair_rows_digest" to JsonPrimitive(catalogPayloadDigest(text))
-        ))
-        val restored = acceptCatalogFeed(null, repaired)
-        assertTrue(restored.requiresCanonicalRewrite)
-        assertEquals(source, decodeCatalogWire(restored.payload))
-        assertTrue(runCatching { acceptCatalogFeed(null, JsonObject(repaired +
-            ("repair_rows_digest" to JsonPrimitive("bad")))) }.isFailure)
-        val changedText = "{}"
-        assertTrue(runCatching { acceptCatalogFeed(null, JsonObject(repaired + mapOf(
-            "repair_rows_text" to JsonPrimitive(changedText),
-            "repair_rows_digest" to JsonPrimitive(catalogPayloadDigest(changedText))
-        ))) }.isFailure)
     }
-    @Test fun oldCacheSurvivesUpgradeAndTransitionsToRowsV2() {
-        val payload = encodeCatalogWire(source)
-        val oldCache = buildJsonObject {
-            put("revision", 3)
-            put("payload", payload)
-            put("digest", catalogPayloadDigest(payload))
-        }.toString()
-        val legacy = decodeCatalogBaseline(oldCache)
-        assertFalse(legacy.isRowsV2)
-        assertEquals(source, legacy.snapshot())
-        assertEquals(legacy, decodeCatalogBaseline(encodeCatalogBaseline(legacy)))
-
-        val raw = catalogProjectionPayload(source)
-        val product = raw.getValue("products").jsonArray.single().jsonObject
-        val rows = JsonObject(raw + mapOf(
-            "products" to JsonArray(listOf(JsonObject(product +
-                ("primary_code" to JsonPrimitive("4607078115610"))))),
-            "claims" to JsonArray(raw.getValue("claims").jsonArray.filter {
-                it.jsonObject.getValue("code").jsonPrimitive.content == "4607078115627"
-            }),
-            "tombs" to JsonArray(listOf(buildJsonObject { put("entity_key", "123"); put("at_ms", 12) }))
-        )).toString()
-        val v2 = acceptCatalogRowsV2(legacy.takeIf { it.isRowsV2 }, buildJsonObject {
-            put("mode", "rows_v2")
-            put("revision", 4)
-            put("digest", catalogPayloadDigest(rows))
-            put("rows_text", rows)
-        })
-        val restored = decodeCatalogBaseline(encodeCatalogBaseline(v2))
-        assertTrue(restored.isRowsV2)
-        assertEquals(source, restored.snapshot())
-        assertEquals(v2, restored)
-        val unchanged = buildJsonObject {
-            put("mode", "unchanged_v2"); put("revision", 4); put("digest", restored.digest)
-        }
-        assertEquals(restored, acceptCatalogRowsV2(restored, unchanged))
-        assertTrue(runCatching { acceptCatalogRowsV2(legacy, unchanged) }.isFailure)
-        val corrupt = Json.parseToJsonElement(oldCache).jsonObject
-        assertTrue(runCatching { decodeCatalogBaseline(JsonObject(corrupt +
-            ("digest" to JsonPrimitive("bad"))).toString()) }.isFailure)
-        assertTrue(runCatching { decodeCatalogBaseline(JsonObject(corrupt -
-            "payload").toString()) }.isFailure)
-        assertTrue(runCatching { decodeCatalogBaseline(JsonObject(corrupt +
-            ("rows_text" to JsonPrimitive(rows))).toString()) }.isFailure)
+    @Test fun legacyCacheIsDiscardedAndV2IsVerified() {
+        val legacy = buildJsonObject { put("revision", 3); put("payload", "old"); put("digest", catalogPayloadDigest("old")) }
+        assertTrue(runCatching { decodeCatalogBaseline(legacy.toString()) }.isFailure)
+        val text = """{"links": [], "tombs": [], "claims": [], "stores": [], "products": []}"""
+        val v2 = CatalogRemote(4, text)
+        assertEquals(v2, decodeCatalogBaseline(encodeCatalogBaseline(v2)))
+        val corrupt = Json.parseToJsonElement(encodeCatalogBaseline(v2)).jsonObject
+        assertTrue(runCatching { decodeCatalogBaseline(JsonObject(corrupt + ("digest" to JsonPrimitive("bad"))).toString()) }.isFailure)
+        assertTrue(runCatching { decodeCatalogBaseline(JsonObject(corrupt + ("payload" to JsonPrimitive("old"))).toString()) }.isFailure)
     }
-
 
     @Test fun incrementalRowsPreserveExactTextAndRejectCorruption() {
         val a = """{"name": "Молоко \"А\"", "product_key": "custom:x", "primary_code": "", "updated_at_ms": 10, "deleted": false, "weighted": false, "image": "", "pack": "", "estimated_price_kopecks": null}"""

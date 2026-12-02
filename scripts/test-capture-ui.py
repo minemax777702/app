@@ -34,10 +34,10 @@ class CaptureTests(unittest.TestCase):
     def test_admin_capture_selection_is_independent(self):
         names = capture.ADMIN_CAPTURE_SCENARIOS
         self.assertEqual(len(names), len(set(names)))
-        with patch.object(capture, "SELECTED", {"admin-catalog-structure"}):
+        with patch.object(capture, "SELECTED", {"admin-catalog-duplicates"}):
             with patch.object(capture, "capture_admin_scenario") as run:
                 capture.capture_admin_routes()
-            run.assert_called_once_with("admin-catalog-structure")
+            run.assert_called_once_with("admin-catalog-duplicates")
 
     def test_mcp_capture_uses_default_without_focusing_keyboard(self):
         for name, tab in (("admin-mcp-fields", "Поля"),

@@ -4,21 +4,6 @@ import com.mok.buylist.sync.SharedCatalog
 import com.mok.buylist.sync.Snapshot
 import kotlinx.serialization.json.*
 
-internal data class CatalogProjectionStatus(
-    val revision: Long, val importedRevision: Long?, val current: Boolean,
-    val products: Long, val stores: Long, val gtins: Long, val links: Long,
-    val prices: Long, val issues: Long,
-) {
-    companion object {
-        fun fromJson(row: JsonObject): CatalogProjectionStatus {
-            fun number(key: String) = row.getValue(key).jsonPrimitive.long
-            return CatalogProjectionStatus(number("revision"), row["imported_revision"]?.jsonPrimitive?.longOrNull,
-                row.getValue("current").jsonPrimitive.boolean, number("products"), number("stores"), number("gtins"),
-                number("links"), number("prices"), number("issues"))
-        }
-    }
-}
-
 /** Explicit allowlist, separate from the private list and receipt synchronization protocol. */
 internal fun catalogProjectionPayload(source: Snapshot): JsonObject {
     val snapshot = SharedCatalog.only(source)

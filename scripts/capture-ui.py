@@ -19,7 +19,7 @@ records = []
 theme = "light"
 SELECTED = set(filter(None, os.getenv("CAPTURE_SCREENS", "").split(","))) or None
 AUTHENTICATED = set()
-ADMIN_CAPTURE_SCENARIOS = ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create","admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-merge-stores-preview","admin-merge-products-conflict","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"]
+ADMIN_CAPTURE_SCENARIOS = ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-alias-create","admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-merge-stores-preview","admin-merge-products-conflict","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"]
 
 
 def capture_themes():
@@ -602,9 +602,6 @@ def capture_admin_scenario(name):
         elif name == "admin-catalog":
             if wait_visible("тестовый продавец"):
                 return capture_exact(name, ("Поиск продавцов", "тестовый продавец", "КБ"))
-        elif name == "admin-catalog-structure":
-            if tap_action("Структура") and wait_visible("Нормализованный каталог", attempts=16):
-                return capture_exact(name, ("Нормализованный каталог", "Исходная ревизия", "Активные товары"))
         elif name in ("admin-catalog-empty", "admin-catalog-duplicates"):
             duplicates = name == "admin-catalog-duplicates"
             hint = "Поиск дубликатов" if duplicates else "Поиск продавцов"

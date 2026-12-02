@@ -24,7 +24,7 @@ UI = {
     "archive": "archive archive-populated archive-expanded archive-edit archive-product-picker receipt-create receipt-print receipt-list receipt-review receipt-missing archive-barcodes receipt-import receipt-create-preview".split(),
     "stats": "statistics statistics-populated stats-filters stats-stores stats-products stats-trend stats-stores-populated stats-products-populated stats-trend-populated".split(),
     "profile": "profile theme backup updates security profile-admin-receipt-api".split(),
-    "groups": "authenticated cloud-groups group-detail group-list-edit group-add-member administration admin-user admin-groups group-remove-member-confirm group-create-user admin-users admin-lists admin-catalog-empty admin-catalog-duplicates admin-catalog-structure admin-alias-create admin-catalog admin-catalog-duplicates-found admin-alias-edit admin-merge-stores admin-merge-stores-conflict admin-merge-products admin-merge-products-preview admin-merge-stores-preview admin-merge-products-conflict admin-mcp admin-mcp-fields admin-mcp-json admin-mcp-request".split(),
+    "groups": "authenticated cloud-groups group-detail group-list-edit group-add-member administration admin-user admin-groups group-remove-member-confirm group-create-user admin-users admin-lists admin-catalog-empty admin-catalog-duplicates admin-alias-create admin-catalog admin-catalog-duplicates-found admin-alias-edit admin-merge-stores admin-merge-stores-conflict admin-merge-products admin-merge-products-preview admin-merge-stores-preview admin-merge-products-conflict admin-mcp admin-mcp-fields admin-mcp-json admin-mcp-request".split(),
 }
 UNIT = {"root", "data", "sync", "cloud", "ui", "update"}
 BASE = "app/src/main/java/com/mok/buylist/"
@@ -38,7 +38,7 @@ CONFIG_PATH = "scripts/ci-ui-dependencies.json"
 CONFIG = json.loads(Path(__file__).with_name("ci-ui-dependencies.json").read_text(encoding="utf-8"))
 UI_FILES = {name: set(groups) for name, groups in CONFIG["groups"].items()}
 SCENARIOS = {name for names in UI.values() for name in names}
-NEW_SCENARIOS = ["admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-merge-stores-preview","admin-merge-products-conflict","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"] + ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create"] + ["archive-edit","archive-product-picker","receipt-create","receipt-print","receipt-list","profile-admin-receipt-api","receipt-review","receipt-missing","archive-barcodes","receipt-import","receipt-create-preview"]
+NEW_SCENARIOS = ["admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-merge-stores-preview","admin-merge-products-conflict","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"] + ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-alias-create"] + ["archive-edit","archive-product-picker","receipt-create","receipt-print","receipt-list","profile-admin-receipt-api","receipt-review","receipt-missing","archive-barcodes","receipt-import","receipt-create-preview"]
 MEMBER_SPEC = importlib.util.spec_from_file_location("member_scope", Path(__file__).with_name("ci-member-scope.py"))
 MEMBER_SCOPE = importlib.util.module_from_spec(MEMBER_SPEC)
 MEMBER_SPEC.loader.exec_module(MEMBER_SCOPE)

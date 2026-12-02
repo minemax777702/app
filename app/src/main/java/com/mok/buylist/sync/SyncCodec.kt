@@ -108,9 +108,16 @@ object SyncCodec {
 
     fun decode(bytes: ByteArray): Snapshot = read(inflate(bytes))
 
-    private fun write(s: Snapshot): ByteArray {
+    internal fun encodeCurrent(snapshot: Snapshot): ByteArray = deflate(write(snapshot, VERSION))
+
+    internal fun decodeCurrent(bytes: ByteArray): Snapshot {
+        val data = inflate(bytes)
+        if (data.firstOrNull()?.toInt() != VERSION) throw SyncFormatException("копия сделана другой версией приложения")
+        return read(data)
+    }
+
+    private fun write(s: Snapshot, version: Int = if (s.receipts.isEmpty() && s.receiptLinks.isEmpty()) 14 else VERSION): ByteArray {
         val w = ByteWriter()
-        val version = if (s.receipts.isEmpty() && s.receiptLinks.isEmpty()) 14 else VERSION
         w.byte(version)
         w.int(s.users.size)
         for (u in s.users) { w.string(u.id); w.string(u.name); w.long(u.at) }

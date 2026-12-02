@@ -5373,60 +5373,6 @@
       }
     },
     {
-      "key": "light/admin-catalog-structure",
-      "screen": "admin-catalog-structure",
-      "theme": "light",
-      "page": "flows",
-      "section": "06 · Администрирование",
-      "frame_id": "78:5910",
-      "section_id": "7:2565",
-      "position": {
-        "x": 2332,
-        "y": 92
-      },
-      "target_key": "admin-catalog",
-      "theme_mode": "2:0",
-      "status": "draft",
-      "last_verified": null,
-      "variant_overrides": {
-        "App / Admin catalog content": {
-          "Tab": "Структура"
-        }
-      },
-      "latest_control_review": {
-        "date": "2026-12-01",
-        "code_commit": "cf7a7f42b2d757ed28960d0e0c76336234aaf73d",
-        "capture_commit": "636b6dded925e658052eec06345c7e42a691675b",
-        "capture_version": "1.2.0-beta.1429",
-        "artifact_id": 15475223018,
-        "run_id": 46623628299,
-        "representative_text_control_passed": true,
-        "visual_parity_verified": false
-      }
-    },
-    {
-      "key": "dark/admin-catalog-structure",
-      "screen": "admin-catalog-structure",
-      "theme": "dark",
-      "page": "flows",
-      "section": "06 · Администрирование",
-      "frame_id": "78:5910",
-      "section_id": "7:2565",
-      "position": {
-        "x": 2332,
-        "y": 92
-      },
-      "target_key": "admin-catalog",
-      "theme_mode": "24:7544",
-      "status": "draft",
-      "last_verified": null,
-      "variant_overrides": {
-        "App / Admin catalog content": {
-          "Tab": "Структура"
-        }
-      }
-    },
-    {
       "key": "light/admin-alias-create",
       "screen": "admin-alias-create",
       "theme": "light",
@@ -7138,13 +7084,10 @@
       "status": "draft",
       "capture_pending": false,
       "review": {
-        "date": "2026-12-01",
-        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
-        "source": "Compose source and live Pixso exports",
-        "light_export": true,
-        "dark_export": true,
+        "date": "2026-12-02",
+        "source": "Compose and live Pixso structural readback",
         "visual_parity_verified": false,
-        "android_capture_pending": false
+        "android_capture_pending": true
       },
       "variants": {
         "component_set": "78:6792",
@@ -7152,7 +7095,6 @@
         "values": [
           "Продавцы",
           "Дубликаты",
-          "Структура",
           "Дубликаты с результатами",
           "Продавцы без результатов"
         ]
@@ -7484,13 +7426,12 @@
       "id": "78:6792",
       "instance": "78:6793",
       "variant": "Tab",
-      "count": 5,
+      "count": 4,
       "compose": "AdminCatalogPanel",
       "status": "draft",
       "variants": {
         "Продавцы": "78:6091",
         "Дубликаты": "78:6339",
-        "Структура": "78:6558",
         "Дубликаты с результатами": "79:4989",
         "Продавцы без результатов": "79:5024"
       },
