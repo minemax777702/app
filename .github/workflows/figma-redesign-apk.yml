@@ -29,12 +29,17 @@ on:
         description: 'Optional dedicated adaptive/keyboard audit; off for normal builds'
         type: boolean
         default: false
+      ui_check:
+        description: 'Beta: check affected UI scenarios only on request'
+        type: boolean
+        default: false
       full_ui_audit:
         description: 'Capture all registered scenarios once in Light (set publish=false for audit only)'
         type: boolean
         default: false
 
 env:
+  UI_CHECK: ${{ (github.event_name == 'workflow_dispatch' && inputs.ui_check) || contains(github.event.head_commit.message, '[ui-check]') }}
   FULL_UI_AUDIT: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_ui_audit) || contains(github.event.head_commit.message, '[ui-audit]') }}
 
 permissions:
@@ -230,7 +235,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Stable requires full capture; beta requires only affected checks and signing.
+  # Stable requires full capture; beta runs UI only when explicitly requested.
   publish:
     needs: [scope, build, ui-handoff]
     if: ${{ always() && !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]')) && (needs.ui-handoff.result == 'success' || (github.ref == 'refs/heads/beta' && needs.scope.outputs.ui_required == 'false' && needs.ui-handoff.result == 'skipped')) }}
@@ -307,7 +312,7 @@ jobs:
       contents: read
       actions: read
     needs: scope
-    if: ${{ needs.scope.result == 'success' && (needs.scope.outputs.ui_required == 'true' || (github.event_name == 'workflow_dispatch' && inputs.adaptive_audit)) }}
+    if: ${{ needs.scope.result == 'success' && (github.ref == 'refs/heads/main' || needs.scope.outputs.ui_required == 'true' || (github.event_name == 'workflow_dispatch' && inputs.adaptive_audit)) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.adaptive_audit && 75 || 45 }}
     env:

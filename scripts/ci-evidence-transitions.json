@@ -1,10 +1,14 @@
 {
   "scripts/ci-scope.py": {
-    "before": "bc9ce18ddeba9f8f25a918ad01ac6ded38cc8b5a",
-    "after": "3ca09c0c2bd740ecaba7ce213f1d405cdfe7c4f8",
+    "before": "3ca09c0c2bd740ecaba7ce213f1d405cdfe7c4f8",
+    "after": "885b7bb3ef10dfb383f073508f6afca166980d92",
     "ui": [],
     "unit": [],
     "alternatives": {
+      "bc9ce18ddeba9f8f25a918ad01ac6ded38cc8b5a": {
+        "ui": [],
+        "unit": []
+      },
       "3225ba692f7aa00bc6133a7f70883498d1a9688d": {
         "ui": [],
         "unit": []
@@ -18,11 +22,15 @@
     "unit": []
   },
   "scripts/test-ci-scope.py": {
-    "before": "6354d3971b2fd76d8b878ec5c7834064d6f09ec9",
-    "after": "7665836515d11742f3a9d78fec7c14a0e5a23431",
+    "before": "7665836515d11742f3a9d78fec7c14a0e5a23431",
+    "after": "50de6550164e00df26f818eb02a59d8d2cb3d000",
     "ui": [],
     "unit": [],
     "alternatives": {
+      "6354d3971b2fd76d8b878ec5c7834064d6f09ec9": {
+        "ui": [],
+        "unit": []
+      },
       "71d69d7dbd7be38d3c6052194c21fc89a114f5f5": {
         "ui": [],
         "unit": []
@@ -305,11 +313,15 @@
     }
   },
   ".github/workflows/figma-redesign-apk.yml": {
-    "before": "67ddf81b3b57d1014c0f3b423e3e95a7fb21fb0d",
-    "after": "f437b7e6fed65d2f88d2196e60afd76d4a66dee5",
+    "before": "f437b7e6fed65d2f88d2196e60afd76d4a66dee5",
+    "after": "5752ca4fb7f44dffa67fcfb109e98cb126bb99fc",
     "ui": [],
     "unit": [],
     "alternatives": {
+      "67ddf81b3b57d1014c0f3b423e3e95a7fb21fb0d": {
+        "ui": [],
+        "unit": []
+      },
       "f1cebd923d63b390d87dec280a2c688d9daf7df3": {
         "ui": [],
         "unit": []

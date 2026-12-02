@@ -361,6 +361,48 @@ class ScopeTests(unittest.TestCase):
             self.assertEqual(scope.scenario_affected(path, BASE, HEAD), set())
             self.assertEqual(scope.unit_scenario_affected(path, BASE, HEAD), set())
 
+    def test_ui_policy_beta_opt_in_and_stable_full(self):
+        for requested in (False, True):
+            for full_audit in (False, True):
+                self.assertEqual(scope.ui_policy("main", requested, full_audit), "full")
+                expected = "full" if full_audit else "incremental" if requested else "off"
+                self.assertEqual(scope.ui_policy("beta", requested, full_audit), expected)
+
+    def test_default_beta_never_selects_or_claims_ui(self):
+        for evidence in ({}, {screen: BASE for screen in scope.SCENARIOS}):
+            with patch.object(scope, "selected") as select:
+                self.assertEqual(scope.planned_ui(evidence, HEAD, "off"), ([], {}))
+                select.assert_not_called()
+
+    def test_full_ui_request_and_stable_ignore_reusable_ui(self):
+        evidence = {screen: BASE for screen in scope.SCENARIOS}
+        with patch.object(scope, "git") as git:
+            screens, keep = scope.planned_ui(evidence, HEAD, "full")
+        self.assertEqual(set(screens), scope.SCENARIOS)
+        self.assertFalse(keep)
+        git.assert_not_called()
+
+    def test_explicit_incremental_ui_checks_missing_scenarios(self):
+        screens, keep = scope.planned_ui({}, HEAD, "incremental")
+        self.assertEqual(set(screens), scope.SCENARIOS)
+        self.assertFalse(keep)
+
+    def test_default_beta_fetches_only_jvm_evidence(self):
+        def gh(path):
+            if "/workflows/" in path:
+                return {"workflow_runs": [{"id": 29}]}
+            self.assertIn("/29/artifacts", path)
+            return {"artifacts": [{"name": "ci-unit-evidence", "expired": False},
+                                  {"name": "ci-ui-evidence", "expired": False}]}
+        def download(*args):
+            self.assertEqual(args[args.index("--name") + 1], "ci-unit-evidence")
+            Path(args[args.index("--dir") + 1], "unit-evidence.json").write_text(
+                json.dumps({"schema": 1, "passed": {"data": BASE}}))
+        with patch.dict(scope.os.environ, {"GITHUB_RUN_ID": "30"}), patch.object(scope, "gh", side_effect=gh), patch.object(scope, "run", side_effect=download):
+            unit, ui = scope.previous("owner/repo", "beta", include_ui=False)
+        self.assertEqual(unit, {"data": BASE})
+        self.assertEqual(ui, {})
+
     def test_unknown_migration_remains_full(self):
         self.assertEqual(scope.scenario_affected("supabase/migrations/new.sql", BASE, HEAD), scope.SCENARIOS)
 

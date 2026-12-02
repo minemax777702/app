@@ -452,9 +452,10 @@ def groups_from_manifest(manifest, commit):
                    for theme in ("light", "dark") for name in names)}
 
 
-def previous(repo, branch):
+def previous(repo, branch, include_ui=True):
     unit, ui = {}, {}
-    found = set()
+    # Normal beta builds do not download old UI artifacts or run UI checks.
+    found = set() if include_ui else {"ui"}
     # Uploaded evidence is usable while unrelated maintenance keeps the run pending.
     runs = gh(f"repos/{repo}/actions/workflows/figma-redesign-apk.yml/runs?branch={branch}&per_page=30")["workflow_runs"]
     # The legacy successful signed build and partial capture are useful initial
@@ -511,11 +512,31 @@ def write(path, data):
     Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def ui_policy(branch, requested=False, full_audit=False):
+    """Stable always captures everything; beta captures only on request."""
+    if branch == "main" or full_audit:
+        return "full"
+    if requested:
+        return "incremental"
+    return "off"
+
+
+def planned_ui(evidence, current, policy):
+    if policy == "off":
+        # No evidence is claimed for a skipped suite.
+        return [], {}
+    if policy not in {"full", "incremental"}:
+        raise ValueError("Unknown UI policy: " + policy)
+    return selected(evidence, SCENARIOS, scenario_affected, current, policy == "full")
+
+
 def plan():
     current = os.environ["GITHUB_SHA"]
     branch = os.environ["GITHUB_REF_NAME"]
     full = branch == "main"
     full_ui_audit = os.getenv("FULL_UI_AUDIT", "").lower() == "true"
+    ui_requested = os.getenv("UI_CHECK", "").lower() == "true"
+    policy = ui_policy(branch, ui_requested, full_ui_audit)
     # The canonical Android capture is Light on every branch, including full audits.
     # Both Pixso mode keys remain registered; they share geometry and semantic tokens.
     themes = ["light"]
@@ -526,13 +547,14 @@ def plan():
     if len(names) != len(set(names)) or len(registry["screens"]) != len(registered) or registered != expected:
         raise RuntimeError(f"CI scope mismatch: missing={sorted(expected - registered)}, extra={sorted(registered - expected)}, duplicates={len(names)-len(set(names))}/{len(registry['screens'])-len(registered)}")
     try:
-        old_unit, old_ui = ({}, {}) if full else previous(os.environ["GITHUB_REPOSITORY"], branch)
+        old_unit, old_ui = ({}, {}) if full else previous(
+            os.environ["GITHUB_REPOSITORY"], branch, include_ui=policy == "incremental")
     except (subprocess.SubprocessError, OSError, ValueError, KeyError):
         old_unit, old_ui = {}, {}
     units, unit_keep = selected(old_unit, UNIT, unit_scenario_affected, current, full)
-    screens, ui_keep = selected(old_ui, SCENARIOS, scenario_affected, current, full or full_ui_audit)
+    screens, ui_keep = planned_ui(old_ui, current, policy)
     groups = sorted(group for group, names in UI.items() if set(names) & set(screens))
-    result = {"commit": current, "full": full, "full_ui_audit": full_ui_audit, "capture_themes": themes, "unit": units, "ui": groups, "screens": screens,
+    result = {"commit": current, "full": full, "full_ui_audit": full_ui_audit, "ui_policy": policy, "capture_themes": themes, "unit": units, "ui": groups, "screens": screens,
               "unit_keep": unit_keep, "ui_keep": ui_keep}
     write("ci-plan.json", result)
     print(json.dumps(result, ensure_ascii=False))
@@ -540,8 +562,10 @@ def plan():
         output.write("screens=" + ",".join(screens) + "\n")
         output.write("ui_required=" + str(bool(screens)).lower() + "\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+        ui_summary = ("skipped by policy (explicit request required)" if policy == "off" else
+                      f"{len(screens)*len(themes)}/{len(names)*len(themes)} captures ({', '.join(themes)}; {policy})")
         out.write(f"## CI scope ({'stable/full' if full else 'beta/incremental'})\n"
-                  f"JVM: {len(units)}/{len(UNIT)} groups; UI: {len(screens)*len(themes)}/{len(names)*len(themes)} captures ({', '.join(themes)}).\n"
+                  f"JVM: {len(units)}/{len(UNIT)} groups; UI: {ui_summary}.\n"
                   f"Selected JVM: {', '.join(units) or 'none'}; UI: {', '.join(groups) or 'none'}.\n")
 
 

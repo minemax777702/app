@@ -127,7 +127,7 @@ jobs:
           git commit -m 'design: sync Pixso semantic palette'
           git push origin HEAD:beta
           echo "changed=true" >> "$GITHUB_OUTPUT"
-      - name: Request beta capture or release
+      - name: Request beta build or release (no automatic UI audit)
         if: steps.compare.outputs.review_required == 'false' && (steps.commit.outputs.changed == 'true' || (github.event_name == 'workflow_dispatch' && inputs.apply && inputs.release))
         env:
           GH_TOKEN: ${{ github.token }}
