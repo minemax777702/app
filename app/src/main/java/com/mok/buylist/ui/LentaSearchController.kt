@@ -51,12 +51,13 @@ internal class LentaSearchController(
     private var onlineOnly = false
     private var initialized = false
     private var otherLocalMatches = false
+    private var autoSearch = false
 
-    fun update(query: String, address: String, saved: List<LentaProduct>, onlineOnly: Boolean, fullSearch: Boolean = false, otherLocalMatches: Boolean = false) {
+    fun update(query: String, address: String, saved: List<LentaProduct>, onlineOnly: Boolean, fullSearch: Boolean = false, otherLocalMatches: Boolean = false, autoSearch: Boolean = false) {
         val trimmed = query.trim()
         val newSavedIds = saved.mapTo(HashSet()) { it.id }
         val reset = !initialized || this.query != trimmed ||
-            this.address != address || this.onlineOnly != onlineOnly || this.fullSearch != fullSearch || this.otherLocalMatches != otherLocalMatches
+            this.address != address || this.onlineOnly != onlineOnly || this.autoSearch != autoSearch
         initialized = true
         if (reset) {
             job?.cancel()
@@ -66,6 +67,7 @@ internal class LentaSearchController(
         this.onlineOnly = onlineOnly
         this.fullSearch = fullSearch
         this.otherLocalMatches = otherLocalMatches
+        this.autoSearch = autoSearch
         this.address = address
         savedIds = newSavedIds
         val key = nameKeyOf(trimmed)
@@ -90,7 +92,7 @@ internal class LentaSearchController(
         storeId = 0
         seenIds.clear()
         state.value = LentaSearchState(local = local, requestQuery = trimmed, requestAddress = address)
-        if (key.length >= 2 && address.isNotBlank() && (fullSearch || onlineOnly || (local.isEmpty() && !otherLocalMatches))) {
+        if (key.length >= 2 && address.isNotBlank() && (autoSearch || fullSearch || onlineOnly || (local.isEmpty() && !otherLocalMatches))) {
             state.value = state.value.copy(pending = true)
             job = scope.launch { delay(500); fetch() }
         }

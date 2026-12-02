@@ -29,18 +29,28 @@ internal class MagnitSearchController(
     private var localFound = false
     private var fullSearch = false
     private var offset = 0
+    private var savedIds: Set<String> = emptySet()
+    private var autoSearch = false
 
-    fun update(raw: String, enabled: Boolean, localFound: Boolean, fullSearch: Boolean) {
+    fun update(raw: String, enabled: Boolean, localFound: Boolean, fullSearch: Boolean, autoSearch: Boolean = false, savedIds: Set<String> = emptySet()) {
         val text = raw.trim()
-        if (query == text && this.enabled == enabled && this.localFound == localFound && this.fullSearch == fullSearch) return
+        this.savedIds = savedIds
+        if (query == text && this.enabled == enabled && this.autoSearch == autoSearch) {
+            val changed = this.fullSearch != fullSearch
+            this.fullSearch = fullSearch
+            this.localFound = localFound
+            if (changed && fullSearch) searchOnline()
+            return
+        }
         job?.cancel()
         query = text
         this.enabled = enabled
         this.localFound = localFound
+        this.autoSearch = autoSearch
         this.fullSearch = fullSearch
         offset = 0
         state.value = MagnitSearchState(query = text, complete = !enabled || text.length < 2)
-        if (enabled && text.length >= 2 && (!localFound || fullSearch)) {
+        if (enabled && text.length >= 2 && (autoSearch || !localFound || fullSearch)) {
             state.value = state.value.copy(pending = true)
             job = scope.launch { delay(500); fetch() }
         }
@@ -63,21 +73,27 @@ internal class MagnitSearchController(
         state.value = state.value.copy(loading = true, pending = false, failed = false, started = true, paused = false)
         try {
             var pages = 0
+            var added = 0
+            var repeated = 0
             do {
                 val page = withTimeout(30_000) { search(query, offset) }
                 currentCoroutineContext().ensureActive()
                 val current = state.value
                 val combined = (current.products + page.products).distinctBy { it.externalId }
-                val stalled = page.hasMore && combined.size == current.products.size
+                val previous = current.products.mapTo(HashSet()) { it.externalId }
+                val fresh = page.products.distinctBy { it.externalId }.filterNot { it.externalId in previous }
+                added += fresh.count { it.catalogId !in savedIds }
+                repeated = if (fresh.isEmpty()) repeated + 1 else 0
+                val stalled = page.hasMore && repeated >= 5
                 offset += MAGNIT_PAGE_SIZE
                 state.value = current.copy(products = combined, complete = !page.hasMore,
                     hasMore = page.hasMore, paused = stalled)
                 pages++
-                if (stalled || !page.hasMore || !fullSearch) break
+                if (stalled || !page.hasMore || (!fullSearch && added >= MAGNIT_PAGE_SIZE)) break
                 delay(120)
             } while (pages < 30)
             state.value = state.value.copy(loading = false,
-                paused = state.value.paused || (fullSearch && state.value.hasMore && pages >= 30))
+                paused = state.value.paused || (state.value.hasMore && pages >= 30))
         } catch (_: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             state.value = state.value.copy(loading = false, failed = true, hasMore = true)

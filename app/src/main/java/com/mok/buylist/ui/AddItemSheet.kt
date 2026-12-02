@@ -34,6 +34,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -143,7 +144,6 @@ internal fun AddItemSheet(
                     }
                 },
             )
-            if (!voice.listening) CatalogSearchSourceMenu(catalogSearch)
             if (voice.listening) {
                 ListeningIndicator(voice.levels)
                 Spacer(Modifier.weight(1f))
@@ -157,7 +157,7 @@ internal fun AddItemSheet(
             if (!voice.listening) {
                 if (text.isBlank()) {
                     Text("Введите название или штрихкод", color = p.textSecondary, fontSize = 13.sp)
-                    FreshCutSecondaryButton("Создать свой товар", { dismissKeyboard(); newName = ""; newBarcode = ""; createOpen = true })
+                    CatalogSearchSourceMenu(catalogSearch)
                     Spacer(Modifier.weight(1f))
                 } else LentaSuggestions(
                     query = text,
@@ -165,6 +165,8 @@ internal fun AddItemSheet(
                     hasOtherResults = matches.isNotEmpty(),
                     customResults = customRows,
                     preferLocal = true,
+                    autoSearchStores = true,
+                    groupByOrigin = true,
                     session = catalogSearch,
                     onMagnit = { product ->
                         dismissKeyboard()
@@ -181,14 +183,6 @@ internal fun AddItemSheet(
                                 if (added) { text = ""; onQueryChange(""); scannedCode = null }
                             }
                         }
-                    },
-                    footer = {
-                        FreshCutSecondaryButton("Создать свой товар", {
-                            dismissKeyboard()
-                            newName = if (scannedCode == text) "" else text
-                            newBarcode = scannedCode.orEmpty()
-                            createOpen = true
-                        })
                     },
                     onSettings = { dismissKeyboard(); addressOpen = true },
                     onAdd = { product ->
@@ -207,6 +201,14 @@ internal fun AddItemSheet(
                         }
                     },
                 )
+                TextButton(onClick = {
+                    dismissKeyboard()
+                    newName = if (scannedCode == text) "" else text
+                    newBarcode = scannedCode.orEmpty()
+                    createOpen = true
+                }, modifier = Modifier.align(Alignment.End)) {
+                    Text("Добавить вручную", color = p.textSecondary)
+                }
             }
     }
     if (addressOpen) LentaSettings { addressOpen = false }

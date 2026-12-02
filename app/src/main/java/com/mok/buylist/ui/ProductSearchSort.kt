@@ -141,7 +141,7 @@ internal fun ProductSortMenu(sort: ProductSort, onSort: (ProductSort) -> Unit, m
     Box(modifier) {
         TextButton(onClick = { expanded = true }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Сортировка: " + sort.label, color = p.text, fontSize = 12.sp)
+                Text("Сортировка: " + sort.label, modifier = Modifier.weight(1f, fill = false), color = p.text, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Icon(painterResource(R.drawable.ic_chevron_down), "Выбрать сортировку",
                     Modifier.size(18.dp), tint = p.textSecondary)
             }

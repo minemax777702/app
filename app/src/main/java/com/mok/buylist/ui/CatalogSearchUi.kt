@@ -35,14 +35,14 @@ internal fun rememberCatalogSearchSession(): CatalogSearchSession {
 }
 
 @Composable
-internal fun CatalogSearchSourceMenu(session: CatalogSearchSession) {
+internal fun CatalogSearchSourceMenu(session: CatalogSearchSession, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     var expanded by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     val dismissKeyboard = rememberDismissKeyboard()
-    Box {
+    Box(modifier) {
         TextButton(onClick = { dismissKeyboard(); expanded = true }) {
-            Text("Магазин: " + session.source.label, color = p.text, fontSize = 12.sp)
+            Text("Магазин: " + session.source.label, modifier = Modifier.weight(1f, fill = false), color = p.text, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Icon(painterResource(R.drawable.ic_chevron_down), "Выбрать источник поиска",
                 Modifier.size(18.dp), tint = p.textSecondary)
         }

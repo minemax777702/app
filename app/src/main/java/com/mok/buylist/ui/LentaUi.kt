@@ -72,6 +72,8 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     emptyFooter: (@Composable () -> Unit)? = null,
     session: CatalogSearchSession? = null,
     onMagnit: ((MagnitProduct) -> Unit)? = null,
+    autoSearchStores: Boolean = false,
+    groupByOrigin: Boolean = false,
     customContent: @Composable (ProductSearchRow) -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext as ShoppingApp
@@ -104,9 +106,10 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
             saved.any { matchesProductSearch(it.name, it.pack, trimmed) }
     }
     val otherLocalMatches = preferLocal && customResults.isNotEmpty()
-    val resultRows = remember(state.local, state.online, magnit.products, address, sort, customResults, trimmed, priceIndex) {
+    val resultRows = remember(state.local, state.online, magnit.products, address, sort, customResults, trimmed, priceIndex, groupByOrigin) {
         val externalRows = magnit.products.map { ProductSearchRow.magnit(it) }
-        val externalKeys = externalRows.mapTo(HashSet()) { it.key }
+        val localKeys = customResults.mapTo(HashSet()) { it.key }
+        val externalKeys = if (groupByOrigin) emptySet<String>() else externalRows.mapTo(HashSet()) { it.key }
         val local = customResults.filterNot { it.key in externalKeys }.map { row ->
             val custom = row.custom
             if (custom != null && magnitExternalId(custom.id) != null && priceIndex != null) {
@@ -116,7 +119,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
         }
         val rows = local + (state.local + state.online).distinctBy { it.id }.map {
             ProductSearchRow.lenta(it, searchCatalogPrice(it, address))
-        } + externalRows
+        } + externalRows.filterNot { groupByOrigin && it.key in localKeys }
         val ranked = if (sort == ProductSort.DEFAULT) rows.sortedBy { row ->
             productSearchRank(row.lenta?.name ?: row.custom?.name ?: row.magnit?.name.orEmpty(),
                 row.lenta?.pack.orEmpty(), trimmed)
@@ -125,14 +128,15 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     }
     LaunchedEffect(trimmed, networkAddress, saved, barcodeRows, onlineOnly, ready, otherLocalMatches) {
         if (ready) controller.update(trimmed, networkAddress, saved, onlineOnly,
-            fullSearch = sort != ProductSort.DEFAULT, otherLocalMatches = otherLocalMatches)
+            fullSearch = sort != ProductSort.DEFAULT, otherLocalMatches = otherLocalMatches, autoSearch = autoSearchStores)
     }
     LaunchedEffect(sort, ready, useLenta) {
         if (ready && useLenta) controller.setFullSearch(sort != ProductSort.DEFAULT)
     }
-    LaunchedEffect(trimmed, useMagnit, ready, onlineOnly, otherLocalMatches, localSavedMatch, sort) {
+    LaunchedEffect(trimmed, useMagnit, ready, onlineOnly, otherLocalMatches, localSavedMatch, sort, customResults, autoSearchStores, groupByOrigin) {
         magnitController.update(trimmed, useMagnit && ready, !onlineOnly && (otherLocalMatches || localSavedMatch),
-            sort != ProductSort.DEFAULT)
+            sort != ProductSort.DEFAULT, autoSearch = autoSearchStores,
+            savedIds = if (groupByOrigin) customResults.mapNotNull { it.custom?.id }.toSet() else emptySet())
     }
     val fullSort = sort != ProductSort.DEFAULT && (networkAddress.isNotBlank() || useMagnit) && trimmed.length >= 2
     val lentaSearching = useLenta && (state.pending || state.loading)
@@ -155,12 +159,20 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
         }
     }
     Column(modifier.fillMaxWidth().padding(top = 4.dp)) {
-        if (trimmed.length >= 2 || hasOtherResults || footer != null) {
-            if (trimmed.length >= 2) ProductSortMenu(sort, { selected ->
-                sort = selected
-                if (useLenta) controller.setFullSearch(selected != ProductSort.DEFAULT)
-                dismissKeyboard()
-            })
+        if (trimmed.length >= 2 || hasOtherResults || footer != null || groupByOrigin) {
+            if (trimmed.length >= 2 || groupByOrigin) {
+                val onSort: (ProductSort) -> Unit = { selected ->
+                    sort = selected
+                    if (useLenta) controller.setFullSearch(selected != ProductSort.DEFAULT)
+                    dismissKeyboard()
+                }
+                if (groupByOrigin && session != null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        CatalogSearchSourceMenu(session, Modifier.weight(1f))
+                        ProductSortMenu(sort, onSort, Modifier.weight(1f))
+                    }
+                } else ProductSortMenu(sort, onSort)
+            }
             if (fullSort && searching) {
                 Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -197,7 +209,10 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                         color = p.textSecondary, fontSize = 13.sp)
                 }
                 leadingResults()
-                if (!fullSort || !searching) items(resultRows, key = { it.key }) { row ->
+                val localIds = state.local.mapTo(HashSet()) { "lenta:" + it.id }
+                val localRows = resultRows.filter { it.custom != null || it.key in localIds }
+                val remoteRows = resultRows.filterNot { it.custom != null || it.key in localIds }
+                fun LazyListScope.renderRows(rows: List<ProductSearchRow>) { items(rows, key = { it.key }) { row ->
                     val product = row.lenta
                     val external = row.magnit
                     val alternatives = comparison(row)
@@ -212,11 +227,22 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                         }
                     }
                 }
-                if (useLenta && !fullSort && !onlineOnly && (state.local.isNotEmpty() || otherLocalMatches) &&
+                }
+                if (groupByOrigin) {
+                    if (localRows.isNotEmpty()) {
+                        item(key = "local-heading") { Text("Сохранённые товары", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                        renderRows(localRows)
+                    }
+                    if (remoteRows.isNotEmpty()) {
+                        item(key = "remote-heading") { Text("Результаты поиска", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                        renderRows(remoteRows)
+                    }
+                } else if (!fullSort || !searching) renderRows(resultRows)
+                if (!autoSearchStores && useLenta && !fullSort && !onlineOnly && (state.local.isNotEmpty() || otherLocalMatches) &&
                     !state.started && !lentaSearching && !state.paused && address.isNotBlank()) {
                     item { FreshCutSecondaryButton("Найти в Ленте", controller::searchOnline) }
                 }
-                if (useMagnit && !onlineOnly && !fullSort && (localSavedMatch || otherLocalMatches) &&
+                if (!autoSearchStores && useMagnit && !onlineOnly && !fullSort && (localSavedMatch || otherLocalMatches) &&
                     !magnit.started && !magnitSearching && !magnit.paused) {
                     item { FreshCutSecondaryButton("Найти в Магните", magnitController::searchOnline) }
                 }
