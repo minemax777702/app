@@ -1,4 +1,4 @@
--- Migration candidate. Applied only to the disposable CI database until reviewed.
+-- Incremental V2 read RPC. Installation does not activate V2.
 -- Keep read_catalog_rows_v2 unchanged so already installed V2 clients remain compatible.
 create function buylist_private.read_catalog_rows_v2_incremental(
   since_revision bigint, since_digest text, known_rows jsonb
