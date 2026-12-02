@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Publish signed APK after checks (false = do not publish)'
+        description: 'Опубликовать подписанную APK (beta без UI по умолчанию)'
         type: boolean
         default: true
       candidate:
@@ -30,11 +30,11 @@ on:
         type: boolean
         default: false
       ui_check:
-        description: 'Beta: check affected UI scenarios only on request'
+        description: 'Beta: проверить изменённые UI-сценарии по запросу'
         type: boolean
         default: false
       full_ui_audit:
-        description: 'Capture all registered scenarios once in Light (set publish=false for audit only)'
+        description: 'Полный UI-аудит Light (publish=false для проверки без релиза)'
         type: boolean
         default: false
 
