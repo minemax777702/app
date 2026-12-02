@@ -1,0 +1,33 @@
+name: One-time obsolete branch cleanup
+on:
+  push:
+    branches: [beta]
+    paths:
+      - '.github/workflows/cleanup-obsolete-branches.yml'
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    if: github.repository == 'minemax777702/app' && github.ref == 'refs/heads/beta' && github.event.head_commit.message == 'ci: one-time removal of obsolete branches 2026-12-02'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Remove only explicitly listed obsolete branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/branches/main" --silent
+          gh api "repos/$GH_REPO/branches/beta" --silent
+          failed=0
+          for branch in 'archive/github-cloud-beta' 'backup/ui-ux-before-2026-11-28' 'feat/ci-incremental-cache' 'feat/ci-member-scope' 'feat/ci-scenario-coverage' 'feat/ci-supabase-cache' 'probe/barcode-public-20261202' 'probe/tavily-20261202' 'refactor/ui-unification'; do
+            case "$branch" in main|beta) exit 1 ;; esac
+            if ! gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$branch"; then
+              echo "::error::Failed to delete $branch"
+              failed=1
+            fi
+          done
+          gh api --paginate "repos/$GH_REPO/branches?per_page=100" --jq '.[].name'
+          exit "$failed"
