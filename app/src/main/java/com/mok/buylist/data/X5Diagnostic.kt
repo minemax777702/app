@@ -42,7 +42,12 @@ internal const val X5_MAX_RESPONSE = 2_000_000
  * Never export headers, cookies, HTML, credentials, or arbitrary unknown fields' values.
  * Do not interpret prices or assume availability in diagnostic mode. */
 internal fun x5DiagnosticSummary(raw: String): JsonObject {
-    val parsed = try { Json.parseToJsonElement(raw) } catch (_: Exception) {
+    val parsed = try {
+        // Catalog responses must be JSON containers; the parser may accept bare HTML as a string.
+        val first = raw.firstOrNull { !it.isWhitespace() }
+        require(first == '{' || first == '[')
+        Json.parseToJsonElement(raw)
+    } catch (_: Exception) {
         return buildJsonObject { put("kind", "not_json"); put("characters", raw.length) }
     }
     val shape = linkedSetOf<String>()
