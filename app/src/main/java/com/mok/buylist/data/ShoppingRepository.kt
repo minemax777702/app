@@ -24,7 +24,7 @@ import com.mok.buylist.widget.ShoppingWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -54,11 +54,7 @@ class ShoppingRepository(
     private val dao = db.shoppingDao()
     fun observeItems(): Flow<List<ShoppingItem>> = dao.observeItems()
     fun observeCustomProducts(): Flow<List<CustomProduct>> = dao.observeCustomProducts()
-    fun observeStores(): Flow<List<ShoppingStore>> = dao.observeStores().onStart { ensureStandardStores() }.map { rows ->
-        val builtin = ShoppingStore(lentaStoreId(), "Лента", updatedAt = 0L)
-        if (rows.any { it.id == builtin.id && !it.deleted }) rows
-        else rows.filterNot { it.id == builtin.id } + builtin
-    }
+    fun observeStores(): Flow<List<ShoppingStore>> = combine(dao.observeStores(), dao.observeStoreProducts(), ::standardStoreDirectory)
 
     suspend fun renameStore(id: String, rawName: String): String? = db.withTransaction {
         if (id == lentaStoreId()) return@withTransaction "Магазин Лента нельзя переименовать"
@@ -66,7 +62,9 @@ class ShoppingRepository(
         if (name.isBlank() || name.length > 100) return@withTransaction "Название должно содержать от 1 до 100 символов"
         val stores = dao.getStores()
         val store = stores.firstOrNull { it.id == id && !it.deleted }
-            ?: return@withTransaction "Магазин не найден"
+            ?: if (ensureStoreAvailable(id)) dao.getStores().firstOrNull { it.id == id && !it.deleted }
+                ?: return@withTransaction "Магазин не найден"
+            else return@withTransaction "Магазин не найден"
         if (stores.any { it.id != id && !it.deleted && it.nameKey == nameKeyOf(name) } ||
             nameKeyOf(name) == nameKeyOf("Лента"))
             return@withTransaction "Такой магазин уже существует"
@@ -78,24 +76,25 @@ class ShoppingRepository(
     suspend fun deleteStore(id: String): String? = db.withTransaction {
         if (id == lentaStoreId()) return@withTransaction "Магазин Лента нельзя удалить"
         val store = dao.getStores().firstOrNull { it.id == id && !it.deleted }
-            ?: return@withTransaction "Магазин не найден"
+            ?: if (ensureStoreAvailable(id)) dao.getStores().firstOrNull { it.id == id && !it.deleted }
+                ?: return@withTransaction "Магазин не найден"
+            else return@withTransaction "Магазин не найден"
         // Keep name and UUID for archived purchase history and sync tombstones.
         dao.upsertStore(store.copy(deleted = true,
             updatedAt = maxOf(com.mok.buylist.sync.MutationClock.next(), store.updatedAt + 1)))
         null
     }
 
-    /** Seed the shared directory idempotently; keep existing IDs and explicit deletions. */
-    internal suspend fun ensureStandardStores() = db.withTransaction {
+    /** Materialize a previously displayed standard entry only on an explicit write. */
+    private suspend fun ensureStoreAvailable(id: String): Boolean {
+        if (id == lentaStoreId()) { ensureLentaStore(com.mok.buylist.sync.MutationClock.next()); return true }
         val stores = dao.getStores()
-        val redirects = currentCatalogRedirects()
-        for (name in listOf("Магнит", "Пятёрочка", "Чижик", "Перекрёсток")) {
-            val key = nameKeyOf(name)
-            val id = stableStoreId(name)
-            if (stores.none { it.nameKey == key || it.id == id } && "store:$id" !in redirects) {
-                dao.upsertStore(ShoppingStore(id, name, updatedAt = com.mok.buylist.sync.MutationClock.next()))
-            }
-        }
+        if (stores.any { it.id == id && !it.deleted }) return true
+        val name = STANDARD_CHAINS.firstOrNull { stableStoreId(it) == id } ?: return false
+        if (stores.any { it.id == id || it.nameKey == nameKeyOf(name) }) return false
+        if ("store:$id" in currentCatalogRedirects()) return false
+        dao.upsertStore(ShoppingStore(id, name, updatedAt = com.mok.buylist.sync.MutationClock.next()))
+        return true
     }
 
     /** A store is created explicitly, never as a side effect of typing in checkout. */
@@ -112,7 +111,9 @@ class ShoppingRepository(
         val stores = dao.getStores()
         val key = nameKeyOf(name)
         val redirects = currentCatalogRedirects()
-        val known = stores.firstOrNull { !it.deleted && it.nameKey == key }
+        val known = (if (STANDARD_CHAINS.any { nameKeyOf(it) == key })
+            preferredChainStore(name, stores, dao.getStoreProducts())
+            else stores.firstOrNull { !it.deleted && it.nameKey == key })
             ?: stores.firstOrNull { it.nameKey == key && "store:${it.id}" in redirects }
             ?: stores.filter { it.deleted && it.nameKey == key }.maxByOrNull { it.updatedAt }
         val id = known?.id ?: stableStoreId(name)
@@ -130,7 +131,14 @@ class ShoppingRepository(
             ensureLentaStore(at)
             return ShoppingStore(lentaStoreId(), "Лента", updatedAt = at)
         }
-        return dao.getStores().firstOrNull { !it.deleted && it.nameKey == key }
+        val rows = dao.getStores()
+        val chain = STANDARD_CHAINS.firstOrNull { nameKeyOf(it) == key }
+        if (chain != null) {
+            preferredChainStore(chain, rows, dao.getStoreProducts())?.let { return it }
+            val id = stableStoreId(chain)
+            return if (ensureStoreAvailable(id)) dao.getStores().firstOrNull { it.id == id && !it.deleted } else null
+        }
+        return rows.firstOrNull { !it.deleted && it.nameKey == key }
     }
 
     /** Explicit store price, then current Lenta offer for Lenta only, then purchase history. */
@@ -175,9 +183,7 @@ class ShoppingRepository(
             return@withTransaction null
         if (barcode.isNotEmpty() && !validProductBarcode(barcode)) return@withTransaction null
         if (storePrice != null && storePrice < 0) return@withTransaction null
-        if (storeId != lentaStoreId() &&
-            dao.getStores().none { it.id == storeId && !it.deleted })
-            return@withTransaction null
+        if (!ensureStoreAvailable(storeId)) return@withTransaction null
         val custom = dao.getCustomProducts()
         val lenta = dao.getLentaProducts().map { it.toProduct() }
         val ownCodes = dao.getCustomProductBarcodes()
@@ -247,8 +253,7 @@ class ShoppingRepository(
         db.withTransaction {
             if (storeId.isBlank() || productKey.isBlank()) return@withTransaction "Выберите магазин и товар"
             if (price != null && price < 0) return@withTransaction "Некорректная цена"
-            val available = storeId == lentaStoreId() ||
-                dao.getStores().any { it.id == storeId && !it.deleted }
+            val available = ensureStoreAvailable(storeId)
             if (!available) return@withTransaction "Магазин не найден"
             val valid = if (productKey.startsWith("custom:")) {
                 dao.getCustomProducts().any { it.id == productKey.removePrefix("custom:") && !it.deleted }
@@ -555,7 +560,7 @@ class ShoppingRepository(
     }
 
     private suspend fun validPlannedStore(storeId: String?): Boolean =
-        storeId.isNullOrBlank() || storeId == lentaStoreId() || dao.getStores().any { it.id == storeId && !it.deleted }
+        storeId.isNullOrBlank() || ensureStoreAvailable(storeId)
 
     /** Import the previous device-local preference once, never overwrite a synchronized choice. */
     internal suspend fun importPlannedStores(previous: Map<String, String>) = db.withTransaction {

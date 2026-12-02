@@ -19,7 +19,7 @@ records = []
 theme = "light"
 SELECTED = set(filter(None, os.getenv("CAPTURE_SCREENS", "").split(","))) or None
 AUTHENTICATED = set()
-ADMIN_CAPTURE_SCENARIOS = ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-alias-create","admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-merge-stores-preview","admin-merge-products-conflict","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"]
+ADMIN_CAPTURE_SCENARIOS = ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-alias-create","admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-merge-stores-preview","admin-merge-products-conflict","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request","admin-mcp-x5"]
 
 
 def capture_themes():
@@ -674,6 +674,10 @@ def capture_mcp_result(name, tab):
 
 
 def capture_admin_mcp(name):
+    if name == "admin-mcp-x5":
+        if tap_action("Диагностика X5") and wait_visible("Код магазина"):
+            return capture_exact(name, ("Диагностика X5", "Чижик", "Код магазина", "HBTC", "Режим", "Поисковый запрос"))
+        return fixture_failure(name, "X5 diagnostics sheet unavailable")
     if not wait_visible("storefront_products_search", attempts=24):
         return fixture_failure(name, "Diagnostic fixture method unavailable")
     if name == "admin-mcp":

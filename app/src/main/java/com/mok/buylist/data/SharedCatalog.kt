@@ -37,3 +37,39 @@ fun stableStoreId(name: String): String = java.util.UUID.nameUUIDFromBytes(
 
 /** Reserved non-editable directory entry for the Lenta catalog. */
 fun lentaStoreId(): String = stableStoreId("Лента")
+
+/** Built-in directory entries are suggestions until a user saves a product or selects a store.
+ * Do not publish empty stores ahead of the first shared-catalog download. */
+internal val STANDARD_CHAINS = listOf("Магнит", "Пятёрочка", "Чижик", "Перекрёсток")
+
+internal fun preferredChainStore(name: String, stores: List<ShoppingStore>, links: List<StoreProduct>): ShoppingStore? {
+    val key = nameKeyOf(name)
+    val counts = links.filterNot { it.deleted }.groupingBy { it.storeId }.eachCount()
+    return stores.filter { !it.deleted && it.nameKey == key }
+        .sortedWith(compareByDescending<ShoppingStore> { counts[it.id] ?: 0 }
+            .thenBy { it.id == stableStoreId(name) }.thenBy { it.id })
+        .firstOrNull()
+}
+
+internal fun standardStoreDirectory(stores: List<ShoppingStore>, links: List<StoreProduct>): List<ShoppingStore> {
+    val result = stores.toMutableList()
+    for (name in STANDARD_CHAINS) {
+        val key = nameKeyOf(name)
+        val stable = stableStoreId(name)
+        val existing = stores.filter { it.nameKey == key || it.id == stable }
+        if (existing.isEmpty()) result.add(ShoppingStore(stable, name, updatedAt = 0L))
+        // Hide only the empty deterministic row created by the old eager seeding.
+        // Preserve the actual records, historical IDs and every nonempty store.
+        val preferred = preferredChainStore(name, stores, links)
+        if (preferred != null && preferred.id != stable &&
+            links.none { it.storeId == stable }) {
+            result.removeAll { it.id == stable && !it.deleted && it.nameKey == key }
+        }
+    }
+    val lenta = ShoppingStore(lentaStoreId(), "Лента", updatedAt = 0L)
+    if (result.none { it.id == lenta.id && !it.deleted }) {
+        result.removeAll { it.id == lenta.id }
+        result.add(lenta)
+    }
+    return result.sortedWith(compareBy<ShoppingStore> { it.nameKey }.thenBy { it.id })
+}

@@ -95,15 +95,13 @@ class SyncRepositoryTest {
 
     @Test
     fun magnitImportRestoresSelectedStoreAndSyncsPriceWithoutBarcode() = runBlocking {
-        a.ensureStandardStores()
-        a.ensureStandardStores()
         val shops = a.observeStores().first()
+        assertTrue(dbA.shoppingDao().getStores().isEmpty())
         for (name in listOf("Лента", "Магнит", "Пятёрочка", "Чижик", "Перекрёсток")) {
             assertEquals(1, shops.count { it.name == name && !it.deleted })
         }
         val magnet = shops.single { it.name == "Магнит" }
         assertEquals(null, a.deleteStore(magnet.id))
-        a.ensureStandardStores()
         assertTrue(a.observeStores().first().single { it.id == magnet.id }.deleted)
         val remote = com.mok.buylist.data.MagnitProduct(
             "1000334343", "Колбаса 350 г", 13999L, 22999L, false, "", 8)
@@ -123,6 +121,29 @@ class SyncRepositoryTest {
         assertEquals(11999L, b.latestStorePrice(saved.key, magnet.id))
         assertEquals(1, b.observeCustomProducts().first().count { !it.deleted && it.id == product.id })
         assertTrue(!b.observeStores().first().single { it.id == magnet.id }.deleted)
+    }
+
+    @Test
+    fun standardDirectoryPrefersExistingStoreAndKeepsLinkedPrice() = runBlocking {
+        val name = "Магнит"
+        val id = java.util.UUID.randomUUID().toString()
+        val stable = com.mok.buylist.data.stableStoreId(name)
+        val product = com.mok.buylist.data.CustomProduct(java.util.UUID.randomUUID().toString(),
+            "Тестовый хлеб", updatedAt = 10L)
+        val dao = dbA.shoppingDao()
+        dao.upsertCustomProduct(product)
+        dao.upsertStore(com.mok.buylist.data.ShoppingStore(id, name, updatedAt = 10L))
+        dao.upsertStore(com.mok.buylist.data.ShoppingStore(stable, name, updatedAt = 20L))
+        dao.upsertStoreProduct(com.mok.buylist.data.StoreProduct(id,
+            com.mok.buylist.data.customKey(product.id), 9900L, 10L))
+        assertEquals(id, a.observeStores().first().single { !it.deleted && it.name == name }.id)
+        val saved = a.saveMagnitProduct(com.mok.buylist.data.MagnitProduct(
+            "1000334343", "Колбаса 350 г", 13999L, null, false, "", 8))!!
+        assertEquals(id, saved.storeId)
+        assertTrue(a.addCustomToList(saved.custom!!, plannedStoreId = saved.storeId))
+        assertEquals(13999L, a.latestStorePrice(saved.key, id))
+        assertEquals(9900L, a.latestStorePrice(com.mok.buylist.data.customKey(product.id), id))
+        assertTrue(dao.getStores().any { it.id == stable })
     }
 
     @Test

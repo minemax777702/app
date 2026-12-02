@@ -303,6 +303,9 @@
       "shopping",
       "catalog",
       "archive"
+    ],
+    "X5DiagnosticSheet.kt": [
+      "groups"
     ]
   },
   "files": {
@@ -342,7 +345,11 @@
       "admin-mcp",
       "admin-mcp-fields",
       "admin-mcp-json",
-      "admin-mcp-request"
+      "admin-mcp-request",
+      "admin-mcp-x5"
+    ],
+    "X5DiagnosticSheet.kt": [
+      "admin-mcp-x5"
     ]
   },
   "declarations": {
@@ -624,6 +631,15 @@
         "ui",
         "root"
       ]
+    },
+    "x5_diagnostic": {
+      "ui": [
+        "admin-mcp-x5"
+      ],
+      "unit": [
+        "data",
+        "ui"
+      ]
     }
   },
   "member_domains": {
@@ -680,6 +696,7 @@
     "app/src/main/java/com/mok/buylist/ui/LentaSearchController.kt": "search",
     "supabase/functions/receipt-api/index.ts": "receipt_api",
     "supabase/migrations/20261130110434_shared_receipt_api_config.sql": "receipt_api",
-    "app/src/uiCapture/assets/capture-receipt.json": "receipt_api"
+    "app/src/uiCapture/assets/capture-receipt.json": "receipt_api",
+    "app/src/main/java/com/mok/buylist/data/X5Diagnostic.kt": "x5_diagnostic"
   }
 }

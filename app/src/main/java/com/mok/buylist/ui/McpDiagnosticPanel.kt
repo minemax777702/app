@@ -188,6 +188,9 @@ internal fun McpDiagnosticPanel() {
                 ?: tools.firstOrNull()?.optString("name").orEmpty()
         }
     }
+    var x5Open by remember { mutableStateOf(false) }
+    FreshCutSecondaryButton("Диагностика X5", { x5Open = true })
+    if (x5Open) X5DiagnosticSheet { x5Open = false }
     Text("Лента MCP", color = p.textSecondary, fontSize = 13.sp)
     FreshCutSecondaryButton(if (busy) "Выполняется…" else "Обновить методы", {
         run {
