@@ -149,6 +149,16 @@ def catalog_commit(token, expected):
 empty_catalog=base64.b64encode(zlib.compress(bytes([14]+[0]*13),9)).decode("ascii")
 member_token=request("/auth/v1/token?grant_type=password",{"email":"member@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
 inactive_token=request("/auth/v1/token?grant_type=password",{"email":"inactive@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
+# Direct SQL simulations use real disposable Auth sessions, not invented claims.
+def session_claims(access_token):
+    encoded=access_token.split(".")[1]
+    claims=json.loads(base64.urlsafe_b64decode(encoded+"="*((-len(encoded))%4)))
+    assert claims.get("session_id") and claims.get("sub")
+    return quote(json.dumps({"sub":claims["sub"],"session_id":claims["session_id"],"role":"authenticated"}))
+admin_claims=session_claims(token)
+member_claims=session_claims(member_token)
+assert catalog_rpc(token,"buylist_session_valid",{}) is True
+assert catalog_rpc(member_token,"buylist_session_valid",{}) is True
 catalog_path="/rest/v1/shared_catalog?select=id,revision,payload&id=eq.1"
 assert read(catalog_path,token)==read(catalog_path,member_token)==[{"id":1,"revision":0,"payload":""}]
 assert read(catalog_path,inactive_token)==[]
@@ -288,12 +298,12 @@ set local role authenticated;
 do $catalog_two_clients$
 declare rev bigint; rows jsonb;
 begin
-  perform set_config('request.jwt.claim.sub','{admin}',true);
+  perform set_config('request.jwt.claims',{admin_claims},true);
   rev := (public.read_catalog_rows_v2(-1,'')->>'revision')::bigint;
   if {commit_sql("rev",initial,initial_meta)} <> 'projected' then raise exception 'Initial rows failed'; end if;
   rev := rev+1;
   if {commit_sql("rev",edit_product,scenario_meta())} <> 'projected' then raise exception 'Product edit failed'; end if;
-  perform set_config('request.jwt.claim.sub','{member}',true);
+  perform set_config('request.jwt.claims',{member_claims},true);
   if {commit_sql("rev",edit_store,scenario_meta())} <> 'conflict' then raise exception 'Stale store edit accepted'; end if;
   if {commit_sql("rev+1",edit_store,scenario_meta())} <> 'projected' then raise exception 'Retried store edit failed'; end if;
   rows := (public.read_catalog_rows_v2(-1,'')->>'rows_text')::jsonb;
@@ -301,9 +311,9 @@ begin
     and rows->'stores' @> {json_sql([dict(store_id=test_store,name="CI renamed store")])}
     and rows->'links' @> {json_sql([dict(store_id=test_store,product_key=product_key,price_kopecks=1700)])})
   then raise exception 'Concurrent edits lost'; end if;
-  perform set_config('request.jwt.claim.sub','{admin}',true);
+  perform set_config('request.jwt.claims',{admin_claims},true);
   if {commit_sql("rev+2",delete_product,delete_meta)} <> 'projected' then raise exception 'Delete failed'; end if;
-  perform set_config('request.jwt.claim.sub','{member}',true);
+  perform set_config('request.jwt.claims',{member_claims},true);
   if {commit_sql("rev+2",edit_product,scenario_meta())} <> 'conflict' then raise exception 'Stale resurrection accepted'; end if;
   rows := (public.read_catalog_rows_v2(-1,'')->>'rows_text')::jsonb;
   if not (rows->'products' @> {json_sql([dict(product_key=product_key,deleted=True)])}
@@ -329,7 +339,7 @@ set local role authenticated;
 do $catalog_incremental$
 declare base jsonb; current_rows jsonb; manifest jsonb; reply jsonb; rev bigint;
 begin
-  perform set_config('request.jwt.claim.sub','{admin}',true);
+  perform set_config('request.jwt.claims',{admin_claims},true);
   rev := (public.read_catalog_rows_v2(-1,'')->>'revision')::bigint;
   if {commit_sql("rev",bulk_change,bulk_meta)} <> 'projected' then raise exception 'Bulk insert failed'; end if;
   base := public.read_catalog_rows_v2(-1,'');
@@ -343,7 +353,7 @@ begin
     then raise exception 'Unchanged response failed'; end if;
   if {commit_sql("rev+1",bulk_edit,scenario_meta())} <> 'projected' then raise exception 'Bulk edit failed'; end if;
   if {commit_sql("rev+2",scenario_delta(),scenario_meta())} <> 'projected' then raise exception 'Second revision failed'; end if;
-  perform set_config('request.jwt.claim.sub','{member}',true);
+  perform set_config('request.jwt.claims',{member_claims},true);
   current_rows := public.read_catalog_rows_v2(-1,'');
   reply := public.read_catalog_rows_v2_incremental(rev+1,base->>'digest',manifest);
   if reply->>'mode' <> 'delta_v2' or reply->>'digest' <> current_rows->>'digest'
@@ -358,3 +368,18 @@ end $catalog_incremental$;
 rollback;""")
 assert catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)==last, "Incremental scenario changed fixtures"
 print("V2 incremental reader: changed rows, multiple revisions, full fallback, RLS and rollback verified")
+
+# Verify revocation against real JWTs, rather than only an inactive profile.
+second_member=request("/auth/v1/token?grant_type=password",{"email":"member@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
+assert catalog_rpc(second_member,"buylist_session_valid",{}) is True
+denied(lambda: catalog_rpc(member_token,"buylist_revoke_sessions",dict(target=admin,keep_current=False)))
+assert catalog_rpc(member_token,"buylist_revoke_sessions",dict(target=member,keep_current=True))>=1
+assert catalog_rpc(member_token,"buylist_session_valid",{}) is True
+assert catalog_rpc(second_member,"buylist_session_valid",{}) is False
+denied(lambda: catalog_rpc(second_member,"read_catalog_rows_v2",v2_read))
+assert catalog_rpc(token,"buylist_revoke_sessions",dict(target=member,keep_current=False))>=1
+assert catalog_rpc(member_token,"buylist_session_valid",{}) is False
+denied(lambda: catalog_rpc(member_token,"read_catalog_rows_v2",v2_read))
+assert read(catalog_path,member_token)==[]
+assert catalog_rpc(token,"buylist_session_valid",{}) is True
+print("Session guard verified: own other sessions, administrator revoke, revoked JWT RLS and RPC denial")

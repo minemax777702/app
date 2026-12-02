@@ -116,7 +116,7 @@ class CatalogRelationalTest {
 
 
     @Test fun incrementalRowsPreserveExactTextAndRejectCorruption() {
-        val a = """{"name": "Молоко \"А\"", "product_key": "custom:x", "primary_code": "", "updated_at_ms": 10, "deleted": false, "weighted": false, "image": "", "pack": ""}"""
+        val a = """{"name": "Молоко \"А\"", "product_key": "custom:x", "primary_code": "", "updated_at_ms": 10, "deleted": false, "weighted": false, "image": "", "pack": "", "estimated_price_kopecks": null}"""
         val b = a.replace("Молоко", "Кефир 🥛")
         val c = a.replace("custom:x", "custom:y").replace("Молоко", "Сок")
         fun text(vararg rows: String) = "{\"links\": [], \"tombs\": [], \"claims\": [], \"stores\": [], \"products\": " +
