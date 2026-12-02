@@ -353,7 +353,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             val result = try {
                 actionMutex.withLock {
                     val saved = repository.saveMagnitProduct(product)
-                        ?: return@withLock Triple(null, false, "Не удалось сохранить товар ${product.storeName}")
+                        ?: return@withLock Triple(null, false, "Не удалось сохранить товар Магнита")
                     val added = if (!addToList) true else {
                         val ok = saved.custom?.let { repository.addCustomToList(it, plannedStoreId = saved.storeId) }
                             ?: saved.lenta?.let { repository.addProduct(it, plannedStoreId = saved.storeId) } ?: false
@@ -368,8 +368,8 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
-                android.util.Log.e("CatalogImport", "External product import failed", e)
-                Triple(null, false, "Ошибка сохранения товара ${product.storeName}")
+                android.util.Log.e("CatalogImport", "Magnit product import failed", e)
+                Triple(null, false, "Ошибка сохранения товара Магнита")
             }
             onResult(result.first, result.second, result.third)
             val custom = result.first?.custom

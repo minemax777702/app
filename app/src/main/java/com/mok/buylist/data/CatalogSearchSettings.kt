@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 internal enum class CatalogSearchSource(val label: String) {
-    LENTA("Лента"), MAGNIT("Магнит"), PEREKRESTOK("Перекрёсток"), ALL("Все магазины"), LOCAL("Только каталог")
+    LENTA("Лента"), MAGNIT("Магнит"), ALL("Все магазины"), LOCAL("Только каталог")
 }
 
 internal data class CatalogSearchOptions(
@@ -14,13 +14,11 @@ internal data class CatalogSearchOptions(
     val magnitEnabled: Boolean = true,
     val allStores: Boolean = false,
     val comparePrices: Boolean = false,
-    val perekrestokEnabled: Boolean = false,
 ) {
     fun sources(): List<CatalogSearchSource> = buildList {
         if (lentaEnabled) add(CatalogSearchSource.LENTA)
         if (magnitEnabled) add(CatalogSearchSource.MAGNIT)
-        if (perekrestokEnabled) add(CatalogSearchSource.PEREKRESTOK)
-        if (listOf(lentaEnabled, magnitEnabled, perekrestokEnabled).count { it } >= 2) add(CatalogSearchSource.ALL)
+        if (lentaEnabled && magnitEnabled) add(CatalogSearchSource.ALL)
         add(CatalogSearchSource.LOCAL)
     }
 
@@ -38,8 +36,6 @@ internal data class CatalogSearchOptions(
 
     fun usesMagnit(source: CatalogSearchSource): Boolean =
         magnitEnabled && (source == CatalogSearchSource.MAGNIT || source == CatalogSearchSource.ALL)
-    fun usesPerekrestok(source: CatalogSearchSource): Boolean =
-        perekrestokEnabled && (source == CatalogSearchSource.PEREKRESTOK || source == CatalogSearchSource.ALL)
 }
 
 /** Account-scoped preferences on this device. No shared-catalog mutation. */
@@ -56,8 +52,7 @@ internal class CatalogSearchSettings(context: Context) {
             lentaEnabled = prefs.getBoolean(key + "lenta", true),
             magnitEnabled = prefs.getBoolean(key + "magnit", true),
             allStores = prefs.getBoolean(key + "all", false),
-            comparePrices = prefs.getBoolean(key + "compare", false),
-            perekrestokEnabled = prefs.getBoolean(key + "perekrestok", false))
+            comparePrices = prefs.getBoolean(key + "compare", false))
     }
 
     @Synchronized fun forAccount(account: String?): StateFlow<CatalogSearchOptions> =
@@ -68,7 +63,6 @@ internal class CatalogSearchSettings(context: Context) {
         prefs.edit().putString(key + "primary", value.primary.name)
             .putBoolean(key + "lenta", value.lentaEnabled)
             .putBoolean(key + "magnit", value.magnitEnabled)
-            .putBoolean(key + "perekrestok", value.perekrestokEnabled)
             .putBoolean(key + "all", value.allStores)
             .putBoolean(key + "compare", value.comparePrices).apply()
         flows.getOrPut(account) { MutableStateFlow(value) }.value = value

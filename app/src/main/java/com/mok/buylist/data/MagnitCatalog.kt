@@ -27,10 +27,8 @@ internal data class MagnitProduct(
     val isWeighted: Boolean,
     val image: String,
     val stock: Int?,
-    val storeName: String = MAGNIT_STORE_NAME,
-    val pack: String = "",
 ) {
-    val catalogId: String get() = if (storeName == PEREKRESTOK_STORE_NAME) perekrestokCatalogId(externalId) else magnitCatalogId(externalId)
+    val catalogId: String get() = magnitCatalogId(externalId)
 }
 
 /**

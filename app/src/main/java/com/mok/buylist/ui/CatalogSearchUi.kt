@@ -75,7 +75,7 @@ internal fun CatalogSearchSettingsSheet(onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
                 Text("Магазин по умолчанию", color = p.text, fontSize = 14.sp)
-                val providers = draft.sources().filter { it != CatalogSearchSource.ALL && it != CatalogSearchSource.LOCAL }
+                val providers = draft.sources().filter { it == CatalogSearchSource.LENTA || it == CatalogSearchSource.MAGNIT }
                 if (providers.isEmpty()) Text("Только локальный каталог", color = p.textSecondary, fontSize = 13.sp)
                 else FreshCutSegments(providers.map { it.label }, providers.indexOf(draft.primary).coerceAtLeast(0),
                     { draft = draft.copy(primary = providers[it], allStores = false) })
@@ -85,17 +85,14 @@ internal fun CatalogSearchSettingsSheet(onDismiss: () -> Unit) {
                 CatalogSearchSwitch("Магнит", "Магазин № $MAGNIT_STORE_CODE · поиск по названию", draft.magnitEnabled) {
                     draft = draft.copy(magnitEnabled = it)
                 }
-                CatalogSearchSwitch("Перекрёсток", "Экспериментальный каталог · магазин $PEREKRESTOK_STORE_CODE", draft.perekrestokEnabled) {
-                    draft = draft.copy(perekrestokEnabled = it)
-                }
                 CatalogSearchSwitch("Поиск во всех магазинах", "Запрашивать подключённые каталоги одновременно",
-                    draft.allStores, enabled = CatalogSearchSource.ALL in draft.sources()) { draft = draft.copy(allStores = it) }
+                    draft.allStores, enabled = draft.lentaEnabled && draft.magnitEnabled) { draft = draft.copy(allStores = it) }
                 CatalogSearchSwitch("Сравнение цен", "Только подтверждённые связи и сохранённые цены, без дополнительных запросов",
                     draft.comparePrices) { draft = draft.copy(comparePrices = it) }
             }
         },
         confirmButton = { SheetSaveAction(valid = draft != saved, busy = false, onSave = {
-            val value = draft.copy(allStores = draft.allStores && (CatalogSearchSource.ALL in draft.sources()))
+            val value = draft.copy(allStores = draft.allStores && draft.lentaEnabled && draft.magnitEnabled)
             app.catalogSearchSettings.save(selection.account, value)
             onDismiss()
         }) })

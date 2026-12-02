@@ -106,7 +106,7 @@ internal data class ProductSearchRow(
 
         fun magnit(product: MagnitProduct): ProductSearchRow = ProductSearchRow(
             "custom:" + product.catalogId, product.priceKopecks,
-            unitPrice(product.priceKopecks, if (product.isWeighted) PackMeasure(BigDecimal.ONE, MeasureUnit.MASS) else productMeasure(product.pack, product.name)),
+            unitPrice(product.priceKopecks, if (product.isWeighted) PackMeasure(BigDecimal.ONE, MeasureUnit.MASS) else parsePackMeasure(product.name)),
             magnit = product)
 
         fun lenta(product: LentaProduct, price: Long?): ProductSearchRow =
