@@ -135,20 +135,44 @@ def compare(base, live, code):
 def result_json(result):
     if result.isError:
         raise RuntimeError("Pixso tool returned an error")
-    data = result.structuredContent
-    if not data:
-        for item in result.content:
-            if item.type == "text":
+
+    def unwrap(value, depth=0):
+        if depth > 8:
+            raise RuntimeError("Pixso response nesting exceeds limit")
+        if isinstance(value, str):
+            return unwrap(json.loads(value), depth + 1)
+        if isinstance(value, dict):
+            if value.get("error") or value.get("verified") is False:
+                raise RuntimeError("Pixso tool returned an unsuccessful result")
+            if "content" in value and isinstance(value["content"], list):
+                return unwrap(value["content"], depth + 1)
+            if value.get("type") == "text" and isinstance(value.get("text"), str):
+                return unwrap(value["text"], depth + 1)
+            return value
+        if isinstance(value, list):
+            candidates = [item["text"] if isinstance(item, dict) else item.text
+                          for item in value
+                          if (item.get("type") if isinstance(item, dict) else getattr(item, "type", None)) == "text"]
+            parsed = []
+            for item in candidates:
                 try:
-                    data = json.loads(item.text)
-                    if isinstance(data, str):
-                        data = json.loads(data)
-                    if isinstance(data, dict):
-                        break
+                    parsed.append(unwrap(item, depth + 1))
                 except (ValueError, TypeError):
                     continue
-    if not isinstance(data, dict) or data.get("error") or data.get("verified") is False:
+            if len(parsed) == 1:
+                return parsed[0]
+        raise RuntimeError("Invalid or ambiguous Pixso tool response")
+
+    data = unwrap(result.structuredContent or result.content)
+    if not isinstance(data, dict):
         raise RuntimeError("Invalid Pixso tool response")
+    return data
+
+def validate_snapshot(data):
+    if (data.get("schema") != 1
+            or any(not isinstance(data.get(k), dict) for k in ("targets", "components", "tokens"))
+            or not isinstance(data.get("pages"), list)):
+        raise RuntimeError("Invalid Pixso snapshot: expected schema, targets, components, tokens and pages")
     return data
 
 def retryable_gateway_error(exc):
@@ -196,7 +220,7 @@ async def run_once(args, state):
             async def call(script):
                 return result_json(await session.call_tool(tool.name, {file_arg:registry["file_key"],script_arg:script}))
             snapshot = "const CONFIG=" + json.dumps(cfg, ensure_ascii=False) + ";\n" + SCRIPT.read_text(encoding="utf-8")
-            live = await call(snapshot)
+            live = validate_snapshot(await call(snapshot))
             dump(args.output / "pixso-live.json", live)
             report, merged = compare(base, live, code)
             report["applied"] = False
@@ -237,7 +261,7 @@ return {verified:true,count:prepared.length};"""
                 ack = await call("const PAYLOAD="+json.dumps(payload)+";\n"+js)
                 if ack.get("count") != len(payload):
                     raise RuntimeError("Pixso write count mismatch")
-            after = await call(snapshot)
+            after = validate_snapshot(await call(snapshot))
             if after["tokens"] != merged or any(after[k]!=live[k] for k in ("targets","components","pages")):
                 raise RuntimeError("Concurrent design change or unexpected write; do not advance baseline")
             state["write_started"] = True

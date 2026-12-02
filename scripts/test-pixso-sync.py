@@ -40,6 +40,34 @@ class GatewayRetryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(run.await_count, 1)
 
 
+class ResultEnvelopeTests(unittest.TestCase):
+    def setUp(self):
+        self.snapshot = {"schema": 1, "tokens": {}, "targets": {}, "components": {}, "pages": []}
+
+    def test_remote_structured_content_envelope(self):
+        wrapped = {"content": [{"type": "text", "text": json.dumps(self.snapshot)}]}
+        result = SimpleNamespace(isError=False, structuredContent=wrapped, content=[])
+        self.assertEqual(sync.validate_snapshot(sync.result_json(result)), self.snapshot)
+
+    def test_direct_and_double_encoded_results(self):
+        for structured, content in (
+            (self.snapshot, []),
+            (None, [SimpleNamespace(type="text", text=json.dumps(json.dumps(self.snapshot)))]),
+        ):
+            result = SimpleNamespace(isError=False, structuredContent=structured, content=content)
+            self.assertEqual(sync.validate_snapshot(sync.result_json(result)), self.snapshot)
+
+    def test_error_and_incomplete_snapshot_fail_closed(self):
+        for value in ({"verified": False}, {"error": "failed"},
+                      {"content": [{"type": "text", "text": '{"verified":false}'}]}):
+            with self.assertRaises(RuntimeError):
+                sync.result_json(SimpleNamespace(isError=False, structuredContent=value, content=[]))
+        with self.assertRaises(RuntimeError):
+            sync.validate_snapshot({"schema": 1, "tokens": {}})
+        self.assertEqual(sync.result_json(SimpleNamespace(isError=False,
+            structuredContent={"verified": True, "count": 1}, content=[]))["count"], 1)
+
+
 class SyncTests(unittest.TestCase):
     def setUp(self):
         self.base = sync.load(sync.BASELINE)
