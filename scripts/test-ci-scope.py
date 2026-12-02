@@ -356,6 +356,11 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(ui, {"catalog": BASE})
         self.assertNotIn("custom-product", ui)
 
+    def test_agent_skills_and_unicode_docs_do_not_invalidate(self):
+        for path in (".agents/skills/mobile-ui-ux-designer/scripts/audit_ui.py", "ФУНКЦИОНАЛ_И_ИНТЕРФЕЙС.md"):
+            self.assertEqual(scope.scenario_affected(path, BASE, HEAD), set())
+            self.assertEqual(scope.unit_scenario_affected(path, BASE, HEAD), set())
+
     def test_unknown_migration_remains_full(self):
         self.assertEqual(scope.scenario_affected("supabase/migrations/new.sql", BASE, HEAD), scope.SCENARIOS)
 

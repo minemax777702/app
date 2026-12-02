@@ -11,7 +11,7 @@ import unittest
 LOCAL = frozenset("""
 shopping notifications add custom-product catalog stores store-edit
 store-detail-empty store-product-picker-empty archive statistics stats-filters
-stats-stores stats-products stats-trend theme backup updates
+stats-stores stats-products stats-trend theme backup updates profile-search-settings
 """.split())
 CLOUD = frozenset("""
 welcome registration profile account account-registration login-form authenticated
@@ -22,6 +22,11 @@ store-product-price store-product-picker-no-results store-custom-product store-r
 archive-populated archive-expanded archive-edit archive-product-picker receipt-create
 receipt-print receipt-list receipt-review receipt-missing archive-barcodes receipt-import receipt-create-preview profile-admin-receipt-api statistics-populated
 stats-stores-populated stats-products-populated stats-trend-populated
+admin-users admin-lists admin-catalog-empty admin-catalog-duplicates admin-alias-create
+admin-catalog admin-catalog-duplicates-found admin-alias-edit admin-merge-stores
+admin-merge-stores-conflict admin-merge-products admin-merge-products-preview
+admin-merge-stores-preview admin-merge-products-conflict admin-mcp admin-mcp-fields
+admin-mcp-json admin-mcp-request
 """.split())
 
 
@@ -70,6 +75,14 @@ class RequirementsTests(unittest.TestCase):
         ]:
             self.assertEqual(mode(ref, screens, adaptive), "full")
         self.assertFalse(LOCAL & CLOUD)
+
+    def test_all_registered_beta_scenarios_are_classified(self):
+        import json
+        from pathlib import Path
+        registry = json.loads((Path(__file__).parent.parent / "design/pixso-sync.json").read_text(encoding="utf-8"))
+        registered = {row["screen"] for row in registry["screens"]}
+        self.assertEqual(LOCAL | CLOUD, registered)
+        self.assertEqual(mode("refs/heads/beta", ",".join(sorted(registered))), "slim")
 
     def test_public_key_claims(self):
         import json

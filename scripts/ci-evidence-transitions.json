@@ -1,9 +1,15 @@
 {
   "scripts/ci-scope.py": {
-    "before": "3225ba692f7aa00bc6133a7f70883498d1a9688d",
-    "after": "bc9ce18ddeba9f8f25a918ad01ac6ded38cc8b5a",
+    "before": "bc9ce18ddeba9f8f25a918ad01ac6ded38cc8b5a",
+    "after": "3ca09c0c2bd740ecaba7ce213f1d405cdfe7c4f8",
     "ui": [],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "3225ba692f7aa00bc6133a7f70883498d1a9688d": {
+        "ui": [],
+        "unit": []
+      }
+    }
   },
   "scripts/ci-member-scope.py": {
     "before": null,
@@ -12,10 +18,16 @@
     "unit": []
   },
   "scripts/test-ci-scope.py": {
-    "before": "71d69d7dbd7be38d3c6052194c21fc89a114f5f5",
-    "after": "6354d3971b2fd76d8b878ec5c7834064d6f09ec9",
+    "before": "6354d3971b2fd76d8b878ec5c7834064d6f09ec9",
+    "after": "7665836515d11742f3a9d78fec7c14a0e5a23431",
     "ui": [],
-    "unit": []
+    "unit": [],
+    "alternatives": {
+      "71d69d7dbd7be38d3c6052194c21fc89a114f5f5": {
+        "ui": [],
+        "unit": []
+      }
+    }
   },
   "scripts/ci-ui-dependencies.json": {
     "before": "9bf90e0b11c54ad99742219e82436c3b306efe7c",
@@ -293,11 +305,15 @@
     }
   },
   ".github/workflows/figma-redesign-apk.yml": {
-    "before": "f1cebd923d63b390d87dec280a2c688d9daf7df3",
-    "after": "67ddf81b3b57d1014c0f3b423e3e95a7fb21fb0d",
+    "before": "67ddf81b3b57d1014c0f3b423e3e95a7fb21fb0d",
+    "after": "f437b7e6fed65d2f88d2196e60afd76d4a66dee5",
     "ui": [],
     "unit": [],
     "alternatives": {
+      "f1cebd923d63b390d87dec280a2c688d9daf7df3": {
+        "ui": [],
+        "unit": []
+      },
       "d39308547363b4cf102afb6726a955d99f3ee747": {
         "ui": [],
         "unit": []
@@ -405,16 +421,11 @@
     "unit": []
   },
   "scripts/capture-supabase.py": {
-    "before": "80ccaa0e991c8de6c194031473c5c458493dc99f",
-    "after": "b9d6a85e367cf0e0b01acf057c10fbde3db81b15",
+    "before": "c751226a03592b4f0c7e7d040228dff8952d526d",
+    "after": "845971fcca0039bf4f890fd17758e8ca9fd392e5",
     "ui": [],
     "unit": [],
-    "alternatives": {
-      "6c94d1782ade7a2c6f1bbf3dbfe33a3ce5ab38b2": {
-        "ui": [],
-        "unit": []
-      }
-    }
+    "alternatives": {}
   },
   "app/src/main/java/com/mok/buylist/ui/ShoppingViewModel.kt": {
     "before": "a021bb50c2294bb22dfbb6fabba8b6376232065d",

@@ -20,11 +20,18 @@ if [[ -f "$cache" ]]; then
     # The archive is not needed while the emulator is running.
     rm -f "$cache"
 fi
-# Pull independent images concurrently. CLI remains the authoritative source of
-# images and will fetch anything missing, including after a failed prefetch.
+# Limit simultaneous registry requests and retry temporary EOF failures.
 pull_start=$SECONDS
 if ! awk -v mode="$mode" '$1 == "core" || (mode == "full" && $1 == "full") {print $2}' "$manifest" |
-    xargs -r -P 4 -n 1 bash -c 'docker image inspect "$1" >/dev/null 2>&1 || docker pull "$1" >/dev/null' _; then
+    xargs -r -P 2 -n 1 bash -c '
+        image="$1"
+        docker image inspect "$image" >/dev/null 2>&1 && exit 0
+        for attempt in 1 2 3; do
+            if timeout 90 docker pull "$image" >/dev/null; then exit 0; fi
+            if (( attempt < 3 )); then sleep "$((attempt * 5))"; fi
+        done
+        exit 1
+    ' _; then
     echo "WARNING: Image prefetch incomplete; Supabase CLI will fetch remaining images."
 fi
 echo "Docker image preparation: $((SECONDS-pull_start))s"
@@ -35,17 +42,24 @@ supabase init
 start_stack() {
     supabase start "$@" > "$RUNNER_TEMP/capture-start-private.log"
 }
+start_with_retry() {
+    if start_stack "$@"; then return 0; fi
+    echo "Supabase start failed; retrying the same configuration after 10s."
+    supabase stop --no-backup >/dev/null 2>&1 || true
+    sleep 10
+    start_stack "$@"
+}
 if [[ "$mode" == slim ]]; then
     if ! supabase start --help | grep -q -- '--exclude'; then
         echo "CLI does not advertise --exclude; starting full stack."
-        start_stack
-    elif ! start_stack --exclude studio,postgres-meta,logflare,vector; then
-        echo "Slim stack failed; retrying with clean full stack."
-        supabase stop --no-backup >/dev/null
-        start_stack
+        start_with_retry
+    elif ! start_with_retry --exclude studio,postgres-meta,logflare,vector; then
+        echo "Slim stack failed twice; retrying with clean full stack."
+        supabase stop --no-backup >/dev/null 2>&1 || true
+        start_with_retry
     fi
 else
-    start_stack
+    start_with_retry
 fi
 echo "Supabase ready: $((SECONDS-started))s"
 env_file="$RUNNER_TEMP/capture-env"

@@ -457,7 +457,10 @@ jobs:
         if: steps.supabase-mode.outputs.mode != 'local'
         run: |
           set -euo pipefail
-          timeout 600 bash -c 'until [ -f "$RUNNER_TEMP/capture-db.exit" ]; do sleep 2; done'
+          if ! timeout 900 bash -c 'until [ -f "$RUNNER_TEMP/capture-db.exit" ]; do sleep 2; done'; then
+            cat "$RUNNER_TEMP/capture-db.log" || true
+            exit 1
+          fi
           cat "$RUNNER_TEMP/capture-db.log"
           test "$(cat "$RUNNER_TEMP/capture-db.exit")" = 0
       - name: Capture real release UI

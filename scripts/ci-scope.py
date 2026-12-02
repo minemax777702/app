@@ -64,10 +64,12 @@ def gh(path):
 
 
 def git(*args):
-    return run("git", *args)
+    return run("git", "-c", "core.quotepath=false", *args)
 
 
 def ui_affected(path, migration=False):
+    if path.startswith(".agents/skills/"):
+        return set()
     if path.startswith(TEST) or path.startswith("app/src/androidTest/"):
         return set()
     if path == "scripts/capture-ui.py":
@@ -90,6 +92,8 @@ def ui_affected(path, migration=False):
 
 
 def unit_affected(path, migration=False):
+    if path.startswith(".agents/skills/"):
+        return set()
     if path.startswith(TEST):
         relative = path.removeprefix(TEST)
         group = relative.split("/")[0] if "/" in relative else "root"
@@ -471,6 +475,16 @@ def previous(repo, branch):
                         data = json.loads((Path(tmp) / (kind + "-evidence.json")).read_text())
                         evidence = expand_ui_evidence(data) if kind == "ui" else (
                             data["passed"] if data.get("schema") == 1 else None)
+                        if kind == "ui" and evidence == {}:
+                            # A setup-only failure did not execute a UI assertion.
+                            # Keep searching for actual capture evidence; ancestry and
+                            # dependency checks still apply to every reused scenario.
+                            jobs = gh(f"repos/{repo}/actions/runs/{rid}/jobs")["jobs"]
+                            if any(j["name"] == "ui-handoff" and j.get("conclusion") == "failure"
+                                   and any(s["name"] == "Capture real release UI" and s.get("conclusion") == "skipped"
+                                           for s in j.get("steps", [])) for j in jobs):
+                                print("Skipping setup-only empty UI evidence for run", rid)
+                                continue
                         if isinstance(evidence, dict):
                             # Never fill failed or missing scenarios from older snapshots.
                             target.update(evidence)
