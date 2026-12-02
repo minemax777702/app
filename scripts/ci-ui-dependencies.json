@@ -323,7 +323,9 @@
       "admin-merge-stores",
       "admin-merge-stores-conflict",
       "admin-merge-products",
-      "admin-merge-products-preview"
+      "admin-merge-products-preview",
+      "admin-merge-stores-preview",
+      "admin-merge-products-conflict"
     ],
     "McpDiagnosticPanel.kt": [
       "admin-mcp",

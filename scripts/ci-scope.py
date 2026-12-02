@@ -24,7 +24,7 @@ UI = {
     "archive": "archive archive-populated archive-expanded archive-edit archive-product-picker receipt-create receipt-print receipt-list receipt-review receipt-missing archive-barcodes receipt-import receipt-create-preview".split(),
     "stats": "statistics statistics-populated stats-filters stats-stores stats-products stats-trend stats-stores-populated stats-products-populated stats-trend-populated".split(),
     "profile": "profile theme backup updates security profile-admin-receipt-api".split(),
-    "groups": "authenticated cloud-groups group-detail group-list-edit group-add-member administration admin-user admin-groups group-remove-member-confirm group-create-user admin-users admin-lists admin-catalog-empty admin-catalog-duplicates admin-catalog-structure admin-alias-create admin-catalog admin-catalog-duplicates-found admin-alias-edit admin-merge-stores admin-merge-stores-conflict admin-merge-products admin-merge-products-preview admin-mcp admin-mcp-fields admin-mcp-json admin-mcp-request".split(),
+    "groups": "authenticated cloud-groups group-detail group-list-edit group-add-member administration admin-user admin-groups group-remove-member-confirm group-create-user admin-users admin-lists admin-catalog-empty admin-catalog-duplicates admin-catalog-structure admin-alias-create admin-catalog admin-catalog-duplicates-found admin-alias-edit admin-merge-stores admin-merge-stores-conflict admin-merge-products admin-merge-products-preview admin-merge-stores-preview admin-merge-products-conflict admin-mcp admin-mcp-fields admin-mcp-json admin-mcp-request".split(),
 }
 UNIT = {"root", "data", "sync", "cloud", "ui", "update"}
 BASE = "app/src/main/java/com/mok/buylist/"
@@ -38,7 +38,7 @@ CONFIG_PATH = "scripts/ci-ui-dependencies.json"
 CONFIG = json.loads(Path(__file__).with_name("ci-ui-dependencies.json").read_text(encoding="utf-8"))
 UI_FILES = {name: set(groups) for name, groups in CONFIG["groups"].items()}
 SCENARIOS = {name for names in UI.values() for name in names}
-NEW_SCENARIOS = ["admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"] + ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create"] + ["archive-edit","archive-product-picker","receipt-create","receipt-print","receipt-list","profile-admin-receipt-api","receipt-review","receipt-missing","archive-barcodes","receipt-import","receipt-create-preview"]
+NEW_SCENARIOS = ["admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-merge-stores-preview","admin-merge-products-conflict","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"] + ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create"] + ["archive-edit","archive-product-picker","receipt-create","receipt-print","receipt-list","profile-admin-receipt-api","receipt-review","receipt-missing","archive-barcodes","receipt-import","receipt-create-preview"]
 MEMBER_SPEC = importlib.util.spec_from_file_location("member_scope", Path(__file__).with_name("ci-member-scope.py"))
 MEMBER_SCOPE = importlib.util.module_from_spec(MEMBER_SPEC)
 MEMBER_SPEC.loader.exec_module(MEMBER_SCOPE)
@@ -469,7 +469,8 @@ def plan():
     current = os.environ["GITHUB_SHA"]
     branch = os.environ["GITHUB_REF_NAME"]
     full = branch == "main"
-    themes = ["light"] if branch == "beta" else ["light", "dark"]
+    full_ui_audit = os.getenv("FULL_UI_AUDIT", "").lower() == "true"
+    themes = ["light"] if branch == "beta" and not full_ui_audit else ["light", "dark"]
     registry = json.loads(Path("design/pixso-sync.json").read_text())
     registered = {r["key"] for r in registry["screens"]}
     names = [name for group in UI.values() for name in group]
@@ -481,9 +482,9 @@ def plan():
     except (subprocess.SubprocessError, OSError, ValueError, KeyError):
         old_unit, old_ui = {}, {}
     units, unit_keep = selected(old_unit, UNIT, unit_scenario_affected, current, full)
-    screens, ui_keep = selected(old_ui, SCENARIOS, scenario_affected, current, full)
+    screens, ui_keep = selected(old_ui, SCENARIOS, scenario_affected, current, full or full_ui_audit)
     groups = sorted(group for group, names in UI.items() if set(names) & set(screens))
-    result = {"commit": current, "full": full, "capture_themes": themes, "unit": units, "ui": groups, "screens": screens,
+    result = {"commit": current, "full": full, "full_ui_audit": full_ui_audit, "capture_themes": themes, "unit": units, "ui": groups, "screens": screens,
               "unit_keep": unit_keep, "ui_keep": ui_keep}
     write("ci-plan.json", result)
     print(json.dumps(result, ensure_ascii=False))
@@ -557,7 +558,7 @@ def unit(plan):
 
 def verify_ui(plan):
     themes = plan["capture_themes"]
-    expected_themes = ["light"] if os.environ.get("GITHUB_REF_NAME") == "beta" and not plan["full"] else ["light", "dark"]
+    expected_themes = ["light"] if os.environ.get("GITHUB_REF_NAME") == "beta" and not plan["full"] and not plan.get("full_ui_audit") else ["light", "dark"]
     if themes != expected_themes:
         raise RuntimeError("Unexpected capture theme policy")
     root = Path("ui-handoff")
@@ -601,7 +602,7 @@ def verify_ui(plan):
                 and {(row["theme"], row["screen"]) for row in manifest["screens"]} ==
                     {(theme, screen) for theme in themes for screen in plan["screens"]}
                 and len(manifest["screens"]) == len(themes) * len(plan["screens"]))
-    if plan["full"]:
+    if plan["full"] or plan.get("full_ui_audit"):
         complete = gate.check(registry, manifest, root, plan["commit"], len(SCENARIOS) * 2)
         errors.extend(complete["errors"])
     if not scope_ok:

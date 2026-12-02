@@ -183,16 +183,36 @@ plan_file = Path(os.environ.get("GITHUB_WORKSPACE", ".")) / "ci-plan.json"
 selected = set(json.loads(plan_file.read_text(encoding="utf-8"))["screens"]) if plan_file.is_file() else set(filter(None, os.getenv("CAPTURE_SCREENS", "").split(",")))
 if selected & {"admin-catalog", "admin-catalog-duplicates-found", "admin-alias-edit",
                "admin-merge-stores", "admin-merge-stores-conflict",
-               "admin-merge-products", "admin-merge-products-preview"}:
+               "admin-merge-products", "admin-merge-products-preview", "admin-merge-stores-preview", "admin-merge-products-conflict"}:
     demo_stores = sorted([(uid(), "Альфа М"), (uid(), "КБ")])
     demo_products = sorted([(uid(), "Тестовый товар"), (uid(), "Тестовый товар")])
-    demo_links = sorted((store_id, "custom:" + product_id, 1000 if name == "Альфа М" else 1200)
-                        for store_id, name in demo_stores for product_id, _ in demo_products)
+    demo_links = [(store_id, "custom:" + product_id, 1000 if name == "Альфа М" else 1200)
+                  for store_id, name in demo_stores for product_id, _ in demo_products]
+    product_prices = {ident: 1000 for ident, _ in demo_products}
+    # Independent duplicate groups preserve the original conflict/preview cases.
+    # Names sort after the original Russian groups; new routes select by ASCII search.
+    if selected & {"admin-merge-stores-preview", "admin-merge-products-conflict"}:
+        preview_stores = [
+            ("00000000-0000-4000-8000-000000000101", "Я StorePreview"),
+            ("00000000-0000-4000-8000-000000000102", "Я-StorePreview"),
+        ]
+        conflict_products = [
+            ("00000000-0000-4000-8000-000001a2b3c4", "Я ProductConflict"),
+            ("00000000-0000-4000-8000-000005d6e7f8", "Я ProductConflict"),
+        ]
+        demo_stores += preview_stores
+        demo_products += conflict_products
+        product_prices.update({conflict_products[0][0]: 1000, conflict_products[1][0]: 1200})
+        demo_links += [(store_id, "custom:" + product_id, 1000)
+                       for store_id, _ in preview_stores for product_id, _ in conflict_products]
+    demo_stores.sort()
+    demo_products.sort()
+    demo_links.sort()
     b = bytearray([14])
     for _ in range(9): n(0)
     n(len(demo_products))
     for ident, name in demo_products:
-        s(ident); s(name); s(""); n(now); b.append(0); n(1000); b.append(0)
+        s(ident); s(name); s(""); n(now); b.append(0); n(product_prices[ident]); b.append(0)
     n(len(demo_stores))
     for ident, name in demo_stores:
         s(ident); s(name); s(name.lower()); n(now); b.append(0)
@@ -204,7 +224,7 @@ if selected & {"admin-catalog", "admin-catalog-duplicates-found", "admin-alias-e
     encoded = base64.b64encode(zlib.compress(b, 0)).decode()
     rows = {
         "products": [dict(product_key="custom:"+ident, name=name, weighted=False, image="", pack="",
-                          estimated_price_kopecks=1000, updated_at_ms=now, deleted=False) for ident,name in demo_products],
+                          estimated_price_kopecks=product_prices[ident], updated_at_ms=now, deleted=False) for ident,name in demo_products],
         "stores": [dict(store_id=ident, name=name, name_key=name.lower(), updated_at_ms=now, deleted=False)
                    for ident,name in demo_stores],
         "claims": [],
@@ -224,7 +244,7 @@ if selected & {"admin-catalog", "admin-catalog-duplicates-found", "admin-alias-e
     sql("insert into public.store_aliases(alias_key,store_id) values('тестовый продавец',"+quote(store_id)+")")
     response = catalog_rpc(token, "read_catalog_hybrid", dict(since_revision=-1, since_digest=""))
     assert response["mode"] == "rows" and response["revision"] == 3
-    assert len(response["rows"]["products"]) == 2 and len(response["rows"]["links"]) == 4
+    assert len(response["rows"]["products"]) == len(demo_products) and len(response["rows"]["links"]) == len(demo_links)
     aliases = read("/rest/v1/store_aliases?select=alias_key,store_id",token)
     assert any(a["alias_key"]=="тестовый продавец" and a["store_id"]==store_id for a in aliases)
     print("Isolated catalog administration fixtures verified")

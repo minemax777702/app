@@ -19,11 +19,13 @@ records = []
 theme = "light"
 SELECTED = set(filter(None, os.getenv("CAPTURE_SCREENS", "").split(","))) or None
 AUTHENTICATED = set()
-ADMIN_CAPTURE_SCENARIOS = ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create","admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"]
+ADMIN_CAPTURE_SCENARIOS = ["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create","admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-merge-stores-preview","admin-merge-products-conflict","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"]
 
 
 def capture_themes():
     # Beta and isolated UI refactor: light is canonical for fast iteration.
+    if os.getenv("FULL_UI_AUDIT", "").lower() == "true":
+        return ("light", "dark")
     return ("light",) if os.getenv("GITHUB_REF_NAME") in {"beta", "refactor/ui-unification"} else ("light", "dark")
 
 def wants(*names):
@@ -619,6 +621,13 @@ def capture_admin_scenario(name):
             if name == "admin-catalog-duplicates-found":
                 return capture_exact(name, ("Поиск дубликатов", "Тестовый товар", "Объединить товары"))
             stores = name.startswith("admin-merge-stores")
+            query = {"admin-merge-stores-preview": "StorePreview", "admin-merge-products-conflict": "ProductConflict"}.get(name)
+            if query:
+                if not fill_field(0, query) or not wait_visible(query):
+                    return fixture_failure(name, "Specific merge fixture not found")
+                shell("input", "keyevent", "KEYCODE_ENTER")
+                if not wait_visible("Я " + query, attempts=16):
+                    return fixture_failure(name, "Specific duplicate group not visible")
             title = "Объединить магазины" if stores else "Объединить товары"
             target = "Перенести в" if stores else "Основной товар"
             if scroll_until_visible(title) and tap_action(title) and wait_visible("Проверить"):
@@ -626,10 +635,18 @@ def capture_admin_scenario(name):
                     return capture_exact(name, (title, "Перенести из", target, "Проверить"))
                 # Preview is read-only. Never confirm the actual merge.
                 if tap_action("Проверить"):
-                    expected = ("Разные цены. Сначала устраните конфликт:" if stores else
-                                "Связей магазинов: 2 · Штрихкодов: 0")
-                    if wait_visible(expected, attempts=24):
-                        return capture_exact(name, (title, expected, "Объединить"))
+                    expected = {
+                        "admin-merge-stores-conflict": ("Связей для переноса: 2", "Разные цены. Сначала устраните конфликт:"),
+                        "admin-merge-stores-preview": ("Связей для переноса: 2",),
+                        "admin-merge-products-preview": ("Связей магазинов: 2 · Штрихкодов: 0",),
+                        "admin-merge-products-conflict": ("Связей магазинов: 2 · Штрихкодов: 0", "Разные базовые цены"),
+                    }[name]
+                    if wait_visible(expected[-1], attempts=24) and wait_visible("Объединить"):
+                        _, root = hierarchy()
+                        enabled = action_target(root, "Объединить") is not None
+                        if enabled != name.endswith("-preview"):
+                            return fixture_failure(name, "Merge confirmation enabled state mismatch")
+                        return capture_exact(name, (title, *expected, "Объединить"))
     fixture_failure(name, "Administrative capture context unavailable")
 
 

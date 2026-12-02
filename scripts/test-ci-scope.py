@@ -40,7 +40,7 @@ class ScopeTests(unittest.TestCase):
         self.assertTrue(new <= set(scope.CONFIG["domains"]["archive_write"]["ui"]))
 
     def test_new_admin_routes_match_registry_and_auth_scope(self):
-        admin = set(["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create","admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"])
+        admin = set(["admin-users","admin-lists","admin-catalog-empty","admin-catalog-duplicates","admin-catalog-structure","admin-alias-create","admin-catalog","admin-catalog-duplicates-found","admin-alias-edit","admin-merge-stores","admin-merge-stores-conflict","admin-merge-products","admin-merge-products-preview","admin-merge-stores-preview","admin-merge-products-conflict","admin-mcp","admin-mcp-fields","admin-mcp-json","admin-mcp-request"])
         self.assertTrue(admin <= scope.SCENARIOS and admin <= scope.AUTH and admin <= set(scope.NEW_SCENARIOS))
         registry = json.loads((Path(__file__).parent.parent / 'design/pixso-sync.json').read_text(encoding='utf-8'))
         self.assertEqual({row['key'] for row in registry['screens']}, {theme+'/'+name for theme in ('light', 'dark') for name in scope.SCENARIOS})

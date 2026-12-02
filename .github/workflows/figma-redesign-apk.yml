@@ -26,9 +26,16 @@ on:
         options: [off, preview, cleanup]
         default: 'off'
       adaptive_audit:
-        description: 'Also capture small screens, large fonts and keyboard (beta only)'
+        description: 'Also capture small screens, large fonts and keyboard'
         type: boolean
         default: false
+      full_ui_audit:
+        description: 'Capture all registered scenarios in Light and Dark without publishing'
+        type: boolean
+        default: false
+
+env:
+  FULL_UI_AUDIT: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_ui_audit) || contains(github.event.head_commit.message, '[ui-audit]') }}
 
 permissions:
   contents: read
@@ -296,9 +303,9 @@ jobs:
       contents: read
       actions: read
     needs: [scope, build]
-    if: ${{ needs.scope.result == 'success' && needs.build.result == 'success' && (needs.scope.outputs.ui_required == 'true' || (github.event_name == 'workflow_dispatch' && inputs.adaptive_audit)) }}
+    if: ${{ needs.scope.result == 'success' && needs.build.result == 'success' && (needs.scope.outputs.ui_required == 'true' || ((github.event_name == 'workflow_dispatch' && inputs.adaptive_audit) || contains(github.event.head_commit.message, '[ui-audit]'))) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.adaptive_audit && 60 || 35 }}
+    timeout-minutes: ${{ (inputs.full_ui_audit || contains(github.event.head_commit.message, '[ui-audit]')) && 120 || inputs.adaptive_audit && 60 || 35 }}
     env:
       ROOM_MIGRATION_CHECK: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.candidate)) || contains(github.event.head_commit.message, '[release]') || contains(github.event.head_commit.message, '[beta-candidate]') }}
     concurrency:
@@ -315,7 +322,7 @@ jobs:
         id: supabase-mode
         env:
           CAPTURE_SCREENS: ${{ needs.scope.outputs.screens }}
-          ADAPTIVE_AUDIT: ${{ github.event_name == 'workflow_dispatch' && inputs.adaptive_audit }}
+          ADAPTIVE_AUDIT: ${{ (github.event_name == 'workflow_dispatch' && inputs.adaptive_audit) || contains(github.event.head_commit.message, '[ui-audit]') }}
         run: |
           mode="$(python3 scripts/capture-supabase.py mode)"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
@@ -454,7 +461,7 @@ jobs:
         env:
           CAPTURE_VERSION: ${{ needs.build.outputs.version || format('beta-ui-{0}', github.run_number) }}
           CAPTURE_SCREENS: ${{ needs.scope.outputs.screens }}
-          ADAPTIVE_AUDIT: ${{ github.event_name == 'workflow_dispatch' && inputs.adaptive_audit }}
+          ADAPTIVE_AUDIT: ${{ (github.event_name == 'workflow_dispatch' && inputs.adaptive_audit) || contains(github.event.head_commit.message, '[ui-audit]') }}
         with:
           api-level: 35
           target: google_apis
@@ -493,7 +500,7 @@ jobs:
           path: ${{ runner.temp }}/capture-docker-cache/postgres.tar.zst
           key: ${{ steps.postgres-cache.outputs.cache-primary-key }}
       - name: Upload adaptive UI audit
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.adaptive_audit }}
+        if: ${{ always() && (github.event_name == 'workflow_dispatch' && inputs.adaptive_audit) || contains(github.event.head_commit.message, '[ui-audit]') }}
         uses: actions/upload-artifact@v6
         with:
           name: fresh-cut-adaptive-ui-audit
