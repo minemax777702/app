@@ -19,7 +19,7 @@ cloud-groups group-detail group-list-edit group-remove-member-confirm group-add-
 group-create-user administration admin-user admin-groups security shopping-populated
 notifications-populated catalog-populated product-detail store-detail store-product-picker
 store-product-price store-product-picker-no-results store-custom-product store-remove-product
-archive-populated archive-expanded archive-edit archive-product-picker receipt-create
+archive-populated archive-expanded archive-edit archive-purchase-edit archive-product-picker receipt-create
 receipt-print receipt-list receipt-review receipt-missing archive-barcodes receipt-import receipt-create-preview profile-admin-receipt-api statistics-populated
 stats-stores-populated stats-products-populated stats-trend-populated
 admin-users admin-lists admin-catalog-empty admin-catalog-duplicates admin-alias-create

@@ -421,11 +421,16 @@
     "unit": []
   },
   "scripts/capture-supabase.py": {
-    "before": "c751226a03592b4f0c7e7d040228dff8952d526d",
-    "after": "845971fcca0039bf4f890fd17758e8ca9fd392e5",
+    "before": "845971fcca0039bf4f890fd17758e8ca9fd392e5",
+    "after": "fc68eb24c23fd64ca4dffdce803e449de92911f6",
     "ui": [],
     "unit": [],
-    "alternatives": {}
+    "alternatives": {
+      "c751226a03592b4f0c7e7d040228dff8952d526d": {
+        "ui": [],
+        "unit": []
+      }
+    }
   },
   "app/src/main/java/com/mok/buylist/ui/ShoppingViewModel.kt": {
     "before": "a021bb50c2294bb22dfbb6fabba8b6376232065d",
