@@ -5,6 +5,8 @@ import com.mok.buylist.data.nameKeyOf
 import com.mok.buylist.data.matchesProductSearch
 import com.mok.buylist.data.isBarcodeSearch
 import com.mok.buylist.data.productSearchRank
+import com.mok.buylist.data.mergeLentaDetails
+import com.mok.buylist.data.parsePriceKopecks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -82,8 +84,18 @@ internal class LentaSearchController(
             val current = state.value
             val newlySaved = current.online.filter { it.id in newSavedIds }
             if (!onlineOnly) serverMatchedSavedIds.addAll(newlySaved.map { it.id })
+            val live = (current.local.filter { it.id in serverMatchedSavedIds } + newlySaved)
+                .associateBy { it.id }
+            val refreshed = (local + newlySaved).distinctBy { it.id }.map { stored ->
+                val offer = live[stored.id]
+                if (offer != null && offer.address == address &&
+                    offer.channel == "locc" && parsePriceKopecks(offer.price) != null &&
+                    offer.fetchedAt >= stored.fetchedAt)
+                    mergeLentaDetails(stored, offer, updatePrice = true)
+                else stored
+            }
             state.value = current.copy(
-                local = if (onlineOnly) local else (local + newlySaved).distinctBy { it.id },
+                local = if (onlineOnly) local else refreshed,
                 online = current.online.filterNot { it.id in newSavedIds },
             )
             return

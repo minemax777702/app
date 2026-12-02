@@ -10,6 +10,26 @@ import org.junit.Test
 class LentaSearchControllerTest {
     private fun product(id: Long, name: String) = LentaProduct(id, name, "", "", "1", "card", "", "address", storeId = 7)
 
+    @Test fun liveCardPriceSurvivesOlderRoomEmission() = runBlocking {
+        val saved = product(7, "Колбаса 400г").copy(price = "329.99", priceType = "regular",
+            fetchedAt = 10, channel = "locc")
+        val fresh = saved.copy(price = "249.99", priceType = "card", fetchedAt = 20)
+        val controller = LentaSearchController({ _, _, page, _ ->
+            if (page == 1) listOf(fresh) else emptyList()
+        }, this)
+        controller.update("колбаса", "address", listOf(saved), false, autoSearch = true)
+        controller.searchOnline()
+        delay(400)
+        assertEquals("249.99", controller.state.value.local.single().price)
+        controller.update("колбаса", "address", listOf(saved), false, autoSearch = true)
+        val displayed = controller.state.value.local.single()
+        assertEquals("249.99", displayed.price)
+        assertEquals("card", displayed.priceType)
+        val row = ProductSearchRow.lenta(displayed, searchCatalogPrice(displayed, "address"))
+        assertEquals(24999L, row.price)
+        assertEquals("624,98 ₽/кг", row.normalized?.label())
+    }
+
     @Test fun ownLocalMatchesDeferOnlineSearchUntilRequested() = runBlocking {
         var requests = 0
         val controller = LentaSearchController({ _, _, _, _ -> requests++; emptyList() }, this)
