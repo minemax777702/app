@@ -16,7 +16,7 @@ on:
       - "scripts/cache-manager.py"
       - "scripts/prepare-capture-supabase.sh"
       - ".github/workflows/figma-redesign-apk.yml"
-      - "docs/MULTI_CATALOG_IMPLEMENTATION.md"
+      - "docs/ARCHITECTURE.md"
       - ".github/workflows/multi-catalog-checks.yml"
   workflow_dispatch:
 
