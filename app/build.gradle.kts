@@ -22,6 +22,9 @@ val appVersionName = providers.environmentVariable("BUYLIST_VERSION_NAME").orEls
 
 android {
     namespace = "com.mok.buylist"
+    // The release gate runs migration tests on the isolated capture APK.
+    testBuildType = if (providers.gradleProperty("buylist.roomMigrationCheck").orNull == "true") "uiCapture" else "debug"
+    sourceSets.getByName("androidTest").assets.srcDir("schemas")
     compileSdk {
         version = release(37)
     }
