@@ -9,6 +9,13 @@ class ProductFamilyCandidateTest {
             productFamilyCandidate("Колбаса вареная ВЯЗАНКА Молокуша, 450г"))
         assertNotNull(productFamilyCandidate("Колбаса Вязанка Молокуша вареная 400г"))
     }
+    @Test fun twoWordBrandAndProductNamesAreSuggested() {
+        val one = productFamilyCandidate("Квас Очаковский 1л")
+        assertNotNull(one)
+        assertEquals(one, productFamilyCandidate("Очаковский квас 2л"))
+        assertNotEquals(one, productFamilyCandidate("Квас другой 2л"))
+        assertNull(productFamilyCandidate("Квас 1л"))
+    }
     @Test fun flavourAndFatContentRemainDistinct() {
         assertNotEquals(productFamilyCandidate("Йогурт Бренд клубничный 400г"),
             productFamilyCandidate("Йогурт Бренд ванильный 450г"))
