@@ -6,7 +6,7 @@ Android-приложение покупок, групповых и личных 
 
 - `data/AppDatabase.kt`, `Entities.kt`, `ShoppingDao.kt`, `ShoppingRepository.kt` — Room, миграции 1→26, локальные действия, покупки и архив. Не применять destructive migration.
 - `cloud/SupabaseCloud.kt` — авторизация, сессии, рабочие области и списки, синхронизация, offline-повтор операций; `CloudPasskeys.kt` — passkeys.
-- `cloud/CatalogProjection.kt`, `CatalogRelational.kt`, `CatalogWireFeed.kt` — проекция, wire metadata, CAS и проверка целостности общего каталога. V2 подготовлен, production остаётся legacy до контролируемого переключения.
+- `cloud/CatalogProjection.kt`, `CatalogRelational.kt`, `CatalogWireFeed.kt` — проекция, wire metadata, CAS и проверка целостности общего каталога. V2 активирован в production 02.12.2026 (ревизия 16); прежний снимок сохранён в закрытом резерве.
 - `sync/SharedCatalog.kt`, `data/SharedCatalog.kt`, `CatalogIdentity.kt`, `CatalogRedirects.kt`, `ProductMergePlan.kt`, `StoreMergePlan.kt` — сходимость, стабильные идентификаторы, штрихкоды, объединения и запрет возрождения удалённых записей.
 - `data/LentaCatalog.kt` — внешний каталог Ленты. `StoreProduct.kt`, `StorePriceHistory.kt`, `ShoppingTotals.kt` — цены в копейках, связи магазина и товара, итог покупки.
 - `data/ReceiptApi.kt`, `ReceiptNormalization.kt`, `ReceiptImport.kt`, `ReceiptArchiveImport.kt`, `ReceiptAttachments.kt` — работа с чеками; секрет API защищён сервером.
@@ -21,5 +21,5 @@ Android-приложение покупок, групповых и личных 
 - `app/src/test/` — JVM, кодеки, конфликты, расчёты и каталог.
 - `app/src/androidTest/` — Room и два локальных репозитория; для изолированных миграционных проверок использовать `-Pbuylist.roomMigrationCheck=true`.
 - Экспорт Room хранится в `app/schemas/`. В beta на момент актуализации схема v26, последний отслеживаемый JSON v24; v25/v26 необходимо получить от KSP реальной сборки и проверить.
-- Подписанная APK — только CI с постоянным ключом. Beta обычно проверяет изменившиеся сценарии Light; Stable — все JVM и обе темы.
-- Перед V2 cutover: новая APK на всех клиентах, проверка legacy/rows, резервный снимок, физические устройства. См. `docs/RELEASE_READINESS.md` и `design/UI_UNIFICATION.md`.
+- Подписанная APK — только CI с постоянным ключом. Beta обычно проверяет изменившиеся сценарии Light; Stable — все JVM и Light.
+- После V2 cutover: обновить все APK, проверить физические устройства, затем убрать legacy код. Не восстанавливать устаревший снимок после новых записей. См. `docs/RELEASE_READINESS.md` и `design/UI_UNIFICATION.md`.
