@@ -11,8 +11,9 @@ internal fun productFamilyCandidate(name: String): String? {
         Regex("""\d\s*[xх×*]|[xх×*]\s*\d""").containsMatchIn(lower)) return null
     val tokens = lower.replaceRange(matches.single().range, " ")
         .split(Regex("""[^\p{L}\p{N}%]+""")).filter { it.isNotBlank() }
-    // Require multiple identifying tokens. No fuzzy similarity or automatic merging.
-    return tokens.takeIf { it.size >= 3 }?.sorted()?.joinToString(" ")
+    // Two identifying tokens cover brand + product (e.g. Квас Очаковский).
+    // Suggestions require confirmation; never group a single generic word.
+    return tokens.takeIf { it.size >= 2 }?.sorted()?.joinToString(" ")
 }
 
 internal fun productFamilyCandidates(rows: List<ProductSearchRow>): Map<String, List<ProductSearchRow>> =
