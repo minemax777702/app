@@ -173,7 +173,7 @@ def main(apply):
     deleted = 0
     retired_deleted = 0
     retired_bytes = 0
-    if apply and removals:
+    if apply:
         # Re-read before deletion, so a recently restored entry or a new
         # build is not removed based on the earlier snapshot.
         current = collect(repo)
