@@ -373,7 +373,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 }) { Text("Разгруппировать") }
             } else {
                 SheetActionButton(onClick = {
-                    confirmedFamilies = confirmProductFamily(confirmedFamilies, familyRows.map { it.key }.toSet())
+                    val members = familyRows.map { it.key }.toSet()
+                    if (members.size < 2) return@SheetActionButton
+                    confirmedFamilies = confirmProductFamily(confirmedFamilies, members)
                     familyPreferences.save(confirmedFamilies)
                     selectedFamily = null
                 }) { Text("Объединить варианты") }
