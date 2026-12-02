@@ -1,4 +1,4 @@
-name: Multi-catalog Android checks
+name: Проверки Android и Supabase
 
 on:
   pull_request:

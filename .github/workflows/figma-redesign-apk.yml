@@ -1,4 +1,4 @@
-name: FRESH CUT APK
+name: Сборка, тесты и выпуск APK
 
 on:
   push:

@@ -29,7 +29,7 @@ JDK 25 (gradle/gradle-daemon-jvm.properties), Android SDK 37, Gradle Wrapper и�
 
 ### Запуск
 
-В GitHub Actions открыть FRESH CUT APK, выбрать beta и Run workflow. При наличии gh CLI и полномочий:
+В GitHub Actions открыть Сборка, тесты и выпуск APK, выбрать beta и Run workflow. При наличии gh CLI и полномочий:
 
 - Кандидат: gh workflow run figma-redesign-apk.yml --ref beta -f publish=false -f candidate=true
 - Beta-релиз: gh workflow run figma-redesign-apk.yml --ref beta -f publish=true

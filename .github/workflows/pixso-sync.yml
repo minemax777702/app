@@ -1,4 +1,4 @@
-name: Pixso bidirectional sync
+name: Синхронизация дизайна Pixso
 
 on:
   push:

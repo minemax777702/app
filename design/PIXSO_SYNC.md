@@ -32,7 +32,7 @@ Workflow pixso-sync.yml: push beta для UI/ресурсов/реестра и 
 
 ## Проверка Android
 
-Получить свежий fresh-cut-ui-handoff / pixso-sync-input из FRESH CUT APK. Проверить commit, manifest, coverage_complete, сценарии, PNG-хеши, XML и layout.json; сравнить с актуальными живыми фреймами. В delta использовать доказательства неизменённых сценариев только из валидной цепочки. Отсутствие снимка в текущем scope не означает удаление экрана. Если нет нужного baseline, запустить полный Light capture (publish=false). Adaptive/IME — отдельная диагностика.
+Получить свежий fresh-cut-ui-handoff / pixso-sync-input из Сборка, тесты и выпуск APK. Проверить commit, manifest, coverage_complete, сценарии, PNG-хеши, XML и layout.json; сравнить с актуальными живыми фреймами. В delta использовать доказательства неизменённых сценариев только из валидной цепочки. Отсутствие снимка в текущем scope не означает удаление экрана. Если нет нужного baseline, запустить полный Light capture (publish=false). Adaptive/IME — отдельная диагностика.
 
 Обновить pixso-sync.json, при необходимости scripts/capture-ui.py, фикстуры и ci-ui-dependencies.json. Для нового состояния регистрировать оба ключа тем, при текстовой правке использовать существующий target. Ставить verified только для реально проверенного состояния с доказательствами, не после одного CI.
 
