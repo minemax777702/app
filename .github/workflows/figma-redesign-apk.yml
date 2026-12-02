@@ -259,8 +259,8 @@ jobs:
           path: release
       - name: Publish signed APK to GitHub Releases
         env:
-          GH_TOKEN: ${{ needs.build.outputs.channel == 'beta' && secrets.BUYLIST_RELEASE_TOKEN || github.token }}
-          BETA_RELEASE_TOKEN_CONFIGURED: ${{ secrets.BUYLIST_RELEASE_TOKEN != '' }}
+          GH_TOKEN: ${{ needs.build.outputs.channel == 'beta' && (secrets.RELEASE_PAT || secrets.BUYLIST_RELEASE_TOKEN) || github.token }}
+          BETA_RELEASE_TOKEN_CONFIGURED: ${{ secrets.RELEASE_PAT != '' || secrets.BUYLIST_RELEASE_TOKEN != '' }}
           TAG: ${{ needs.build.outputs.tag }}
           VERSION: ${{ needs.build.outputs.version }}
           CHANNEL: ${{ needs.build.outputs.channel }}
@@ -271,7 +271,7 @@ jobs:
           # A beta commit may modify workflow files relative to the default branch.
           # The built-in GITHUB_TOKEN cannot grant Workflows: write.
           if [[ "$CHANNEL" == "beta" && "$BETA_RELEASE_TOKEN_CONFIGURED" != "true" ]]; then
-            echo "::error::Configure repository Actions secret BUYLIST_RELEASE_TOKEN with Contents and Workflows read/write permissions for this repository. Signed APK remains available as fresh-cut-release."
+            echo "::error::Configure repository Actions secret RELEASE_PAT (or BUYLIST_RELEASE_TOKEN) with Contents and Workflows read/write permissions for this repository. Signed APK remains available as fresh-cut-release."
             exit 1
           fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -294,7 +294,7 @@ jobs:
         if: needs.build.outputs.channel == 'beta'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TOKEN: ${{ secrets.BUYLIST_RELEASE_TOKEN }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_PAT || secrets.BUYLIST_RELEASE_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
