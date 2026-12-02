@@ -21,9 +21,9 @@ on:
         type: boolean
         default: false
       cache_only:
-        description: 'Cache Manager only (preview or cleanup; no APK build)'
+        description: 'Maintenance only (preview, cache cleanup or bulk workflow history; no APK build)'
         type: choice
-        options: [off, preview, cleanup]
+        options: [off, preview, cleanup, history]
         default: 'off'
       adaptive_audit:
         description: 'Optional dedicated adaptive/keyboard audit; off for normal builds'
@@ -42,12 +42,12 @@ permissions:
   actions: read
 
 concurrency:
-  group: fresh-cut-workflow-${{ github.ref }}
+  group: fresh-cut-workflow-${{ github.ref }}-${{ ((github.event_name == 'workflow_dispatch' && inputs.cache_only == 'history') || contains(github.event.head_commit.message, '[history-cleanup]')) && 'history' || 'build' }}
   cancel-in-progress: true
 
 jobs:
   scope:
-    if: github.event_name != 'workflow_dispatch' || inputs.cache_only == 'off' || inputs.cache_only == ''
+    if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.cache_only == 'history') || contains(github.event.head_commit.message, '[history-cleanup]')) && (github.event_name != 'workflow_dispatch' || inputs.cache_only == 'off' || inputs.cache_only == '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -565,8 +565,8 @@ jobs:
       actions: write
       pull-requests: read
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
+    timeout-minutes: ${{ ((github.event_name == 'workflow_dispatch' && inputs.cache_only == 'history') || contains(github.event.head_commit.message, '[history-cleanup]')) && 140 || 5 }}
+    continue-on-error: ${{ !((github.event_name == 'workflow_dispatch' && inputs.cache_only == 'history') || contains(github.event.head_commit.message, '[history-cleanup]')) }}
     concurrency:
       group: repository-cache-manager
       cancel-in-progress: false
@@ -580,9 +580,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CACHE_ONLY: ${{ inputs.cache_only }}
+          HISTORY_BULK: ${{ (github.event_name == 'workflow_dispatch' && inputs.cache_only == 'history') || contains(github.event.head_commit.message, '[history-cleanup]') }}
         run: |
-          if [[ "$CACHE_ONLY" == preview ]]; then
+          if [[ "$HISTORY_BULK" == true ]]; then
+            python3 scripts/cache-manager.py --history-bulk --apply
+          elif [[ "$CACHE_ONLY" == preview ]]; then
             python3 scripts/cache-manager.py
+            python3 scripts/cache-manager.py --history
           else
             python3 scripts/cache-manager.py --apply
+            python3 scripts/cache-manager.py --history --apply
           fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Repository cache retention; never deletes artifacts or releases."""
+"""Repository cache and workflow history retention; never deletes releases."""
 import argparse
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import unittest
 
 GB = 1_000_000_000
@@ -204,7 +205,151 @@ def main(apply):
             file.write(output)
 
 
+# Keep CI evidence, visual baselines and recent successful diagnostic runs.
+HISTORY_KEEP = {
+    ("figma-redesign-apk.yml", "beta"): 30,
+    ("figma-redesign-apk.yml", "main"): 30,
+    ("pixso-sync.yml", "beta"): 10,
+    ("pixso-sync.yml", "main"): 10,
+    ("multi-catalog-checks.yml", "beta"): 10,
+    ("multi-catalog-checks.yml", "main"): 10,
+}
+LEGACY_EVIDENCE_RUN = 46170249896
+HISTORY_GRACE = timedelta(hours=1)
+RATE_RESERVE = 150
+
+
+def history_plan(runs, branches, now, current_run=None):
+    protected = {LEGACY_EVIDENCE_RUN, current_run}
+    groups = defaultdict(list)
+    for row in runs:
+        if row.get("status") != "completed":
+            protected.add(row["id"])
+            continue
+        if not row.get("updated_at") or now - timestamp(row["updated_at"]) < HISTORY_GRACE:
+            protected.add(row["id"])
+        path = row.get("path", "").split("@", 1)[0].rsplit("/", 1)[-1]
+        branch = row.get("head_branch")
+        key = (path, branch)
+        if key in HISTORY_KEEP:
+            groups[key].append(row)
+        elif branch in branches and branch not in {"main", "beta"}:
+            # Unknown live development branches are not approved for deletion.
+            protected.add(row["id"])
+        elif not path or not branch:
+            protected.add(row["id"])
+    for key, group in groups.items():
+        ordered = sorted(group, key=lambda row: (timestamp(row["created_at"]), row["id"]), reverse=True)
+        protected.update(row["id"] for row in ordered[:HISTORY_KEEP[key]])
+        last_success = next((row for row in ordered if row.get("conclusion") == "success"), None)
+        if last_success:
+            protected.add(last_success["id"])
+    return sorted((row for row in runs if row["id"] not in protected and row.get("status") == "completed"),
+                  key=lambda row: (timestamp(row["created_at"]), row["id"]))
+
+
+def history_inventory(repo):
+    pages = api(repo, "actions/runs?per_page=100", paginate=True)
+    by_id = {row["id"]: row for page in pages for row in page["workflow_runs"]}
+    if not pages or len(by_id) < max(page["total_count"] for page in pages):
+        raise RuntimeError("Run inventory changed during pagination; no history deleted")
+    return list(by_id.values())
+
+
+def active_run_ids(repo):
+    # Unfiltered inventory avoids the 1000-result cap on filtered histories.
+    return {row["id"] for row in history_inventory(repo) if row.get("status") != "completed"}
+
+
+def rate_budget():
+    data = json.loads(subprocess.check_output(["gh", "api", "rate_limit"], text=True))["resources"]["core"]
+    return int(data["remaining"]), int(data["reset"])
+
+
+def history_cleanup(apply, bulk=False):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    runs = history_inventory(repo)
+    branches = {row["name"] for page in api(repo, "branches?per_page=100", paginate=True) for row in page}
+    current = int(os.getenv("GITHUB_RUN_ID", "0"))
+    candidates = history_plan(runs, branches, datetime.now(timezone.utc), current)
+    selected = candidates if bulk else candidates[:20]
+    print(f"Workflow history: {len(runs)} total, {len(candidates)} eligible, {len(selected)} selected", flush=True)
+    deleted = 0
+    skipped = 0
+    deadline = time.monotonic() + (130 * 60 if bulk else 120)
+    if apply:
+        # Serial requests with rate reserve; no parallel destructive requests.
+        for start in range(0, len(selected), 20):
+            if time.monotonic() >= deadline:
+                break
+            batch = selected[start:start + 20]
+            remaining, reset = rate_budget()
+            # Budget for fresh status checks and deletion, plus concurrent CI.
+            required = RATE_RESERVE + 2 * len(batch)
+            if remaining < required:
+                if not bulk:
+                    break
+                delay = max(60, reset - int(time.time()) + 5)
+                if time.monotonic() + delay >= deadline:
+                    break
+                print(f"API budget low ({remaining}); waiting for rate reset", flush=True)
+                time.sleep(delay)
+                remaining, _ = rate_budget()
+                if remaining < required:
+                    break
+            for row in batch:
+                if time.monotonic() >= deadline:
+                    break
+                rid = int(row["id"])
+                try:
+                    latest = api(repo, f"actions/runs/{rid}")
+                except subprocess.CalledProcessError:
+                    # Do not delete when the current state cannot be verified.
+                    skipped += 1
+                    continue
+                if latest.get("status") != "completed" or not latest.get("updated_at") or datetime.now(timezone.utc) - timestamp(latest["updated_at"]) < HISTORY_GRACE:
+                    skipped += 1
+                    continue
+                result = subprocess.run(["gh", "api", "--method", "DELETE", f"repos/{repo}/actions/runs/{rid}"],
+                                        stdout=subprocess.DEVNULL, capture_output=False)
+                if result.returncode:
+                    raise RuntimeError(f"History delete failed for {rid}; {deleted} already removed")
+                deleted += 1
+                time.sleep(1.05)
+            print(f"History deleted: {deleted}; skipped: {skipped}", flush=True)
+    message = (f"## Workflow history ({'apply' if apply else 'preview'})\n"
+               f"Before: {len(runs)}; eligible: {len(candidates)}; deleted: {deleted}; "
+               f"skipped: {skipped}; eligible snapshot remaining: {len(candidates) - deleted}\n")
+    print(message)
+    if path := os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as file:
+            file.write(message)
+
+
 class Tests(unittest.TestCase):
+    def test_history_retention_and_active_protection(self):
+        def row(i, path="figma-redesign-apk.yml", branch="beta", status="completed", conclusion="failure", age=2):
+            t = (self.now - timedelta(days=age)).isoformat()
+            return dict(id=i, path=".github/workflows/" + path, head_branch=branch,
+                        status=status, conclusion=conclusion, created_at=t, updated_at=t)
+        rows = [row(i, age=i) for i in range(1, 36)]
+        rows += [row(100, "retired.yml"), row(101, "retired.yml", status="in_progress"),
+                 row(102, "retired.yml", age=0), row(103, "retired.yml", branch="live"),
+                 row(LEGACY_EVIDENCE_RUN, "retired.yml"), row(104, "retired.yml"),
+                 row(105, "figma-redesign-apk.yml", age=40, conclusion="success")]
+        removed = history_plan(rows, {"main", "beta", "live"}, self.now, 104)
+        self.assertEqual({r["id"] for r in removed}, {31, 32, 33, 34, 35, 100})
+
+    def test_history_keep_per_workflow_and_branch(self):
+        rows = []
+        for branch in ("main", "beta"):
+            for i in range(12):
+                t = (self.now - timedelta(days=i+1)).isoformat()
+                rows.append(dict(id=len(rows)+1, path=".github/workflows/pixso-sync.yml", head_branch=branch,
+                                 status="completed", created_at=t, updated_at=t, conclusion="success"))
+        removed = history_plan(rows, {"main", "beta"}, self.now)
+        self.assertEqual({r["id"] for r in removed}, {11, 12, 23, 24})
+
     now = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
 
     def entry(self, i, ref="refs/heads/beta", kind="gradle-home-v1|Linux-X64|build[abc]", days=1, size=GB):
@@ -255,8 +400,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--history", action="store_true")
+    parser.add_argument("--history-bulk", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         unittest.main(argv=["cache-manager"])
+    elif args.history or args.history_bulk:
+        history_cleanup(args.apply, args.history_bulk)
     else:
         main(args.apply)
