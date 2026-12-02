@@ -57,6 +57,8 @@ data class ShoppingItem(
     @ColumnInfo(defaultValue = "0") val productId: Long = 0,
     val weightGrams: Int? = null,
     @ColumnInfo(defaultValue = "''") val customProductId: String = "",
+    @ColumnInfo(defaultValue = "''") val plannedStoreId: String = "",
+    @ColumnInfo(defaultValue = "0") val plannedStoreAt: Long = 0,
 )
 
 /** Новый случайный идентификатор записи архива: 32 шестнадцатеричных символа. */

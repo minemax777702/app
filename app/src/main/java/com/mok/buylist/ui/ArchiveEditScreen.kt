@@ -144,35 +144,62 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingView
     var createNew by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(event?.name.orEmpty()) }
     var code by remember { mutableStateOf("") }
-    var store by remember { mutableStateOf(purchaseStoreName(event, stores) ?: defaultStore) }
-    var price by remember { mutableStateOf(event?.unitPrice?.let { BigDecimal.valueOf(it, 2).toPlainString() }.orEmpty()) }
+    val activeStores = stores.filterNot { it.deleted }
+    val historicalStoreName = purchaseStoreName(event, stores)
+    val initialStore = if (event != null && event.storeId.isNotBlank())
+        activeStores.firstOrNull { it.id == event.storeId }
+    else activeStores.firstOrNull { it.name == (historicalStoreName ?: defaultStore) }
+    var selectedStore by remember(event?.id) { mutableStateOf(initialStore) }
+    var price by remember(event?.id) { mutableStateOf(event?.unitPrice?.let { BigDecimal.valueOf(it, 2).toPlainString() }.orEmpty()) }
+    var priceRevision by remember(event?.id) { mutableIntStateOf(0) }
+    var priceLoading by remember(event?.id) { mutableStateOf(false) }
     var weighted by remember { mutableStateOf(event?.weightGrams != null) }
     var quantity by remember { mutableStateOf(event?.quantity?.toString() ?: "1") }
     var weight by remember { mutableStateOf(event?.weightGrams?.let { BigDecimal.valueOf(it.toLong(), 3).toPlainString() } ?: "1") }
     var busy by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<String?>(null) }
     var scanner by remember { mutableStateOf(false) }
+    fun refreshPrice(store: ShoppingStore?) {
+        val revision = ++priceRevision
+        price = ""
+        val key = when {
+            event != null && event.customProductId.isNotBlank() -> customKey(event.customProductId)
+            event?.productId != null -> "lenta:${event.productId}"
+            pickedCustom != null -> customKey(checkNotNull(pickedCustom).id)
+            pickedLenta != null -> "lenta:${checkNotNull(pickedLenta).id}"
+            else -> ""
+        }
+        priceLoading = store != null && key.isNotBlank()
+        if (store != null && key.isNotBlank()) viewModel.latestStorePrice(key, store.id, event?.id) { known ->
+            if (selectedStore?.id == store.id && priceRevision == revision) {
+                price = known?.let { BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString() }.orEmpty()
+                priceLoading = false
+            }
+        }
+    }
     val parsed = if (price.isBlank()) null else parsePriceKopecks(price)
     val grams = if (weighted && weight.isNotBlank()) parseWeightGrams(weight) else null
     val count = if (weighted) 1 else quantity.toIntOrNull()?.takeIf { it in 1..999 }
-    val valid = (event != null || createNew || pickedLenta != null || pickedCustom != null) && name.isNotBlank() && store.isNotBlank() && (price.isBlank() || parsed != null) &&
+    val valid = (event != null || createNew || pickedLenta != null || pickedCustom != null) && name.isNotBlank() && activeStores.any { it.id == selectedStore?.id } && !priceLoading && (price.isBlank() || parsed != null) &&
         count != null && (!weighted || grams != null) && (code.isBlank() || validProductBarcode(code))
-    val draft = listOf(name, code, store, price, weighted.toString(), quantity, weight)
+    val draft = listOf(name, code, selectedStore?.id.orEmpty(), price, weighted.toString(), quantity, weight)
     val initialDraft = remember(event?.id) { draft }
     if (picker) {
         ArchiveProductPicker(viewModel, code.ifBlank { name }, initialName = name,
             onLenta = { product ->
                 pickedLenta = product; pickedCustom = null; createNew = false
                 name = product.name; code = ""; weighted = product.isWeighted == true; picker = false
-                if (store.isBlank()) store = stores.firstOrNull { it.name.equals("Лента", true) }?.name ?: "Лента"
+                refreshPrice(selectedStore)
             },
             onCustom = { product ->
                 pickedLenta = null; pickedCustom = product; createNew = false
                 name = product.name; code = ""; weighted = product.isWeighted; picker = false
+                refreshPrice(selectedStore)
             },
             onNew = { newName, newCode ->
                 pickedLenta = null; pickedCustom = null; createNew = true
                 name = newName; code = newCode; picker = false
+                refreshPrice(selectedStore)
             },
             onDismiss = { if (name.isBlank()) onDismiss() else picker = false })
         return
@@ -189,12 +216,18 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingView
                 } else Text(name, color = p.text, fontWeight = FontWeight.SemiBold)
                 FreshCutSecondaryButton("Выбрать другой товар", { picker = true }, enabled = !busy)
             } else Text(event.name, color = p.text, fontWeight = FontWeight.SemiBold)
-            SheetTextField(store, { store = it.take(100) }, "Магазин")
-            if (stores.isNotEmpty()) FreshCutSegments(stores.map { it.name }, stores.indexOfFirst { it.name == store }, { store = stores[it].name })
+            if (event != null && selectedStore == null && historicalStoreName != null)
+                Text("Прежний магазин: $historicalStoreName", color = p.textSecondary, fontSize = 13.sp)
+            StoreSelectField(stores, selectedStore, onSelected = { store ->
+                if (store?.id != selectedStore?.id) {
+                    selectedStore = store
+                    refreshPrice(store)
+                }
+            }, onCreate = viewModel::createStore, allowUnspecified = false)
             ProductUnitSelector(if (weighted) 1 else 0, { weighted = it == 1 })
             if (weighted) SheetTextField(weight, { weight = it.take(12) }, "Вес, кг")
             else SheetTextField(quantity, { quantity = it.take(3) }, "Количество, шт.")
-            SheetTextField(price, { price = it.take(16) }, if (weighted) "Цена за кг" else "Цена за штуку")
+            SheetTextField(price, { price = it.take(16); priceRevision++; priceLoading = false }, if (weighted) "Цена за кг" else "Цена за штуку")
             SheetFormError(issue)
         } },
         confirmButton = { SheetSaveAction(valid = valid, busy = busy, onSave = {
@@ -202,7 +235,7 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingView
                 busy = true
                 issue = null
                 scope.launch {
-                    try { issue = onSave(name, code, store, parsed, checkNotNull(count), grams, pickedLenta, pickedCustom?.id) }
+                    try { issue = onSave(name, code, checkNotNull(activeStores.firstOrNull { it.id == selectedStore?.id }).name, parsed, checkNotNull(count), grams, pickedLenta, pickedCustom?.id) }
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) { issue = e.message?.take(200) ?: "Не удалось сохранить покупку" }
                     finally { busy = false }

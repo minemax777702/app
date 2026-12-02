@@ -51,10 +51,20 @@ object SyncMerge {
             .map { group -> group.maxWith(compareBy<SyncUser> { it.at }.thenBy { it.name }) }
             .sortedBy { it.id }
 
+        // A store choice has its own clock: a concurrent quantity edit or an old
+        // reader that ignores the optional trailer must not reset a known choice.
+        val itemCandidates = a.items + b.items
+        val plans = itemCandidates.filter { it.plannedStoreAt > 0 &&
+            it.at > (tombAt[TombKind.ITEM to it.key] ?: Long.MIN_VALUE) }
+            .groupBy { it.key to it.createdAt }
+            .mapValues { (_, rows) -> rows.maxWith(compareBy<SyncItem> { it.plannedStoreAt }.thenBy { it.plannedStoreId }) }
         val items = pick(
-            a.items + b.items, TombKind.ITEM, { it.key }, { it.at },
+            itemCandidates, TombKind.ITEM, { it.key }, { it.at },
             compareBy<SyncItem> { it.at }.thenBy { it.bought }.thenBy { it.author }.thenBy { it.name }.thenBy { it.createdAt }.thenBy { it.quantity }.thenBy { it.purchaseEvent }.thenBy { it.weightGrams ?: -1 },
-        )
+        ).map { item ->
+            val plan = plans[item.key to item.createdAt]
+            item.copy(plannedStoreId = plan?.plannedStoreId.orEmpty(), plannedStoreAt = plan?.plannedStoreAt ?: 0L)
+        }
 
         val products = pick(
             a.products + b.products, TombKind.PRODUCT, { it.id.toString() }, { it.updatedAt },

@@ -6125,6 +6125,40 @@
           "State": "Conflict"
         }
       }
+    },
+    {
+      "key": "light/archive-purchase-edit",
+      "frame_id": "88:5533",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 6012,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "archive-purchase-edit",
+      "theme": "light",
+      "target_key": "archive-purchase-edit",
+      "theme_mode": "2:0",
+      "last_verified": null
+    },
+    {
+      "key": "dark/archive-purchase-edit",
+      "frame_id": "88:5533",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 6012,
+        "y": 92
+      },
+      "status": "draft",
+      "screen": "archive-purchase-edit",
+      "theme": "dark",
+      "target_key": "archive-purchase-edit",
+      "theme_mode": "24:7544",
+      "last_verified": null
     }
   ],
   "structure_status": "shared_theme_modes_and_state_aliases",
@@ -7200,6 +7234,26 @@
       "capture_pending": false,
       "light_capture_available": true,
       "dark_capture_pending": true
+    },
+    {
+      "key": "archive-purchase-edit",
+      "frame_id": "88:5533",
+      "page": "app",
+      "section": "03 · Архив",
+      "section_id": "3:7292",
+      "position": {
+        "x": 6012,
+        "y": 92
+      },
+      "status": "draft",
+      "light_capture_available": false,
+      "dark_capture_pending": true,
+      "review": {
+        "date": "2026-12-02",
+        "source": "Compose ArchivePurchaseEditor and existing editable Pixso nodes",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     }
   ],
   "theme_collection": {

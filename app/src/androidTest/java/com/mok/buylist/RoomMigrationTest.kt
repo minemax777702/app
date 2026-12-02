@@ -45,6 +45,7 @@ class RoomMigrationTest {
                 }
                 val setup = schema.getJSONArray("setupQueries")
                 for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
+                db.execSQL("INSERT INTO items (id,name,nameKey,createdAt) VALUES ('item-fixture','Молоко','молоко',100)")
                 db.execSQL("INSERT INTO custom_products (id,name,barcode,updatedAt,deleted,estimatedPriceKopecks,isWeighted) VALUES ('custom-fixture','Молоко','4607078115610',100,0,12999,0)")
                 db.execSQL("INSERT INTO stores (id,name,nameKey,updatedAt,deleted) VALUES ('store-fixture','Магазин','магазин',100,0)")
                 db.execSQL("INSERT INTO store_products (storeId,productKey,priceKopecks,updatedAt,deleted) VALUES ('store-fixture','custom:custom-fixture',12999,100,0)")
@@ -61,7 +62,10 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(26, db.version)
+                assertEquals(27, db.version)
+                db.query("SELECT plannedStoreId,plannedStoreAt FROM items WHERE id='item-fixture'").use {
+                    assertTrue(it.moveToFirst()); assertEquals("", it.getString(0)); assertEquals(0L, it.getLong(1))
+                }
                 db.query("SELECT name,estimatedPriceKopecks FROM custom_products WHERE id='custom-fixture'").use {
                     assertTrue(it.moveToFirst()); assertEquals("Молоко", it.getString(0)); assertEquals(12999L, it.getLong(1))
                 }

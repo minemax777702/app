@@ -204,7 +204,7 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                         FreshCutDetailLine("Разница", receiptMoney(matchedTotal - receipt.total))
                         FreshCutSecondaryButton("Все чеки похода", { selectedKey = null }, enabled = !busy)
                         FreshCutSecondaryButton("Магазин: " + (stores.firstOrNull { it.id == selectedReceipt?.storeId }?.name ?: "Не указан"), {
-                            pendingStore = stores.firstOrNull { it.id == selectedReceipt?.storeId }?.name ?: receipt.seller.take(100)
+                            pendingStore = stores.firstOrNull { !it.deleted && it.id == selectedReceipt?.storeId }?.name.orEmpty()
                             editReceiptStore = true
                         }, enabled = !busy)
                         if (allLinks.any { it.receiptKey == selectedKey && it.eventIds.isNotBlank() && it !in effectiveLinks })
@@ -275,9 +275,10 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     }
     if (editReceiptStore && document != null) AppSheet(onDismissRequest = { editReceiptStore = false }, containerColor = p.sheet,
         title = { SheetHeader("Магазин чека") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SheetTextField(pendingStore, { pendingStore = it.take(100) }, "Магазин")
-            if (stores.isNotEmpty()) FreshCutSegments(stores.map { it.name }, stores.indexOfFirst { it.name == pendingStore }, { pendingStore = stores[it].name })
-        } }, confirmButton = { SheetActionButton(enabled = pendingStore.isNotBlank(), onClick = {
+            StoreSelectField(stores, stores.firstOrNull { !it.deleted && it.name == pendingStore },
+                { pendingStore = it?.name.orEmpty() }, viewModel::createStore, allowUnspecified = false,
+                suggestedName = receiptStoreBrand(document.seller).orEmpty(), displayName = ::receiptStoreDisplayName)
+        } }, confirmButton = { SheetActionButton(enabled = stores.any { !it.deleted && it.name == pendingStore }, onClick = {
             val receipt = document
             editReceiptStore = false
             scope.launch { busy = true; try { message = viewModel.attachReceipt(archive.uid, receipt, pendingStore) }
@@ -297,15 +298,18 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
     }
     if (scanner) ReceiptQrSheet(onDismiss = { scanner = false }, onCode = { code -> scanner = false; fetchOnline(code) })
     pending?.let { receipt ->
-        LaunchedEffect(receipt.key) { pendingStore = receipt.seller.take(100) }
+        LaunchedEffect(receipt.key) {
+            pendingStore = resolveReceiptStoreAlias(receipt.seller, stores, viewModel.receiptStoreAlias(receipt.seller))?.name.orEmpty()
+        }
         AppSheet(onDismissRequest = { pending = null }, containerColor = p.sheet,
             title = { SheetHeader("Прикрепить чек?") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${receipt.seller}\n${formatUiReceiptDate(receipt.date)}\n${formatUiMoney(receipt.total)} · ${receipt.lines.size} позиций", color = p.text)
-                SheetTextField(pendingStore, { pendingStore = it.take(100) }, "Магазин")
-                if (stores.isNotEmpty()) FreshCutSegments(stores.map { it.name }, stores.indexOfFirst { it.name == pendingStore }, { pendingStore = stores[it].name })
+                StoreSelectField(stores, stores.firstOrNull { !it.deleted && it.name == pendingStore },
+                    { pendingStore = it?.name.orEmpty() }, viewModel::createStore, allowUnspecified = false,
+                    suggestedName = receiptStoreBrand(receipt.seller).orEmpty(), displayName = ::receiptStoreDisplayName)
             } },
-            confirmButton = { SheetActionButton(enabled = pendingStore.isNotBlank(), onClick = {
+            confirmButton = { SheetActionButton(enabled = stores.any { !it.deleted && it.name == pendingStore }, onClick = {
                 pending = null
                 scope.launch {
                     busy = true

@@ -259,7 +259,10 @@ interface ShoppingDao {
     suspend fun purgeBought()
 
     /** Товар снова добавлен после покупки: оживляем ту же строку, он снова наверху списка. */
-    @Query("UPDATE items SET name = :name, createdAt = :now, updatedAt = :now, deleted = 0, authorId = :author, quantity = :quantity, weightGrams = NULL, purchaseEvent = '' WHERE id = :id")
+    @Query("UPDATE items SET name = :name, createdAt = :now, updatedAt = :now, deleted = 0, authorId = :author, quantity = :quantity, weightGrams = NULL, purchaseEvent = '', plannedStoreId = '', plannedStoreAt = 0 WHERE id = :id")
     suspend fun revive(id: String, name: String, now: Long, author: String, quantity: Int)
+
+    @Query("UPDATE items SET plannedStoreId = :storeId, plannedStoreAt = :at WHERE id = :id")
+    suspend fun setPlannedStore(id: String, storeId: String, at: Long)
 
 }

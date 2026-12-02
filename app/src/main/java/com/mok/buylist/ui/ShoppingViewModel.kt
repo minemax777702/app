@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -96,17 +97,20 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         }.stateIn(viewModelScope, SharingStarted.Eagerly, (journal.entries.value + account.entries.value).sortedByDescending { it.at })
     } ?: journal.entries
     private val plannedPrefs = application.getSharedPreferences("planned_shopping_stores" + workspaceNamespace, android.content.Context.MODE_PRIVATE)
-    internal val plannedStores = MutableStateFlow(plannedPrefs.all.mapNotNull { (id, value) ->
-        (value as? String)?.let { id to it }
-    }.toMap())
-    internal data class CustomStoreRequest(val product: CustomProduct, val prices: List<ProductShopPrice>, val onResult: (Boolean) -> Unit)
-    internal val customStoreRequest = MutableStateFlow<CustomStoreRequest?>(null)
+    internal val plannedStores = repository.observeAllItems().map { items ->
+        items.filter { it.plannedStoreId.isNotBlank() }.associate { it.id to it.plannedStoreId }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    internal data class ProductStoreRequest(val name: String, val prices: List<ProductShopPrice>, val add: (String?) -> Unit)
+    internal val customStoreRequest = MutableStateFlow<ProductStoreRequest?>(null)
 
-    private fun rememberPlannedStore(itemId: String, storeId: String?) {
-        val updated = plannedStores.value.toMutableMap()
-        if (storeId == null) updated.remove(itemId) else updated[itemId] = storeId
-        plannedPrefs.edit().apply { if (storeId == null) remove(itemId) else putString(itemId, storeId) }.apply()
-        plannedStores.value = updated.toMap()
+    init {
+        viewModelScope.launch { actionMutex.withLock {
+            val previous = plannedPrefs.all.mapNotNull { (id, value) -> (value as? String)?.let { id to it } }.toMap()
+            if (previous.isNotEmpty()) {
+                repository.importPlannedStores(previous)
+                plannedPrefs.edit().clear().apply()
+            }
+        } }
     }
 
     private val activeItems: StateFlow<List<ShoppingItem>?> = repository.observeItems()
@@ -168,15 +172,19 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             }.mapTo(HashSet<String>()) { it.id }.toSet()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptySet())
 
-    internal val totals: StateFlow<ShoppingTotals> = combine(repository.observeAllItems(), combine(priceInputs, plannedStores) { input, planned -> input to planned }, storeProducts, archive, customProducts) { items, inputAndPlan, links, history, custom ->
-        val (input, planned) = inputAndPlan
+    internal val totals: StateFlow<ShoppingTotals> = combine(repository.observeAllItems(), combine(priceInputs, plannedStores, stores) { input, planned, shops -> Triple(input, planned, shops) }, storeProducts, archive, customProducts) { items, inputAndPlan, links, history, custom ->
+        val (input, planned, shops) = inputAndPlan
         val (products, address, aliases) = input
         val purchases = expensePurchases(history, items.filter { it.deleted })
+        val index = ProductShopPriceIndex(shops, links, purchases, aliases, products, address)
         val lines = items.map { item ->
             val key = if (item.customProductId.isNotBlank()) "custom:${item.customProductId}" else "lenta:${item.productId}"
+            val selected = planned[item.id]?.let { aliases["store:$it"]?.removePrefix("store:") ?: it }
+            val preferred = displayShopPrice(key, index.prices(key, selected), selected)
             val price = if (item.deleted) decodePurchaseEvent(item.purchaseEvent)?.unitPrice else
-                displayShopPrice(key, productShopPrices(key, emptyList(), links, purchases, aliases, products, address), planned[item.id])?.priceKopecks
+                preferred?.priceKopecks
                     ?: custom.firstOrNull { "custom:${it.id}" == (aliases[key] ?: key) }?.estimatedPriceKopecks
+                        ?.takeIf { preferred == null && planned[item.id] == null }
             PricedLine(item.quantity, item.deleted, price, if (item.deleted) decodePurchaseEvent(item.purchaseEvent)?.weightGrams else item.weightGrams)
         }
         calculateShoppingTotals(lines)
@@ -284,11 +292,15 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     }
 
     fun addProduct(product: com.mok.buylist.data.LentaProduct, onResult: (Boolean) -> Unit) {
-        viewModelScope.launch { actionMutex.withLock {
-            val added = repository.addProduct(product)
-            if (added) repository.actionItemByKey("lenta:${product.id}")?.let { journal.record("Добавлен товар", it.name, after = it) }
-            onResult(added)
-        } }
+        chooseProductStore("lenta:${product.id}", product.name, product) { storeId ->
+            viewModelScope.launch { actionMutex.withLock {
+                val added = repository.addProduct(product, plannedStoreId = storeId.orEmpty())
+                if (added) repository.actionItemByKey("lenta:${product.id}")?.let {
+                    journal.record("Добавлен товар", it.name, after = it)
+                }
+                onResult(added)
+            } }
+        }
     }
 
     fun editCustomProduct(id: String, name: String, onResult: (String?) -> Unit) {
@@ -360,7 +372,10 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     fun latestStorePrice(productKey: String, storeId: String,
         excludedEventId: String? = null, onResult: (Long?) -> Unit) {
         viewModelScope.launch {
-            onResult(repository.latestStorePrice(productKey, storeId, excludedEventId))
+            val known = try { repository.latestStorePrice(productKey, storeId, excludedEventId) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+            onResult(known)
         }
     }
 
@@ -382,29 +397,36 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         } }
     }
 
-    fun addCustomProduct(product: CustomProduct, onResult: (Boolean) -> Unit) {
-        val aliases = com.mok.buylist.data.sharedCatalogIdentities(lenta.products.value, customProducts.value,
+    private fun chooseProductStore(key: String, name: String, external: com.mok.buylist.data.LentaProduct? = null, add: (String?) -> Unit) {
+        val catalog = (lenta.products.value + listOfNotNull(external)).distinctBy { it.id }
+        val aliases = com.mok.buylist.data.sharedCatalogIdentities(catalog, customProducts.value,
             lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value)
-        val prices = productShopPrices("custom:${product.id}", stores.value, storeProducts.value,
-            expensePurchases(archive.value, bought.value), aliases, lenta.products.value, lenta.address.value)
-            .filter { price -> stores.value.any { it.id == price.storeId && !it.deleted } }
-        if (prices.size > 1) customStoreRequest.value = CustomStoreRequest(product, prices, onResult)
-        else addCustomWithStore(product, prices.singleOrNull()?.storeId, onResult)
+        val available = stores.value.filterNot { it.deleted }
+        val prices = productShopPrices(key, stores.value, storeProducts.value,
+            expensePurchases(archive.value, bought.value), aliases, catalog, lenta.address.value)
+            .filter { price -> price.storeId == com.mok.buylist.data.lentaStoreId() || available.any { it.id == price.storeId } }
+        if (prices.size > 1) customStoreRequest.value = ProductStoreRequest(name, prices, add)
+        else add(prices.singleOrNull()?.storeId)
+    }
+
+    fun addCustomProduct(product: CustomProduct, onResult: (Boolean) -> Unit) {
+        chooseProductStore("custom:${product.id}", product.name) { storeId ->
+            addCustomWithStore(product, storeId, onResult)
+        }
     }
 
     internal fun confirmCustomStore(storeId: String?) {
         val request = customStoreRequest.value ?: return
         customStoreRequest.value = null
-        addCustomWithStore(request.product, storeId ?: highestShopPrice(request.prices)?.storeId, request.onResult)
+        request.add(storeId)
     }
 
     internal fun cancelCustomStore() { customStoreRequest.value = null }
 
     private fun addCustomWithStore(product: CustomProduct, storeId: String?, onResult: (Boolean) -> Unit) {
         viewModelScope.launch { actionMutex.withLock {
-            val added = repository.addCustomToList(product)
+            val added = repository.addCustomToList(product, plannedStoreId = storeId.orEmpty())
             if (added) repository.actionItemByKey("custom:${product.id}")?.let {
-                rememberPlannedStore(it.id, storeId)
                 journal.record("Добавлен товар", it.name, after = it)
             }
             onResult(added)
@@ -424,10 +446,10 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         } }
     }
 
-    fun buyScanned(product: com.mok.buylist.data.LentaProduct, price: Long?, weightGrams: Int? = null, onResult: (Boolean) -> Unit) {
+    fun buyScanned(product: com.mok.buylist.data.LentaProduct, price: Long?, weightGrams: Int? = null, storeName: String? = null, onResult: (Boolean) -> Unit) {
         viewModelScope.launch { actionMutex.withLock {
             val before = repository.getItems().associateBy { it.id }
-            val result = repository.buyScanned(product, price, weightGrams)
+            val result = repository.buyScanned(product, price, weightGrams, storeName)
             if (result == null) { onResult(false); return@withLock }
             repository.actionItem(result.item.id)?.let { after ->
                 journal.record("Покупка отмечена", after.name, before = before[after.id], after = after)
@@ -436,10 +458,14 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         } }
     }
 
-    fun buy(item: ShoppingItem, priceOverride: Long? = null, storeName: String = "", weightGrams: Int? = null) {
+    fun buy(item: ShoppingItem, priceOverride: Long? = null, storeName: String? = null, weightGrams: Int? = null) {
         viewModelScope.launch { actionMutex.withLock {
             val before = repository.actionItem(item.id)?.takeUnless { it.deleted } ?: return@withLock
-            repository.buy(item.id, priceOverride, storeName = storeName, weightGrams = weightGrams)
+            val changed = repository.buy(item.id, priceOverride, storeName = storeName, weightGrams = weightGrams)
+            if (!changed) {
+                journal.notice("Не удалось отметить покупку. Проверьте магазин и количество.")
+                return@withLock
+            }
             val after = repository.actionItem(item.id)
             if (after?.deleted == true) journal.record("Покупка отмечена", before.name, before, after)
         } }

@@ -104,10 +104,21 @@ class ShoppingRepository(
         return ShoppingStore(id, name, updatedAt = at).also { dao.upsertStore(it) }
     }
 
-    /** Read from live purchases and archived receipts; no catalog or estimated prices. */
+    /** Purchase forms resolve an existing store; creation is an explicit separate action. */
+    private suspend fun activePurchaseStore(name: String, at: Long): ShoppingStore? {
+        val key = nameKeyOf(name)
+        if (key == nameKeyOf("Лента")) {
+            ensureLentaStore(at)
+            return ShoppingStore(lentaStoreId(), "Лента", updatedAt = at)
+        }
+        return dao.getStores().firstOrNull { !it.deleted && it.nameKey == key }
+    }
+
+    /** Explicit store price, then current Lenta offer for Lenta only, then purchase history. */
     suspend fun latestStorePrice(productKey: String, storeId: String,
         excludedEventId: String? = null): Long? {
         if (productKey.isBlank() || storeId.isBlank()) return null
+        if (storeId != lentaStoreId() && dao.getStores().none { it.id == storeId && !it.deleted }) return null
         val lentaProducts = dao.getLentaProducts().map { it.toProduct() }
         val aliases = sharedCatalogIdentities(
             lentaProducts, dao.getCustomProducts(),
@@ -212,11 +223,16 @@ class ShoppingRepository(
         if (targetStore != lentaStoreId() && dao.getStores().none { it.id == targetStore && !it.deleted }) return
         if (targetProduct.startsWith("custom:") &&
             dao.getCustomProducts().none { customKey(it.id) == targetProduct && !it.deleted }) return
-        val existing = dao.getStoreProducts().firstOrNull {
-            it.storeId == targetStore && it.productKey == targetProduct
+        val identities = sharedCatalogIdentities(dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
+            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), redirects)
+        val canonical = identities[targetProduct] ?: targetProduct
+        val matching = dao.getStoreProducts().filter {
+            it.storeId == targetStore && (identities[it.productKey] ?: it.productKey) == canonical
         }
-        linkForConfirmedPurchase(targetStore, targetProduct, at, existing)
-            ?.let { dao.upsertStoreProduct(it) }
+        if (matching.any { !it.deleted }) return
+        val existing = matching.maxByOrNull { it.updatedAt }
+        val linkKey = existing?.productKey ?: canonical
+        linkForConfirmedPurchase(targetStore, linkKey, at, existing)?.let { dao.upsertStoreProduct(it) }
     }
 
     suspend fun removeStoreProduct(storeId: String, productKey: String): String? = db.withTransaction {
@@ -439,14 +455,15 @@ class ShoppingRepository(
     private suspend fun hasActiveIdentity(key: String): Boolean =
         findActiveIdentity(key) != null
 
-    suspend fun addCustomToList(product: CustomProduct, quantity: Int = 1): Boolean {
+    suspend fun addCustomToList(product: CustomProduct, quantity: Int = 1, plannedStoreId: String? = null): Boolean {
         if (product.deleted) return false
-        val added = db.withTransaction { addCustomToListInTransaction(product, quantity) }
+        val added = db.withTransaction { addCustomToListInTransaction(product, quantity, plannedStoreId) }
         if (added) refreshWidget()
         return added
     }
 
-    private suspend fun addCustomToListInTransaction(product: CustomProduct, quantity: Int = 1): Boolean {
+    private suspend fun addCustomToListInTransaction(product: CustomProduct, quantity: Int = 1, plannedStoreId: String? = null): Boolean {
+        if (!validPlannedStore(plannedStoreId)) return false
         archiveFinishedTrip()
         if (hasActiveIdentity(customKey(product.id))) return false
         val key = customKey(product.id)
@@ -460,14 +477,28 @@ class ShoppingRepository(
             existing == null -> dao.insertItem(ShoppingItem(name = product.name, nameKey = key,
                 customProductId = product.id, createdAt = now, authorId = profile.id,
                 quantity = quantity.coerceIn(1, 999),
-                weightGrams = if (product.isWeighted) 1000 else null))
+                weightGrams = if (product.isWeighted) 1000 else null,
+                plannedStoreId = plannedStoreId.orEmpty(), plannedStoreAt = if (plannedStoreId != null) now else 0L))
             existing.deleted -> {
                 dao.revive(existing.id, product.name, now, profile.id, quantity.coerceIn(1, 999))
                 if (product.isWeighted) dao.setWeight(existing.id, 1000, now, profile.id)
+                if (plannedStoreId != null) dao.setPlannedStore(existing.id, plannedStoreId, now)
             }
             else -> return false
         }
         return true
+    }
+
+    private suspend fun validPlannedStore(storeId: String?): Boolean =
+        storeId.isNullOrBlank() || storeId == lentaStoreId() || dao.getStores().any { it.id == storeId && !it.deleted }
+
+    /** Import the previous device-local preference once, never overwrite a synchronized choice. */
+    internal suspend fun importPlannedStores(previous: Map<String, String>) = db.withTransaction {
+        for ((id, store) in previous) {
+            val item = dao.findById(id) ?: continue
+            if (!item.deleted && item.plannedStoreAt == 0L && validPlannedStore(store))
+                dao.setPlannedStore(id, store, com.mok.buylist.sync.MutationClock.next())
+        }
     }
 
     fun observeAllItems(): Flow<List<ShoppingItem>> = dao.observeAllItems()
@@ -520,7 +551,7 @@ class ShoppingRepository(
 
     }
 
-    suspend fun addProduct(product: LentaProduct, quantity: Int = 1): Boolean {
+    suspend fun addProduct(product: LentaProduct, quantity: Int = 1, plannedStoreId: String? = null): Boolean {
         if (product.id <= 0) return false
         val name = normalizeName(product.name)
         if (name.isEmpty()) return false
@@ -529,6 +560,7 @@ class ShoppingRepository(
         val now = com.mok.buylist.sync.MutationClock.next()
         val me = profile.id
         val added = db.withTransaction {
+            if (!validPlannedStore(plannedStoreId)) return@withTransaction false
             // Все товары куплены: прошлый список уходит в архив, счётчик купленного обнуляется.
             archiveFinishedTrip()
             if (hasActiveIdentity(key)) return@withTransaction false
@@ -539,10 +571,12 @@ class ShoppingRepository(
                 existing = dao.findByKey(key)
             }
             when {
-                existing == null -> dao.insertItem(ShoppingItem(name = name, nameKey = key, productId = product.id, createdAt = now, authorId = me, quantity = if (weighted) 1 else quantity.coerceIn(1, 999), weightGrams = if (weighted) 1000 else null))
+                existing == null -> dao.insertItem(ShoppingItem(name = name, nameKey = key, productId = product.id, createdAt = now, authorId = me, quantity = if (weighted) 1 else quantity.coerceIn(1, 999), weightGrams = if (weighted) 1000 else null,
+                    plannedStoreId = plannedStoreId.orEmpty(), plannedStoreAt = if (plannedStoreId != null) now else 0L))
                 existing.deleted -> {
                     dao.revive(existing.id, name, now, me, if (weighted) 1 else quantity.coerceIn(1, 999))
                     dao.setWeight(existing.id, if (weighted) 1000 else null, now, me)
+                    if (plannedStoreId != null) dao.setPlannedStore(existing.id, plannedStoreId, now)
                 }
                 else -> return@withTransaction false
             }
@@ -560,7 +594,7 @@ class ShoppingRepository(
         val result = db.withTransaction {
             val now = com.mok.buylist.sync.MutationClock.next()
             val storeId = if (normalizedStore.isBlank()) "" else {
-                resolveOrCreateStore(normalizedStore, now)?.id ?: return@withTransaction null
+                activePurchaseStore(normalizedStore, now)?.id ?: return@withTransaction null
             }
             attachBoughtProductToStore(storeId, customKey(product.id), now)
             val planned = findActiveIdentity(customKey(product.id))
@@ -590,32 +624,36 @@ class ShoppingRepository(
             dao.upsertStore(ShoppingStore(lentaStoreId(), "Лента", updatedAt = now))
     }
 
-    suspend fun buyScanned(product: LentaProduct, priceOverride: Long? = null, weightGrams: Int? = null): ScannedPurchaseResult? {
+    suspend fun buyScanned(product: LentaProduct, priceOverride: Long? = null, weightGrams: Int? = null,
+        storeName: String? = null): ScannedPurchaseResult? {
         if (weightGrams != null && weightGrams !in 1..999000) return null
         if ((dao.findLentaProduct(product.id)?.isWeighted ?: product.isWeighted) == true && weightGrams == null) return null
         val name = normalizeName(product.name)
         if (product.id <= 0 || name.isEmpty()) return null
         val item = db.withTransaction {
             val now = com.mok.buylist.sync.MutationClock.next()
-            ensureLentaStore(now)
+            val store = activePurchaseStore(storeName ?: "Лента", now) ?: return@withTransaction null
+            val storeId = store.id
             val address = context.lentaCatalog.address.value
             val current = dao.getLentaProducts().firstOrNull { it.id == product.id }?.toProduct()?.takeIf {
                 address.isNotBlank() && it.address == address && it.channel == "locc"
             }
-            val effectivePrice = priceOverride ?: latestStorePrice("lenta:${product.id}", lentaStoreId())
-            attachBoughtProductToStore(lentaStoreId(), "lenta:${product.id}", now)
+            // UI supplies the selected store's price, including an explicit unknown price.
+            val effectivePrice = priceOverride ?: if (storeName == null) latestStorePrice("lenta:${product.id}", storeId) else null
+            val offer = current.takeIf { storeId == lentaStoreId() && (storeName == null || effectivePrice != null) }
+            attachBoughtProductToStore(storeId, "lenta:${product.id}", now)
             val planned = findActiveIdentity("lenta:${product.id}")
             if (planned != null) {
                 val weighed = if (weightGrams != null) planned.copy(weightGrams = weightGrams, quantity = 1) else planned
                 dao.updateItem(weighed.copy(deleted = true, updatedAt = now, authorId = profile.id,
-                    purchaseEvent = purchaseEvent(weighed, current, now, profile.id, effectivePrice,
-                        storeId = lentaStoreId())))
+                    purchaseEvent = purchaseEvent(weighed, offer, now, profile.id, effectivePrice,
+                        storeId = storeId)))
                 return@withTransaction ScannedPurchaseResult(planned, impulsive = false)
             }
             val base = ShoppingItem(name = name, productId = product.id, createdAt = now, updatedAt = now,
                 authorId = profile.id, deleted = true, weightGrams = weightGrams)
-            val event = purchaseEvent(base, current, now, profile.id, effectivePrice,
-                impulsive = true, storeId = lentaStoreId())
+            val event = purchaseEvent(base, offer, now, profile.id, effectivePrice,
+                impulsive = true, storeId = storeId)
             val eventId = checkNotNull(decodePurchaseEvent(event)).id
             val bought = base.copy(nameKey = "impulse:$eventId", purchaseEvent = event).also { dao.insertItem(it) }
             ScannedPurchaseResult(bought, impulsive = true)
@@ -624,39 +662,73 @@ class ShoppingRepository(
         return item
     }
 
+    /** The widget has no store picker. Resolve a saved choice or the only known active store. */
+    private suspend fun defaultPurchaseStore(item: ShoppingItem): String? {
+        val stores = dao.getStores().filterNot { it.deleted }
+        fun name(id: String) = if (id == lentaStoreId()) "Лента" else stores.firstOrNull { it.id == id }?.name
+        val redirects = currentCatalogRedirects()
+        fun canonicalStore(id: String) = redirects["store:$id"]?.removePrefix("store:") ?: id
+        if (item.plannedStoreId.isNotBlank()) {
+            name(canonicalStore(item.plannedStoreId))?.let { return it }
+        }
+        val key = when {
+            item.customProductId.isNotBlank() -> customKey(item.customProductId)
+            item.productId > 0 -> "lenta:${item.productId}"
+            else -> return ""
+        }
+        val aliases = sharedCatalogIdentities(dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
+            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), redirects)
+        val canonical = aliases[key] ?: key
+        val ids = mutableSetOf<String>()
+        if (canonical.startsWith("lenta:")) ids += lentaStoreId()
+        dao.getStoreProducts().filter { !it.deleted && (aliases[it.productKey] ?: it.productKey) == canonical }
+            .forEach { ids += canonicalStore(it.storeId) }
+        val events = dao.getBought().mapNotNull { decodePurchaseEvent(it.purchaseEvent) } +
+            dao.getArchives().flatMap { archive -> archive.events.mapNotNull(::decodePurchaseEvent) }
+        events.forEach { event ->
+            val eventKey = if (event.customProductId.isNotBlank()) customKey(event.customProductId)
+                else event.productId?.let { "lenta:$it" }.orEmpty()
+            if ((aliases[eventKey] ?: eventKey) == canonical && event.storeId.isNotBlank()) ids += canonicalStore(event.storeId)
+        }
+        val known = ids.mapNotNull(::name).distinct()
+        return when (known.size) { 0 -> ""; 1 -> known.single(); else -> null }
+    }
+
     /** Товар куплен — убираем из списка (в историю он уже записан при добавлении). */
     suspend fun buy(id: String, priceOverride: Long? = null, impulsive: Boolean = false,
-        storeName: String = "", weightGrams: Int? = null) {
+        storeName: String? = null, weightGrams: Int? = null): Boolean {
         if (weightGrams != null) require(weightGrams in 1..999000)
-        db.withTransaction {
-            val item = dao.findById(id) ?: return@withTransaction
-            if (item.deleted) return@withTransaction
+        val changed = db.withTransaction {
+            val item = dao.findById(id) ?: return@withTransaction false
+            if (item.deleted) return@withTransaction false
             val now = com.mok.buylist.sync.MutationClock.next()
             val catalog = context.lentaCatalog
             val product = dao.getLentaProducts().firstOrNull { it.id == item.productId }?.toProduct()?.takeIf {
                 catalog.address.value.isNotBlank() && it.address == catalog.address.value && it.channel == "locc"
             }
-            val normalizedStore = if (item.productId > 0) "Лента" else normalizeName(storeName).take(100)
-            val storeId = if (item.productId > 0) {
-                ensureLentaStore(now)
-                lentaStoreId()
-            } else if (normalizedStore.isEmpty()) "" else {
-                resolveOrCreateStore(normalizedStore, now)?.id ?: return@withTransaction
+            val chosenStore = storeName ?: defaultPurchaseStore(item) ?: return@withTransaction false
+            val normalizedStore = normalizeName(chosenStore).take(100)
+            if (item.productId > 0 && normalizedStore.isEmpty()) return@withTransaction false
+            val storeId = if (normalizedStore.isEmpty()) "" else {
+                activePurchaseStore(normalizedStore, now)?.id ?: return@withTransaction false
             }
             val productKey = when {
                 item.customProductId.isNotBlank() -> customKey(item.customProductId)
                 item.productId > 0 -> "lenta:${item.productId}"
                 else -> ""
             }
-            val effectivePrice = priceOverride ?: if (item.productId > 0) latestStorePrice(productKey, storeId) else null
+            val effectivePrice = priceOverride ?: if (storeName == null) latestStorePrice(productKey, storeId) else null
+            val offer = product.takeIf { storeId == lentaStoreId() && (storeName == null || effectivePrice != null) }
             attachBoughtProductToStore(storeId, productKey, now)
             val boughtItem = if (weightGrams != null) item.copy(weightGrams = weightGrams, quantity = 1) else item
-            if (product?.isWeighted == true && boughtItem.weightGrams == null) return@withTransaction
+            if ((dao.findLentaProduct(item.productId)?.isWeighted == true || product?.isWeighted == true) && boughtItem.weightGrams == null) return@withTransaction false
             dao.updateItem(boughtItem.copy(deleted = true, updatedAt = now, authorId = profile.id,
-                purchaseEvent = purchaseEvent(boughtItem, product,
+                purchaseEvent = purchaseEvent(boughtItem, offer,
                     now, profile.id, effectivePrice, impulsive, storeId)))
+            true
         }
-        refreshWidget()
+        if (changed) refreshWidget()
+        return changed
     }
 
     /**
@@ -679,7 +751,7 @@ class ShoppingRepository(
             if (bought == null && archive == null) return@withTransaction "Покупка не найдена"
             val now = com.mok.buylist.sync.MutationClock.next()
             val storeId = if (normalizedStore.isEmpty()) "" else {
-                resolveOrCreateStore(normalizedStore, now)?.id ?: return@withTransaction "Магазин не найден"
+                activePurchaseStore(normalizedStore, now)?.id ?: return@withTransaction "Магазин не найден"
             }
             if (bought != null) {
                 val amended = amendPurchaseEvent(bought.purchaseEvent, unitPrice, storeId, now, quantity, weightGrams)
@@ -864,7 +936,8 @@ class ShoppingRepository(
         if (old != null && !old.deleted && old.archiveUid != uid) return@withTransaction "Чек уже прикреплён к другому походу"
         if (old != null && old.archiveUid != uid && dao.getArchives().any { it.uid == old.archiveUid && it.events.any { event -> decodePurchaseEvent(event)?.id in receiptEventIds(receipt) } })
             return@withTransaction "Сначала перенесите покупки из прежнего похода"
-        val store = receiptStore(storeName)
+        val store = activePurchaseStore(normalizeName(storeName).take(100), com.mok.buylist.sync.MutationClock.next())
+            ?: return@withTransaction "Выберите действующий магазин"
         val at = com.mok.buylist.sync.MutationClock.next()
         if (old != null && old.storeId != store.id) {
             dao.upsertReceiptLinks(dao.getReceiptLinks().filter { it.receiptKey == receipt.key }.map { it.copy(eventIds = "", updatedAt = at) })
@@ -964,7 +1037,8 @@ class ShoppingRepository(
         val chosenCustom = if (eventId == null) selectedCustomId?.let { id -> dao.getCustomProducts().firstOrNull { it.id == id && !it.deleted } } else null
         if (eventId == null && ((selectedLentaId != null && chosenLenta == null) || (selectedCustomId != null && chosenCustom == null)))
             return@withTransaction "Товар не найден"
-        val store = receiptStore(storeName)
+        val store = activePurchaseStore(normalizeName(storeName).take(100), com.mok.buylist.sync.MutationClock.next())
+            ?: return@withTransaction "Выберите действующий магазин"
         val now = com.mok.buylist.sync.MutationClock.next()
         if (eventId == null) {
             val id = UUID.randomUUID().toString()
@@ -1248,7 +1322,13 @@ class ShoppingRepository(
                 val product = products[item.productId]?.toProduct()?.takeIf {
                     address.isNotBlank() && it.address == address && it.channel == "locc"
                 }
-                purchaseEvent(item, product, com.mok.buylist.sync.MutationClock.next(), "")
+                val store = item.plannedStoreId
+                val price = store.takeIf { it.isNotBlank() }?.let {
+                    val key = if (item.customProductId.isNotBlank()) customKey(item.customProductId) else "lenta:${item.productId}"
+                    latestStorePrice(key, it)
+                }
+                purchaseEvent(item, product.takeIf { store.isBlank() || store == lentaStoreId() },
+                    com.mok.buylist.sync.MutationClock.next(), "", price, storeId = store)
             }
             dao.insertArchived(
                 ArchivedList(
@@ -1318,7 +1398,7 @@ class ShoppingRepository(
             customProductBarcodes = dao.getCustomProductBarcodes(),
             storeProducts = dao.getStoreProducts(),
             users = dao.getUsers().map { SyncUser(it.id, it.name, it.updatedAt) },
-            items = dao.getAllItems().map { SyncItem(it.name, it.createdAt, it.updatedAt, it.deleted, it.authorId, it.quantity, it.purchaseEvent, it.productId, it.weightGrams, it.customProductId) },
+            items = dao.getAllItems().map { SyncItem(it.name, it.createdAt, it.updatedAt, it.deleted, it.authorId, it.quantity, it.purchaseEvent, it.productId, it.weightGrams, it.customProductId, it.plannedStoreId, it.plannedStoreAt) },
             archives = dao.getArchives().map { list ->
                 SyncArchive(
                     uid = list.uid,
@@ -1511,6 +1591,8 @@ class ShoppingRepository(
                 productId = item.productId,
                 weightGrams = item.weightGrams,
                 customProductId = item.customProductId,
+                plannedStoreId = item.plannedStoreId,
+                plannedStoreAt = item.plannedStoreAt,
             )
             when {
                 old == null -> dao.insertItem(row)

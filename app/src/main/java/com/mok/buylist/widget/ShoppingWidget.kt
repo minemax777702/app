@@ -222,7 +222,11 @@ class BuyItemAction : ActionCallback {
         val workspace = app.cloud.workspace.value
         if (parameters[WorkspaceKey] != workspace?.namespace.orEmpty()) return
         val repository = workspace?.repository ?: app.localRepository
-        repository.buy(id)
-        repository.finishTripIfDone()
+        if (repository.buy(id)) {
+            repository.finishTripIfDone()
+        } else {
+            // Several possible shops or an invalid plan: let the user choose in the app.
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 }

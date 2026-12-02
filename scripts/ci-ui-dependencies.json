@@ -338,6 +338,7 @@
       "ArchiveScreen": [
         "archive-populated",
         "archive-edit",
+        "archive-purchase-edit",
         "archive-product-picker",
         "receipt-create",
         "receipt-print",
@@ -351,6 +352,7 @@
       "ArchiveCard": [
         "archive-expanded",
         "archive-edit",
+        "archive-purchase-edit",
         "receipt-print",
         "receipt-review",
         "receipt-missing",
@@ -415,6 +417,7 @@
         "statistics-populated",
         "receipt-list",
         "archive-edit",
+        "archive-purchase-edit",
         "archive-barcodes",
         "receipt-import"
       ]
@@ -514,6 +517,7 @@
       "ui": [
         "archive-expanded",
         "archive-edit",
+        "archive-purchase-edit",
         "archive-product-picker",
         "receipt-print",
         "receipt-list",
@@ -567,6 +571,7 @@
     "archive_picker": {
       "ui": [
         "archive-edit",
+        "archive-purchase-edit",
         "archive-product-picker",
         "receipt-list",
         "archive-barcodes",

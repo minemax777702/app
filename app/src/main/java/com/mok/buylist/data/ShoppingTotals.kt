@@ -83,9 +83,10 @@ internal data class PurchaseEvent(
 )
 
 internal fun purchaseEvent(item: ShoppingItem, product: LentaProduct?, now: Long, buyer: String, priceOverride: Long? = null, impulsive: Boolean = false, storeId: String = ""): String {
+    val offer = product.takeIf { storeId.isBlank() || storeId == lentaStoreId() }
     return encodePurchaseEvent(PurchaseEvent(UUID.randomUUID().toString(), item.productId.takeIf { it > 0 } ?: product?.id, item.name,
-        priceOverride ?: product?.price?.let(::parsePriceKopecks), product?.priceType.orEmpty(), item.quantity,
-        now, buyer, product?.address.orEmpty(), product?.channel.orEmpty(), product?.fetchedAt ?: 0, impulsive,
+        priceOverride ?: offer?.price?.let(::parsePriceKopecks), offer?.priceType.orEmpty(), item.quantity,
+        now, buyer, offer?.address.orEmpty(), offer?.channel.orEmpty(), offer?.fetchedAt ?: 0, impulsive,
         item.weightGrams, item.customProductId, storeId))
 }
 
@@ -126,7 +127,12 @@ internal fun amendPurchaseEvent(encoded: String, unitPrice: Long?, storeId: Stri
     if (quantity != null && (quantity !in 1..999 || (!replaceUnit && event.weightGrams != null && quantity != 1))) return null
     if (weightGrams != null && ((!replaceUnit && event.weightGrams == null) || weightGrams !in 1..999000)) return null
     if (replaceUnit && (quantity == null || (weightGrams != null && quantity != 1))) return null
+    val movedAwayFromLenta = storeId != lentaStoreId() && storeId != event.storeId && event.channel.isNotBlank()
     return encodePurchaseEvent(event.copy(unitPrice = unitPrice, storeId = storeId,
+        priceType = if (movedAwayFromLenta) "" else event.priceType,
+        address = if (movedAwayFromLenta) "" else event.address,
+        channel = if (movedAwayFromLenta) "" else event.channel,
+        fetchedAt = if (movedAwayFromLenta) 0L else event.fetchedAt,
         quantity = quantity ?: event.quantity, weightGrams = if (replaceUnit) weightGrams else weightGrams ?: event.weightGrams,
         revisedAt = maxOf(revisedAt, event.revisedAt + 1)))
 }

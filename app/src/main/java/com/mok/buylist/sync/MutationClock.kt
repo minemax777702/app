@@ -27,7 +27,7 @@ internal object MutationClock {
 
     fun observe(snapshot: Snapshot) {
         val timestamps = sequenceOf(
-            snapshot.items.asSequence().map { it.at },
+            snapshot.items.asSequence().map { maxOf(it.at, it.plannedStoreAt) },
             snapshot.users.asSequence().map { it.at },
             snapshot.tombs.asSequence().map { it.at },
             snapshot.history.asSequence().map { it.lastUsedAt },

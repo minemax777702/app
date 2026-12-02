@@ -19,6 +19,28 @@ class ProductStorePriceSummaryTest {
         quantity = 1, unitPrice = price, storeId = shop,
     )
 
+    @Test fun selectedStoreWinsOverLentaIdentityAndUnknownPriceDoesNotBorrowOtherOffer() {
+        val lenta = com.mok.buylist.data.lentaStoreId()
+        val prices = listOf(ProductShopPrice(lenta, "Лента", 12900L),
+            ProductShopPrice("store-a", "Лавка", 7900L),
+            ProductShopPrice("store-b", "Супермаркет", null))
+        assertEquals(7900L, displayShopPrice("lenta:100", prices, "store-a")?.priceKopecks)
+        assertEquals("store-b", displayShopPrice("lenta:100", prices, "store-b")?.storeId)
+        assertNull(displayShopPrice("lenta:100", prices, "store-b")?.priceKopecks)
+        val index = ProductShopPriceIndex(stores, listOf(StoreProduct("store-a", "lenta:100", 7900L)), emptyList())
+        val planned = index.prices("lenta:100", "store-b")
+        assertNull(displayShopPrice("lenta:100", planned, "store-b")?.priceKopecks)
+        assertEquals("store-b", displayShopPrice("lenta:100", planned, "store-b")?.storeId)
+    }
+
+    @Test fun deletedShopIsNotAnOfferEvenWithHistoricalPrice() {
+        val deleted = stores.first().copy(deleted = true)
+        val index = ProductShopPriceIndex(listOf(deleted, stores.last()),
+            listOf(StoreProduct(deleted.id, "lenta:100", 7900L)),
+            listOf(receipt("lenta:100", deleted.id, 7900L, 200)))
+        assertEquals(emptyList<ProductShopPrice>(), index.prices("lenta:100", deleted.id))
+    }
+
     @Test fun cheapestShopUsesKnownPricesAndCorrectShopLabel() {
         val rows = productShopPrices(
             "custom:milk", stores,

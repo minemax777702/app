@@ -98,13 +98,15 @@ internal class ActionJournal private constructor(context: Context, namespace: St
         .put("deleted", i.deleted).put("authorId", i.authorId).put("quantity", i.quantity)
         .put("purchaseEvent", i.purchaseEvent).put("productId", i.productId)
         .put("weightGrams", i.weightGrams).put("customProductId", i.customProductId)
+        .put("plannedStoreId", i.plannedStoreId).put("plannedStoreAt", i.plannedStoreAt)
 
     private fun decode(o: JSONObject) = ShoppingItem(id = o.getString("id"), name = o.getString("name"),
         nameKey = o.getString("nameKey"), createdAt = o.getLong("createdAt"), updatedAt = o.getLong("updatedAt"),
         deleted = o.getBoolean("deleted"), authorId = o.optString("authorId"), quantity = o.getInt("quantity"),
         purchaseEvent = o.optString("purchaseEvent"), productId = o.optLong("productId"),
         weightGrams = if (o.has("weightGrams") && !o.isNull("weightGrams")) o.getInt("weightGrams") else null,
-        customProductId = o.optString("customProductId"))
+        customProductId = o.optString("customProductId"),
+        plannedStoreId = o.optString("plannedStoreId"), plannedStoreAt = o.optLong("plannedStoreAt"))
 
     companion object {
         private val instances = mutableMapOf<String, ActionJournal>()

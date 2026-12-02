@@ -309,14 +309,14 @@ private fun ItemRowContent(
             it.priceType == "card" && com.mok.buylist.data.parsePriceKopecks(it.price) != null
     }
     val lowest = displayShopPrice(if (row.item.productId > 0) "lenta:${row.item.productId}" else "custom:${row.item.customProductId}", shopPrices, plannedStoreId)
-    val ownPrice = lowest?.priceKopecks ?: ownEstimate
+    val ownPrice = lowest?.priceKopecks ?: ownEstimate.takeIf { lowest == null && plannedStoreId == null }
     val subtitle = when {
         ownPrice != null -> {
             val price = formatUiMoney(ownPrice) + if (product?.isWeighted == true || row.item.weightGrams != null) "/кг" else ""
             if (lowest != null) "${lowest.storeName} · $price" else price
         }
-        row.item.customProductId.isNotBlank() && shopPrices.isNotEmpty() ->
-            shopPrices.take(2).joinToString(" · ") { it.storeName }
+        lowest != null -> "${lowest.storeName} · Без цены"
+        shopPrices.isNotEmpty() -> shopPrices.take(2).joinToString(" · ") { it.storeName }
         else -> if (!finished && shown == null) "Без цены" else null
     }
     BoxWithConstraints(

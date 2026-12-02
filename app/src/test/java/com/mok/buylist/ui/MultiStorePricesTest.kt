@@ -11,6 +11,18 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class MultiStorePricesTest {
+    @Test fun externalIdentityDoesNotSupplyAnotherStoresPrice() {
+        val product = LentaProduct(100L, "Молоко", "", "", "129.00", "card", "", "")
+        val item = ShoppingItem(name = product.name, productId = product.id)
+        val missing = decodePurchaseEvent(purchaseEvent(item, product, 1234L, "buyer", storeId = "other-shop"))!!
+        assertEquals(100L, missing.productId)
+        assertEquals("other-shop", missing.storeId)
+        assertNull(missing.unitPrice)
+        assertEquals("", missing.priceType)
+        val known = decodePurchaseEvent(purchaseEvent(item, product, 1234L, "buyer", 7900L, storeId = "other-shop"))!!
+        assertEquals(7900L, known.unitPrice)
+    }
+
     @Test fun manualPurchaseRetainsStoreAndProductUuid() {
         val item = ShoppingItem(name = "Яйца", nameKey = "custom:abc", customProductId = "abc")
         val event = decodePurchaseEvent(purchaseEvent(item, null, 1234L, "buyer", 11900L, storeId = "shop"))!!

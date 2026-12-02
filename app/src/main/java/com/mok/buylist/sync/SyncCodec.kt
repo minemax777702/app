@@ -116,7 +116,7 @@ object SyncCodec {
         return read(data)
     }
 
-    private fun write(s: Snapshot, version: Int = if (s.receipts.isEmpty() && s.receiptLinks.isEmpty()) 14 else VERSION): ByteArray {
+    private fun write(s: Snapshot, version: Int = if (s.receipts.isEmpty() && s.receiptLinks.isEmpty() && s.items.none { it.plannedStoreAt > 0 }) 14 else VERSION): ByteArray {
         val w = ByteWriter()
         w.byte(version)
         w.int(s.users.size)
@@ -174,6 +174,17 @@ object SyncCodec {
             for (row in s.receipts) { w.string(row.key); w.string(row.archiveUid); w.string(row.storeId); w.string(row.json); w.long(row.updatedAt); w.byte(if (row.deleted) 1 else 0) }
             w.int(s.receiptLinks.size)
             for (row in s.receiptLinks) { w.string(row.receiptKey); w.int(row.lineIndex); w.string(row.eventIds); w.long(row.updatedAt) }
+            // v15 readers published before this extension stop at receipt links.
+            // A tagged optional trailer avoids changing the list/backup wire version.
+            val plans = s.items.filter { it.plannedStoreAt > 0 }
+            if (plans.isNotEmpty()) {
+                w.string("planned-store-v1")
+                w.int(plans.size)
+                for (item in plans) {
+                    w.string(item.key); w.long(item.createdAt)
+                    w.string(item.plannedStoreId); w.long(item.plannedStoreAt)
+                }
+            }
         }
         return w.toByteArray()
     }
@@ -250,7 +261,27 @@ object SyncCodec {
         val links = if (version >= 15) List(r.count()) {
             com.mok.buylist.data.StoredReceiptLink(r.string(), r.int(), r.string(), r.long())
         } else emptyList()
-        return Snapshot(users, items, history, hidden, archives, tombs, products, barcodes,
+        val tail = if (version >= 15) r.rest() else byteArrayOf()
+        val withPlans = if (tail.isEmpty()) items else {
+            val extension = ByteReader(tail)
+            if (extension.string() != "planned-store-v1") throw SyncFormatException("неизвестное расширение списка")
+            val plans = mutableMapOf<Pair<String, Long>, Pair<String, Long>>()
+            repeat(extension.count()) {
+                val key = extension.string() to extension.long()
+                val store = extension.string()
+                val at = extension.long()
+                if (store.length > 200 || at <= 0 || plans.put(key, store to at) != null)
+                    throw SyncFormatException("неверный магазин списка")
+            }
+            if (extension.rest().isNotEmpty() || !items.map { it.key to it.createdAt }.containsAll(plans.keys))
+                throw SyncFormatException("повреждённое расширение списка")
+            items.map { item ->
+                plans[item.key to item.createdAt]?.let { (store, at) ->
+                    item.copy(plannedStoreId = store, plannedStoreAt = at)
+                } ?: item
+            }
+        }
+        return Snapshot(users, withPlans, history, hidden, archives, tombs, products, barcodes,
             customProducts, stores, customBarcodes, storeProducts, receipts, links)
     }
 

@@ -94,6 +94,32 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun plannedShopSyncAndArchiveCorrectionDoNotRestoreDeletedShop() = runBlocking {
+        val firstShop = a.createStore("Магнит")!!
+        val secondShop = a.createStore("Пятёрочка")!!
+        val product = com.mok.buylist.data.LentaProduct(903, "Молоко", "", "", "", "", "", "")
+        assertTrue(a.addProduct(product, plannedStoreId = firstShop.id))
+        sync()
+        val other = b.getItems().single()
+        assertEquals(firstShop.id, other.plannedStoreId)
+        assertTrue(other.plannedStoreAt > 0)
+        assertTrue(b.buy(other.id, 7900L, storeName = secondShop.name))
+        val bought = com.mok.buylist.data.decodePurchaseEvent(b.exportSnapshot().items.single().purchaseEvent)!!
+        assertEquals(secondShop.id, bought.storeId)
+        assertEquals(7900L, bought.unitPrice)
+        assertEquals(903L, bought.productId)
+        b.finishTrip()
+        val archive = b.observeArchive().first().single()
+        assertEquals(null, b.deleteStore(secondShop.id))
+        assertTrue(b.editArchivePurchase(archive, bought.id, bought.name, "", secondShop.name, 7900L, 1, null) != null)
+        assertEquals(null, b.editArchivePurchase(archive, bought.id, bought.name, "", firstShop.name, 8900L, 1, null))
+        val amended = com.mok.buylist.data.decodePurchaseEvent(b.observeArchive().first().single().events.single())!!
+        assertEquals(firstShop.id, amended.storeId)
+        assertEquals(8900L, amended.unitPrice)
+        assertTrue(b.observeStores().first().single { it.id == secondShop.id }.deleted)
+    }
+
+    @Test
     fun scannedPurchaseIsImpulsiveOnlyWhenProductIsNotInList() = runBlocking {
         val planned = com.mok.buylist.data.LentaProduct(901, "Хлеб", "", "", "", "", "", "")
         val extra = planned.copy(id = 902, name = "Сыр")

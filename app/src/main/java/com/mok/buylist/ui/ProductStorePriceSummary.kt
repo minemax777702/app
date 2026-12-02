@@ -48,7 +48,7 @@ internal class ProductShopPriceIndex(
         .filter { it.storeId.isNotBlank() && isAvailable(canonicalStore(it.storeId)) }.groupBy { canonical(it.productKey) }
     private val lentaByKey = catalog.distinctBy { canonical("lenta:${it.id}") }.associateBy { canonical("lenta:${it.id}") }
 
-    fun prices(productKey: String): List<ProductShopPrice> {
+    fun prices(productKey: String, preferredStoreId: String? = null): List<ProductShopPrice> {
         val key = canonical(productKey)
         val linked = linksByKey[key].orEmpty().groupBy { it.storeId }
             .mapValues { (_, rows) -> rows.maxWith(compareBy<StoreProduct> { it.updatedAt }.thenBy { it.productKey }) }
@@ -62,7 +62,10 @@ internal class ProductShopPriceIndex(
         val currentPrice = lenta?.takeIf { address.isNotBlank() && it.address == address && it.channel == "locc" }
             ?.price?.let { com.mok.buylist.data.parsePriceKopecks(it) }
         val catalogStore = if (lenta != null) listOf(lentaId) else emptyList()
-        return (linked.keys + paid.keys + catalogStore).distinct().map { storeId ->
+        val planned = preferredStoreId?.let(::canonicalStore)?.takeIf { id ->
+            id == lentaId || storesById[id]?.deleted == false
+        }?.let { listOf(it) }.orEmpty()
+        return (linked.keys + paid.keys + catalogStore + planned).distinct().map { storeId ->
             ProductShopPrice(storeId, storesById[storeId]?.name ?: if (storeId == lentaId) "Лента" else "Магазин",
                 linked[storeId]?.priceKopecks ?: (if (storeId == lentaId) currentPrice else null) ?: paid[storeId],
                 manual = linked[storeId]?.priceKopecks != null)
@@ -83,5 +86,4 @@ internal fun highestShopPrice(prices: List<ProductShopPrice>): ProductShopPrice?
         ?: prices.singleOrNull()
 
 internal fun displayShopPrice(key: String, prices: List<ProductShopPrice>, preferredStoreId: String? = null): ProductShopPrice? =
-    if (key.startsWith("lenta:")) prices.firstOrNull { it.storeId == com.mok.buylist.data.lentaStoreId() && it.priceKopecks != null }
-    else prices.firstOrNull { it.storeId == preferredStoreId } ?: highestShopPrice(prices)
+    prices.firstOrNull { it.storeId == preferredStoreId } ?: highestShopPrice(prices)

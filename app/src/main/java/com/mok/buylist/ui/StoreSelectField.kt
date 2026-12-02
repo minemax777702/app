@@ -42,11 +42,12 @@ internal fun StoreSelectField(
     var error by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val available = remember(stores) { stores.filterNot { it.deleted }.distinctBy { it.id }.sortedBy { it.nameKey } }
+    val selected = available.firstOrNull { it.id == selectedStore?.id }
     fun close() { expanded = false; adding = false; newName = ""; error = false }
     fun choose(store: ShoppingStore?) { close(); onSelected(store) }
     AppFieldFrame("Магазин", rowModifier = Modifier.clickable(enabled = !saving) { expanded = true },
         horizontalPadding = UiMetrics.cardInset) {
-        Text(selectedStore?.takeUnless { it.deleted }?.name?.let(displayName) ?: if (allowUnspecified) "Без магазина" else "Выберите магазин", Modifier.weight(1f), color = p.text, style = UiTextStyles.fieldValue)
+        Text(selected?.name?.let(displayName) ?: if (allowUnspecified) "Без магазина" else "Выберите магазин", Modifier.weight(1f), color = p.text, style = UiTextStyles.fieldValue)
         Icon(painterResource(R.drawable.ic_chevron_down), "Выбрать магазин", Modifier.size(20.dp), tint = p.textSecondary)
     }
     if (expanded && !adding) AppModalSheet(onDismissRequest = { close() }, containerColor = p.sheet) {
@@ -55,10 +56,10 @@ internal fun StoreSelectField(
             SheetHeader("Выбрать магазин")
             Spacer(Modifier.height(12.dp))
             available.forEach { store ->
-                FreshCutListRow(R.drawable.ic_store, displayName(store.name), if (selectedStore?.id == store.id) "Выбран" else "",
-                    selected = selectedStore?.id == store.id, showChevron = false, onClick = { choose(store) })
+                FreshCutListRow(R.drawable.ic_store, displayName(store.name), if (selected?.id == store.id) "Выбран" else "",
+                    selected = selected?.id == store.id, showChevron = false, onClick = { choose(store) })
             }
-            if (allowUnspecified) FreshCutListRow(R.drawable.ic_store, "Без магазина", "Не указывать", selected = selectedStore == null,
+            if (allowUnspecified) FreshCutListRow(R.drawable.ic_store, "Без магазина", "Не указывать", selected = selected == null,
                 showChevron = false, onClick = { choose(null) })
             Spacer(Modifier.height(20.dp))
             SheetActionButton(onClick = { adding = true; newName = suggestedName; error = false }) {
