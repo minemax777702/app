@@ -211,7 +211,7 @@ class ScopeTests(unittest.TestCase):
             selected, reused = scope.selected({n: BASE for n in scope.SCENARIOS},
                                               scope.SCENARIOS, scope.scenario_affected, HEAD)
         self.assertEqual(set(selected), {"archive-expanded", "archive-edit", "archive-purchase-edit", "receipt-print", "receipt-review", "receipt-missing", "archive-barcodes", "receipt-import"})
-        self.assertEqual(len(reused), len(scope.SCENARIOS) - 7)
+        self.assertEqual(set(reused), set(scope.SCENARIOS) - set(selected))
 
     def test_stable_still_selects_every_scenario(self):
         selected, reused = scope.selected({n: BASE for n in scope.SCENARIOS},
