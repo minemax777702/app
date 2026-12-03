@@ -544,17 +544,7 @@ internal fun FreshCutProgress(fraction: Float? = null, modifier: Modifier = Modi
             modifier = bar,
             color = progressColor,
             trackColor = p.field,
-            drawStopIndicator = {
-                val radius = minOf(2.dp.toPx(), size.height / 2f, size.width / 2f)
-                val inset = (size.height / 2f).coerceIn(radius, size.width - radius)
-                val end = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr)
-                    size.width - inset else inset
-                drawCircle(
-                    color = progressColor,
-                    radius = radius,
-                    center = androidx.compose.ui.geometry.Offset(end, size.height / 2f),
-                )
-            },
+            drawStopIndicator = {},
         )
     }
 }
