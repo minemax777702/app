@@ -249,6 +249,27 @@ class ShoppingRepository(
         saved
     }
 
+    /** Refresh an existing Magnit link only; never recreate a deleted product or store. */
+    internal suspend fun refreshMagnitPrice(productKey: String, remote: MagnitProduct): String? = db.withTransaction {
+        val redirects = currentCatalogRedirects()
+        val key = redirects[productKey] ?: productKey
+        if (magnitArticleForProduct(key, redirects) != remote.externalId)
+            return@withTransaction "Артикул товара изменился"
+        val product = dao.getCustomProducts().firstOrNull { customKey(it.id) == key && !it.deleted }
+            ?: return@withTransaction "Товар не найден"
+        if (product.isWeighted != remote.isWeighted) return@withTransaction "Единица измерения товара изменилась"
+        val price = remote.priceKopecks ?: return@withTransaction "Цена Магнита недоступна"
+        val stores = dao.getStores().filter { !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
+        val aliases = sharedCatalogIdentities(dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
+            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), redirects)
+        val canonical = aliases[key] ?: key
+        val linkedStores = dao.getStoreProducts().filter { !it.deleted && (aliases[it.productKey] ?: it.productKey) == canonical }
+            .mapTo(HashSet()) { it.storeId }
+        val store = stores.filter { it.id in linkedStores }.singleOrNull()
+            ?: return@withTransaction "Товар не связан с одним магазином Магнит"
+        saveStoreProduct(store.id, key, price)
+    }
+
     suspend fun saveStoreProduct(storeId: String, productKey: String, price: Long?): String? =
         db.withTransaction {
             if (storeId.isBlank() || productKey.isBlank()) return@withTransaction "Выберите магазин и товар"

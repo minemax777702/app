@@ -74,6 +74,8 @@ internal fun StoresScreen(
     val custom by viewModel.customProducts.collectAsStateWithLifecycle()
     val customCodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val storeLinks by viewModel.storeProducts.collectAsStateWithLifecycle()
+    val magnitRefresh by viewModel.magnitPriceRefresh.collectAsStateWithLifecycle()
+    val batchRefresh by viewModel.batchPriceRefresh.collectAsStateWithLifecycle()
     val catalog = LocalContext.current.lentaCatalog
     val lenta by catalog.products.collectAsStateWithLifecycle()
     val address by catalog.address.collectAsStateWithLifecycle()
@@ -239,6 +241,10 @@ internal fun StoresScreen(
                                     Icon(painterResource(R.drawable.ic_more), "Действия с ценой", Modifier.size(20.dp), tint = p.textSecondary)
                                 }
                                 AppDropdownMenu(menu, { menu = false }) {
+                                    if (nameKeyOf(store.name) == nameKeyOf("Магнит") &&
+                                        com.mok.buylist.data.magnitArticleForProduct(entry.key, catalogRedirects) != null)
+                                        AppDropdownMenuItem(text = { Text("Обновить цену") }, enabled = magnitRefresh?.second != "Загрузка" && batchRefresh?.running != true,
+                                            onClick = { menu = false; viewModel.refreshMagnitProduct(entry.key) })
                                     AppDropdownMenuItem(text = { Text("Изменить цену") }, onClick = {
                                         menu = false; chosenProductKey = entry.key
                                         linkPrice = entry.price?.let { BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString() }.orEmpty()

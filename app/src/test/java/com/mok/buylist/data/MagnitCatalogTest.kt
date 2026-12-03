@@ -4,6 +4,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MagnitCatalogTest {
+    @Test fun refreshUsesArticleAndFullNameWithoutSubstitutingAnotherProduct() = kotlinx.coroutines.runBlocking {
+        val expected = MagnitProduct("12345", "Апельсины весовые", 13499L, null, true, "", 10)
+        val wrong = expected.copy(externalId = "54321", priceKopecks = 9999L)
+        val queries = mutableListOf<Pair<String, Int>>()
+        val found = findMagnitRefreshProduct(expected.externalId, expected.name) { query, offset ->
+            queries += query to offset
+            MagnitSearchPage(if (query == expected.externalId) listOf(wrong) else listOf(wrong, expected), false)
+        }
+        assertEquals(expected, found)
+        assertEquals(listOf("12345" to 0, "Апельсины весовые" to 0), queries)
+        assertNull(findMagnitRefreshProduct(expected.externalId, expected.name) { _, _ ->
+            MagnitSearchPage(listOf(wrong), false)
+        })
+    }
+
+    @Test fun refreshArticleSurvivesRedirectButRejectsAmbiguousIdentity() {
+        val source = customKey(magnitCatalogId("12345"))
+        val target = "custom:merged"
+        assertEquals("12345", magnitArticleForProduct(source))
+        assertEquals("12345", magnitArticleForProduct(target, mapOf(source to target)))
+        assertNull(magnitArticleForProduct(target))
+        assertNull(magnitArticleForProduct(target, mapOf(source to target, customKey(magnitCatalogId("54321")) to target)))
+    }
+
     @Test fun exactExternalIdentityIsStableAndReversible() {
         val id = magnitCatalogId("1000334343")
         assertEquals("1000334343", magnitExternalId(id))

@@ -46,6 +46,34 @@ internal fun magnitExternalId(catalogId: String): String? =
     catalogId.takeIf { it.startsWith(MAGNIT_ID_PREFIX) && it.length == 36 }
         ?.removePrefix(MAGNIT_ID_PREFIX)?.toLongOrNull(16)?.takeIf { it > 0 }?.toString()
 
+/** Only a known provider identity authorizes an automatic price update. */
+internal fun magnitArticleForProduct(key: String, redirects: Map<String, String> = emptyMap()): String? {
+    val target = redirects[key] ?: key
+    val candidates = (listOf(target) + redirects.filterValues { it == target }.keys)
+        .filter { it.startsWith("custom:") }
+        .mapNotNull { magnitExternalId(it.removePrefix("custom:")) }.distinct()
+    return candidates.singleOrNull()
+}
+
+/** Search by article first, then by the full name; never substitute a similar SKU. */
+internal suspend fun findMagnitRefreshProduct(
+    externalId: String,
+    name: String,
+    search: suspend (String, Int) -> MagnitSearchPage,
+): MagnitProduct? {
+    val queries = listOf(externalId, name.trim()).filter { it.length in 2..200 }.distinct()
+    for (query in queries) {
+        var offset = 0
+        for (pageIndex in 0 until (if (query == externalId) 1 else 5)) {
+            val page = search(query, offset)
+            page.products.firstOrNull { it.externalId == externalId }?.let { return it }
+            if (!page.hasMore) break
+            offset += MAGNIT_PAGE_SIZE
+        }
+    }
+    return null
+}
+
 internal fun isMagnitImage(value: String): Boolean = runCatching {
     val uri = URI(value)
     uri.scheme == "https" && uri.host == "images-foodtech.magnit.ru" && uri.userInfo == null &&
@@ -107,6 +135,17 @@ internal class MagnitCatalog {
             result
         }
     }
+
+    /** Explicit refresh bypasses the normal search cache, including numeric barcode filtering. */
+    suspend fun refresh(externalId: String, name: String): MagnitProduct? =
+        findMagnitRefreshProduct(externalId, name) { query, offset ->
+            mutex.withLock {
+                val page = fetch(query, offset)
+                cache[Key(query.lowercase(java.util.Locale.ROOT), offset)] = Cached(System.nanoTime(), page)
+                while (cache.size > 64) cache.remove(cache.keys.first())
+                page
+            }
+        }
 
     private suspend fun fetch(query: String, offset: Int): MagnitSearchPage = withContext(Dispatchers.IO) {
         val payload = buildJsonObject {

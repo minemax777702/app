@@ -87,6 +87,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val customBarcodeRows by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val batch by viewModel.batchPriceRefresh.collectAsStateWithLifecycle()
     val refresh by viewModel.priceRefresh.collectAsStateWithLifecycle()
+    val magnitRefresh by viewModel.magnitPriceRefresh.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     val catalogListState = rememberLazyListState()
     var addressOpen by rememberSaveable { mutableStateOf(false) }
@@ -109,6 +110,14 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             .sortedWith(compareBy<LentaProduct> { nameKeyOf(it.name) }.thenBy { it.id })
     }
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
+    fun refreshAction(row: ProductSearchRow): (() -> Unit)? {
+        if (batch?.running == true) return null
+        if (row.custom != null && com.mok.buylist.data.magnitArticleForProduct(row.key, catalogRedirects) != null)
+            return if (magnitRefresh?.second == "Загрузка") null else ({ viewModel.refreshMagnitProduct(row.key) })
+        return row.lenta?.takeIf { refresh?.second != "Загрузка" }?.let { product ->
+            { viewModel.refreshPrice(product.id) }
+        }
+    }
     val identities = remember(products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects) {
         com.mok.buylist.data.sharedCatalogIdentities(
             products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects)
@@ -198,7 +207,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 }
             })
         }
-        if (!variantsOnly && products.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        if (!variantsOnly && (products.isNotEmpty() || customProducts.any { !it.deleted && com.mok.buylist.data.magnitArticleForProduct("custom:" + it.id, catalogRedirects) != null })) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(productCountLabel(ownRows.size + rows.size), color = p.textSecondary, fontSize = 12.sp)
             val running = batch?.takeIf { it.running }
@@ -263,9 +272,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                             }
                         } ?: row.lenta?.let(onAdd)
                     },
-                    onRefresh = row.lenta?.takeIf { refresh?.second != "Загрузка" }?.let { product ->
-                        { viewModel.refreshPrice(product.id) }
-                    },
+                    onRefresh = refreshAction(row),
                     onDelete = { pendingCustomDelete = row.custom; pendingDelete = row.lenta },
                 )
             }
@@ -355,9 +362,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                                     }
                                 } ?: row.lenta?.let(onAdd)
                             },
-                            onRefresh = row.lenta?.takeIf { refresh?.second != "Загрузка" }?.let { product ->
-                                { viewModel.refreshPrice(product.id) }
-                            },
+                            onRefresh = refreshAction(row),
                             onExclude = { excludeVariant(row) },
                             onDelete = {
                                 selectedFamily = null

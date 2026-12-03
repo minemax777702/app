@@ -126,6 +126,8 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val barcodeRows by catalog.barcodeRows.collectAsStateWithLifecycle()
     val address by catalog.address.collectAsStateWithLifecycle()
     val refresh by viewModel.priceRefresh.collectAsStateWithLifecycle()
+    val magnitRefresh by viewModel.magnitPriceRefresh.collectAsStateWithLifecycle()
+    val batchRefresh by viewModel.batchPriceRefresh.collectAsStateWithLifecycle()
     val product = products.firstOrNull { "lenta:${it.id}" == productKey }
     val customProducts by viewModel.customProducts.collectAsStateWithLifecycle()
     val stores by viewModel.stores.collectAsStateWithLifecycle()
@@ -133,6 +135,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val customBarcodeRows by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     val ownProduct = customProducts.firstOrNull { "custom:${it.id}" == (catalogRedirects[productKey] ?: productKey) }
+    val magnitArticle = ownProduct?.let { com.mok.buylist.data.magnitArticleForProduct("custom:" + it.id, catalogRedirects) }
     val identities = remember(products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects) {
         com.mok.buylist.data.sharedCatalogIdentities(
             products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects)
@@ -615,15 +618,19 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                         }
                     }
                     if (!historyOpen) {
-                        if (product != null) {
+                        if (product != null || magnitArticle != null) {
+                            val updating = if (product != null) refresh?.second == "Загрузка"
+                                else magnitRefresh?.second == "Загрузка"
                             TextButton(
-                                onClick = { viewModel.refreshPrice(product.id) },
-                                enabled = refresh?.second != "Загрузка",
+                                onClick = {
+                                    if (product != null) viewModel.refreshPrice(product.id)
+                                    else viewModel.refreshMagnitProduct(productKey)
+                                },
+                                enabled = !updating && batchRefresh?.running != true,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(painterResource(R.drawable.ic_sync), null, Modifier.size(18.dp), tint = p.text)
-                                Text(if (refresh?.first == product.id && refresh?.second == "Загрузка")
-                                    "  Обновление…" else "  Обновить информацию", color = p.text)
+                                Text(if (updating) "  Обновление…" else "  Обновить информацию", color = p.text)
                             }
                         }
                         CompactProductLine("Упаковка", product?.pack?.takeIf { it.isNotBlank() }
@@ -695,6 +702,9 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                                 FreshCutToolbarAction(R.drawable.ic_more, "Действия", { menu = true },
                                     quiet = true, tint = p.textSecondary, iconSize = 20.dp)
                                 AppDropdownMenu(menu, { menu = false }) {
+                                    if (magnitArticle != null && com.mok.buylist.data.nameKeyOf(shopPrice.storeName) == com.mok.buylist.data.nameKeyOf("Магнит"))
+                                        AppDropdownMenuItem(text = { Text("Обновить цену") }, enabled = magnitRefresh?.second != "Загрузка" && batchRefresh?.running != true,
+                                            onClick = { menu = false; viewModel.refreshMagnitProduct(productKey) })
                                     AppDropdownMenuItem(text = { Text("Изменить цену") }, onClick = { menu = false; editPrice() })
                                     if (shopPrice.manual && shopPrice.storeId == com.mok.buylist.data.lentaStoreId()) AppDropdownMenuItem(text = { Text("Сбросить ручную цену") }, onClick = {
                                         menu = false; viewModel.saveStoreProduct(shopPrice.storeId, productKey, null) { error -> activity?.notifyUser(error ?: "Ручная цена сброшена") }

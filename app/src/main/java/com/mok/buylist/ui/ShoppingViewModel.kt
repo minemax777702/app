@@ -220,17 +220,48 @@ class ShoppingViewModel internal constructor(application: Application, workspace
 
     val priceRefresh = MutableStateFlow<Pair<Long, String>?>(null)
     val batchPriceRefresh = MutableStateFlow<BatchPriceRefresh?>(null)
+    internal val magnitPriceRefresh = MutableStateFlow<Pair<String, String>?>(null)
+
+    private suspend fun updateMagnitOffer(product: CustomProduct): String? {
+        val key = com.mok.buylist.data.customKey(product.id)
+        val article = com.mok.buylist.data.magnitArticleForProduct(key, catalogRedirects.value)
+            ?: return "Артикул Магнита не найден"
+        val remote = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+            app.magnitCatalog.refresh(article, product.name)
+        } ?: return "Товар Магнита не найден или истекло время ожидания"
+        val issue = actionMutex.withLock {
+            repository.refreshMagnitPrice(key, remote).also { if (it == null) app.cloud.signal() }
+        }
+        if (issue == null && remote.image.isNotBlank()) {
+            CustomProductPreviews.setFromMagnit(app, product.id, remote.image, workspaceNamespace)
+        }
+        return issue
+    }
+
+    internal fun refreshMagnitProduct(productKey: String) {
+        if (magnitPriceRefresh.value?.second == "Загрузка" || batchPriceRefresh.value?.running == true) return
+        val target = catalogRedirects.value[productKey] ?: productKey
+        val product = customProducts.value.firstOrNull { com.mok.buylist.data.customKey(it.id) == target && !it.deleted } ?: return
+        magnitPriceRefresh.value = target to "Загрузка"
+        viewModelScope.launch {
+            val message = try {
+                updateMagnitOffer(product) ?: "Цена Магнита обновлена"
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { "Не удалось обновить цену Магнита" }
+            magnitPriceRefresh.value = target to message
+            journal.notice(message)
+        }
+    }
 
     fun refreshAllPrices() {
-        if (batchPriceRefresh.value?.running == true) return
+        if (batchPriceRefresh.value?.running == true || magnitPriceRefresh.value?.second == "Загрузка") return
         val ids = lenta.products.value.map { it.id }
-        if (ids.isEmpty()) return
+        val magnit = customProducts.value.filter { !it.deleted &&
+            com.mok.buylist.data.magnitArticleForProduct(com.mok.buylist.data.customKey(it.id), catalogRedirects.value) != null }
+        val total = ids.size + magnit.size
+        if (total == 0) return
         val address = lenta.address.value
-        if (address.isBlank()) {
-            batchPriceRefresh.value = BatchPriceRefresh(ids.size, ids.size, ids.size, false)
-            return
-        }
-        batchPriceRefresh.value = BatchPriceRefresh(0, ids.size, 0, true)
+        batchPriceRefresh.value = BatchPriceRefresh(0, total, 0, true)
         viewModelScope.launch {
             var failed = 0
             var completed = 0
@@ -241,6 +272,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                 if (batchPriceRefresh.value?.stopping == true) break
                 if (lenta.address.value != address) { addressChanged = true; break }
                 try {
+                    check(address.isNotBlank())
                     val result = lenta.refreshProduct(id)
                     if (!result.hasBarcode) missingBarcodes++
                     if (!result.manualPrice && !result.priceAvailable) missingPrices++
@@ -248,11 +280,21 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                     throw e
                 } catch (_: Exception) { failed++ }
                 completed++
-                batchPriceRefresh.value = BatchPriceRefresh(completed, ids.size, failed, true,
+                batchPriceRefresh.value = BatchPriceRefresh(completed, total, failed, true,
                     missingBarcodes, missingPrices, stopping = batchPriceRefresh.value?.stopping == true)
             }
-            val stopped = completed < ids.size && (addressChanged || batchPriceRefresh.value?.stopping == true)
-            batchPriceRefresh.value = BatchPriceRefresh(completed, ids.size, failed, false,
+            if (!addressChanged) for (product in magnit) {
+                if (batchPriceRefresh.value?.stopping == true) break
+                try {
+                    if (updateMagnitOffer(product) != null) failed++
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { failed++ }
+                completed++
+                batchPriceRefresh.value = BatchPriceRefresh(completed, total, failed, true,
+                    missingBarcodes, missingPrices, stopping = batchPriceRefresh.value?.stopping == true)
+            }
+            val stopped = completed < total && (addressChanged || batchPriceRefresh.value?.stopping == true)
+            batchPriceRefresh.value = BatchPriceRefresh(completed, total, failed, false,
                 missingBarcodes, missingPrices, stopped = stopped, addressChanged = addressChanged)
         }
     }
