@@ -11,9 +11,23 @@ internal fun productFamilyCandidate(name: String): String? {
         Regex("""\d\s*[xх×*]|[xх×*]\s*\d""").containsMatchIn(lower)) return null
     val tokens = lower.replaceRange(matches.single().range, " ")
         .split(Regex("""[^\p{L}\p{N}%]+""")).filter { it.isNotBlank() }
-    // Two identifying tokens cover brand + product (e.g. Квас Очаковский).
+    val canonicalTokens = canonicalFamilyTokens(tokens)
     // Suggestions require confirmation; never group a single generic word.
-    return tokens.takeIf { it.size >= 2 }?.sorted()?.joinToString(" ")
+    return canonicalTokens.takeIf { it.size >= 2 }?.sorted()?.joinToString(" ")
+}
+
+/** Убираем только проверяемые вариации маркировки конкретной линейки.
+ * Вкус, состав, жирность, числа и прочие признаки остаются частью ключа.
+ * Ключ используется исключительно для предложений, а не для слияния SKU.
+ */
+private fun canonicalFamilyTokens(tokens: List<String>): List<String> {
+    if ("квас" !in tokens || "очаковский" !in tokens) return tokens
+
+    val result = tokens.filterNot { it == "очаково" }.toMutableList()
+    val fermentation = listOf("двойного", "брожения")
+    val index = result.windowed(fermentation.size).indexOf(fermentation)
+    if (index >= 0) repeat(fermentation.size) { result.removeAt(index) }
+    return result
 }
 
 internal fun productFamilyCandidates(rows: List<ProductSearchRow>): Map<String, List<ProductSearchRow>> =

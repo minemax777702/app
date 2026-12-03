@@ -16,6 +16,34 @@ class ProductFamilyCandidateTest {
         assertNotEquals(one, productFamilyCandidate("Квас другой 2л"))
         assertNull(productFamilyCandidate("Квас 1л"))
     }
+    @Test fun ochakovskyManufacturerAndFermentationLabelsAreSuggestedTogether() {
+        val name = "Квас ОЧАКОВО Очаковский, 2л"
+        val other = "Квас Очаковский двойного брожения 2л"
+        val key = productFamilyCandidate(name)
+        assertNotNull(key)
+        assertEquals(key, productFamilyCandidate(other))
+        assertEquals(key, productFamilyCandidate("Квас Очаковский 1л"))
+        assertNotEquals(key, productFamilyCandidate("Квас Очаковский мятный 2л"))
+        assertNotEquals(key, productFamilyCandidate("Квас Очаковский 0,5% 2л"))
+        assertNotEquals(key, productFamilyCandidate("Квас Очаковский тройного брожения 2л"))
+        assertNotEquals(productFamilyCandidate("Квас Другой 2л"),
+            productFamilyCandidate("Квас Другой двойного брожения 2л"))
+    }
+
+    @Test fun ochakovskyVariantsKeepIndependentCatalogKeysAndPrices() {
+        val first = com.mok.buylist.data.LentaProduct(101L, "Квас ОЧАКОВО Очаковский, 2л",
+            "", "2л", "129.99", "card", "", "address", isWeighted = false)
+        val second = first.copy(id = 102L, name = "Квас Очаковский двойного брожения 2л", price = "149.99")
+        val third = first.copy(id = 103L, name = "Квас Очаковский мятный 2л")
+        val rows = listOf(ProductSearchRow.lenta(first, 12999L), ProductSearchRow.lenta(second, 14999L),
+            ProductSearchRow.lenta(third, 12999L))
+        val variants = productFamilyCandidates(rows).values.single()
+        assertEquals(listOf("lenta:101", "lenta:102"), variants.map { it.key })
+        assertEquals(listOf(12999L, 14999L), variants.map { it.price })
+        val confirmed = confirmProductFamily(emptyMap(), variants.map { it.key }.toSet())
+        assertEquals(setOf("lenta:101", "lenta:102"), confirmed.values.single())
+    }
+
     @Test fun flavourAndFatContentRemainDistinct() {
         assertNotEquals(productFamilyCandidate("Йогурт Бренд клубничный 400г"),
             productFamilyCandidate("Йогурт Бренд ванильный 450г"))

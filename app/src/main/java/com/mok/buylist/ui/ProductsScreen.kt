@@ -134,9 +134,24 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     }
     val familyPreferences = remember(catalog) { ProductFamilyPreferences(context) }
     var confirmedFamilies by remember(familyPreferences) { mutableStateOf(familyPreferences.read()) }
-    val familyCandidates = remember(catalogRows, confirmedFamilies) {
-        productFamilyCandidates(catalogRows).filterValues { variants ->
-            confirmedFamilies.values.none { members -> variants.all { it.key in members } }
+    // Поиск во вкладке вариантов фильтрует целые семейства, а не их отдельные SKU.
+    // Это сохраняет все фасовки даже при запросе по одному названию или штрихкоду.
+    val familyCatalogRows = remember(variantsOnly, catalogRows, products, customProducts, priceIndex, address) {
+        if (!variantsOnly) catalogRows else (
+            customProducts.filterNot { it.deleted }.map { product ->
+                ProductSearchRow.custom(product, cheapestShopPrice(priceIndex.prices("custom:" + product.id))?.priceKopecks
+                    ?: product.estimatedPriceKopecks)
+            } + products.map { product ->
+                ProductSearchRow.lenta(product, displayShopPrice("lenta:" + product.id, priceIndex.prices("lenta:" + product.id))?.priceKopecks
+                    ?: searchCatalogPrice(product, address))
+            }
+        ).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
+    }
+    val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly) {
+        val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }
+        productFamilyCandidates(familyCatalogRows).filterValues { variants ->
+            (!variantsOnly || variants.any { it.key in visibleKeys }) &&
+                confirmedFamilies.values.none { members -> variants.all { it.key in members } }
         }
     }
     val confirmedRows = remember(catalogRows, confirmedFamilies) {
@@ -362,7 +377,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     color = p.textSecondary, fontSize = 13.sp)
                 familyRows.sortedBy { it.normalized?.kopecks }.forEach { row ->
                     val name = row.custom?.name ?: row.lenta?.name.orEmpty()
-                    val shops = shopPrices[row.key].orEmpty().joinToString(" · ") { it.storeName }
+                    val shops = (shopPrices[row.key] ?: priceIndex.prices(row.key)).joinToString(" · ") { it.storeName }
                     FreshCutListRow(R.drawable.ic_package, name,
                         listOfNotNull(row.normalized?.label(), shops.takeIf { it.isNotBlank() }).joinToString(" · "),
                         value = row.price?.let(::formatUiMoney),
