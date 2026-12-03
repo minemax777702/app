@@ -511,13 +511,6 @@
         "store-product-picker",
         "store-product-picker-no-results",
         "archive-product-picker"
-      ],
-      "CatalogResultCard": [
-        "add",
-        "catalog-populated",
-        "store-product-picker",
-        "store-product-picker-no-results",
-        "archive-product-picker"
       ]
     },
     "ShoppingListHeader.kt": {
@@ -546,6 +539,40 @@
       ],
       "ShoppingRowActions": [
         "shopping-populated"
+      ]
+    },
+    "ProductPickerSheet.kt": {
+      "CatalogResultCard": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker",
+        "receipt-missing"
+      ],
+      "LocalProductResultRow": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker",
+        "receipt-missing"
+      ],
+      "catalogResultSubtitle": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker",
+        "receipt-missing"
+      ],
+      "catalogResultPrice": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker",
+        "receipt-missing"
       ]
     }
   },

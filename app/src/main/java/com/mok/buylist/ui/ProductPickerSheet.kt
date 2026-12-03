@@ -32,21 +32,52 @@ internal fun ProductPickerSheet(
     }
 }
 
-/** The two pickers share a result row while keeping context-specific selection callbacks. */
+/** Единая карточка поиска для сохранённых товаров и витрин магазинов. */
+@Composable
+internal fun CatalogResultCard(
+    name: String,
+    storeLabel: String,
+    row: ProductSearchRow,
+    weighted: Boolean,
+    comparison: String = "",
+    image: @Composable () -> Unit,
+    onClick: () -> Unit,
+) {
+    val subtitle = catalogResultSubtitle(storeLabel, row.normalized?.label(), weighted, comparison)
+    val price = catalogResultPrice(row.price, weighted)
+    FreshCutListRow(
+        icon = com.mok.buylist.R.drawable.ic_package,
+        title = name,
+        subtitle = subtitle,
+        value = price,
+        onClick = onClick,
+        leading = image,
+        showChevron = false,
+    )
+}
+
+internal fun catalogResultSubtitle(storeLabel: String, normalized: String?, weighted: Boolean, comparison: String): String =
+    listOfNotNull(storeLabel.takeIf { it.isNotBlank() }, normalized?.takeIf { !weighted && it.isNotBlank() },
+        comparison.takeIf { it.isNotBlank() }).joinToString(" · ")
+
+internal fun catalogResultPrice(price: Long?, weighted: Boolean): String =
+    price?.let { formatUiMoney(it) + if (weighted) "/кг" else "" } ?: "—"
+
 @Composable
 internal fun LocalProductResultRow(
     row: ProductSearchRow,
-    showNormalizedPrice: Boolean = false,
+    comparison: String = "",
     onSelect: (com.mok.buylist.data.CustomProduct) -> Unit,
 ) {
     val product = row.custom ?: return
-    val kind = if (com.mok.buylist.data.magnitExternalId(product.id) != null) {
-        if (product.isWeighted) "Магнит · Весовой" else "Магнит"
-    } else if (product.isWeighted) "Весовой товар" else "Свой товар"
-    val subtitle = if (showNormalizedPrice) listOfNotNull(kind, row.normalized?.label()).joinToString(" · ") else kind
-    FreshCutListRow(com.mok.buylist.R.drawable.ic_package, product.name, subtitle,
-        value = row.price?.let(::formatUiMoney), onClick = { onSelect(product) },
-        leading = if (com.mok.buylist.data.magnitExternalId(product.id) != null) { {
-            CustomProductImage(product.id, Modifier.size(UiMetrics.touchTarget))
-        } } else null)
+    val store = if (com.mok.buylist.data.magnitExternalId(product.id) != null) "Магнит" else "Свой товар"
+    CatalogResultCard(
+        name = product.name,
+        storeLabel = store,
+        row = row,
+        weighted = product.isWeighted,
+        comparison = comparison,
+        image = { CustomProductImage(product.id, Modifier.size(UiMetrics.touchTarget)) },
+        onClick = { onSelect(product) },
+    )
 }

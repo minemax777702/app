@@ -74,7 +74,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     onMagnit: ((MagnitProduct) -> Unit)? = null,
     autoSearchStores: Boolean = false,
     groupByOrigin: Boolean = false,
-    customContent: @Composable (ProductSearchRow) -> Unit = {}) {
+    customContent: @Composable (ProductSearchRow, String) -> Unit = { _, _ -> }) {
     val context = LocalContext.current
     val app = context.applicationContext as ShoppingApp
     val catalog = context.lentaCatalog
@@ -218,13 +218,9 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                     val alternatives = comparison(row)
                     when {
                         product != null -> LentaResult(product, row, { onAdd(product) },
-                            storeLabel = if (session == null) "" else "Лента", comparison = alternatives)
+                            storeLabel = "Лента", comparison = alternatives)
                         external != null -> MagnitResult(external, row, { onMagnit?.invoke(external) }, alternatives)
-                        else -> Column {
-                            customContent(row)
-                            if (alternatives.isNotBlank()) Text(alternatives, Modifier.padding(horizontal = 12.dp),
-                                color = p.textSecondary, fontSize = 12.sp)
-                        }
+                        else -> customContent(row, alternatives)
                     }
                 }
                 }
@@ -294,37 +290,29 @@ private fun searchPriceIndex(saved: List<LentaProduct>, barcodeRows: List<Stored
 
 @Composable
 private fun LentaResult(product: LentaProduct, row: ProductSearchRow, onClick: () -> Unit,
-    storeLabel: String = "", comparison: String = "") {
-    val price = row.price?.let { formatUiMoney(it) + if (product.isWeighted == true) "/кг" else "" }
-    CatalogResultCard(product.name, product.image, listOfNotNull(storeLabel.takeIf { it.isNotBlank() },
-        product.pack.takeIf { it.isNotBlank() && product.isWeighted != true }).joinToString(" · "),
-        price ?: "Цена неизвестна", row.normalized?.label().takeIf { product.isWeighted != true }, comparison, onClick)
+    storeLabel: String = "Лента", comparison: String = "") {
+    CatalogResultCard(
+        name = product.name,
+        storeLabel = storeLabel,
+        row = row,
+        weighted = product.isWeighted == true,
+        comparison = comparison,
+        image = { LentaImage(product.image, Modifier.size(UiMetrics.touchTarget)) },
+        onClick = onClick,
+    )
 }
 
 @Composable
 private fun MagnitResult(product: MagnitProduct, row: ProductSearchRow, onClick: () -> Unit, comparison: String) {
-    val price = row.price?.let { formatUiMoney(it) + if (product.isWeighted) "/кг" else "" } ?: "Цена неизвестна"
-    CatalogResultCard(product.name, product.image, "Магнит", price,
-        row.normalized?.label().takeIf { !product.isWeighted }, comparison, onClick)
-}
-
-@Composable
-private fun CatalogResultCard(name: String, image: String, details: String, price: String, normalized: String?,
-    comparison: String, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.card).clickable(onClick = onClick).padding(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LentaImage(image, Modifier.size(52.dp))
-            Column(Modifier.weight(1f)) {
-                Text(name, color = p.text, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
-                if (details.isNotEmpty()) Text(details, color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                normalized?.let { Text(it, color = p.textSecondary, fontSize = 12.sp) }
-                if (comparison.isNotBlank()) Text(comparison, color = p.textSecondary, fontSize = 12.sp)
-            }
-            Text(price, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                textAlign = androidx.compose.ui.text.style.TextAlign.End)
-        }
-    }
+    CatalogResultCard(
+        name = product.name,
+        storeLabel = "Магнит",
+        row = row,
+        weighted = product.isWeighted,
+        comparison = comparison,
+        image = { LentaImage(product.image, Modifier.size(UiMetrics.touchTarget)) },
+        onClick = onClick,
+    )
 }
 
 fun lentaPrice(product: LentaProduct): String = if (product.price.isBlank() || product.price == "null") "—" else

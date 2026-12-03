@@ -67,8 +67,8 @@ internal fun ArchiveProductPicker(
                             }
                         }
                     },
-                    customContent = { row ->
-                        LocalProductResultRow(row) { product -> hideKeyboard(); onCustom(product) }
+                    customContent = { row, comparison ->
+                        LocalProductResultRow(row, comparison) { product -> hideKeyboard(); onCustom(product) }
                     },
                     emptyFooter = {
                         FreshCutSecondaryButton("Создать свой товар", {

@@ -175,8 +175,8 @@ internal fun AddItemSheet(
                             if (added) { text = ""; onQueryChange(""); scannedCode = null }
                         }
                     },
-                    customContent = { row ->
-                        LocalProductResultRow(row, showNormalizedPrice = true) { custom ->
+                    customContent = { row, comparison ->
+                        LocalProductResultRow(row, comparison) { custom ->
                             dismissKeyboard()
                             onAddCustom(custom) { added ->
                                 activity?.notifyUser(if (added) "Добавлено в список" else "Уже в списке")

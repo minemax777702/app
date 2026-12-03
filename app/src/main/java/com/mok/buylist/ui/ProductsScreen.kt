@@ -339,7 +339,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     customResults = if (catalogSearch.source == com.mok.buylist.data.CatalogSearchSource.LOCAL) {
                         localIndex.search(onlineQuery, minLength = 2).map { ProductSearchRow.custom(it) }
                     } else emptyList(),
-                    customContent = { row -> LocalProductResultRow(row) {
+                    customContent = { row, comparison -> LocalProductResultRow(row, comparison) {
                         adding = false; activity?.notifyUser("Товар уже в каталоге")
                     } },
                     session = catalogSearch,
