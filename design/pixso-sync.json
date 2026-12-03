@@ -7370,8 +7370,9 @@
       "light_capture_available": false,
       "dark_capture_pending": true,
       "review": {
-        "date": "2026-12-02",
-        "source": "CatalogSearchSettingsSheet and live editable Pixso",
+        "date": "2026-12-03",
+        "code_commit": "7697b0e1d52c498530b160e2ed9845860b789eb8",
+        "source": "Combined store settings, address selection, live Pixso structural update",
         "visual_parity_verified": false,
         "android_capture_pending": true
       }
@@ -7692,6 +7693,13 @@
       "count": 1,
       "status": "draft",
       "note": "Существующие токены и поверхность карточки; дата, сумма, меню, название заправки и топливо, количество × цена. Android capture pending."
+    },
+    "store_settings": {
+      "id": "90:5792",
+      "compose": "CatalogStoreSettingsEditor",
+      "count": 1,
+      "status": "draft",
+      "note": "Existing profile-search-settings frame 90:5678; consolidated settings, selected GM store, address search. Expanded selector and screenshots pending."
     }
   },
   "optimization": {
