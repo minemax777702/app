@@ -334,6 +334,16 @@
       "groups",
       "stats",
       "shopping"
+    ],
+    "ExpenseLedger.kt": [
+      "groups",
+      "stats",
+      "shopping"
+    ],
+    "ExpenseLedgerScreen.kt": [
+      "groups",
+      "stats",
+      "shopping"
     ]
   },
   "files": {
@@ -433,6 +443,11 @@
       "statistics-populated",
       "shopping-populated",
       "administration"
+    ],
+    "ExpenseLedgerScreen.kt": [
+      "statistics",
+      "statistics-populated",
+      "shopping-populated"
     ]
   },
   "declarations": {
