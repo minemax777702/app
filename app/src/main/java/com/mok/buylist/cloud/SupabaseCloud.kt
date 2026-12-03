@@ -1111,7 +1111,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             catch (e: Exception) { reportFailure("sync", e); ok = false }
             catch (e: LinkageError) { reportFailure("sync linkage", e); ok = false }
         }
-        if (authenticated(uid)) { syncSmokingAccess(uid); syncExpenseConfig(uid) }
+        if (authenticated(uid)) syncExpenseConfig(uid)
         if (authenticated(uid)) {
             try {
                 val legacy = _directory.value.accessibleLists.map { it.id }.filter { it in realLists }

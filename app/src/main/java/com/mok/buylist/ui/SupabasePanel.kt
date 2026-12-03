@@ -50,7 +50,7 @@ internal fun SupabasePanel(
     val cloud = app.cloud
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     val directory by cloud.directory.collectAsStateWithLifecycle()
-    val smokingAccess by cloud.smokingAccess.collectAsStateWithLifecycle()
+    val expenseConfig by cloud.expenseConfig.collectAsStateWithLifecycle()
     val signedIn by cloud.signedIn.collectAsStateWithLifecycle()
     val workspace by cloud.workspace.collectAsStateWithLifecycle()
     val status by cloud.status.collectAsStateWithLifecycle()
@@ -477,10 +477,11 @@ internal fun SupabasePanel(
     }
     if(adminOnly && me.admin) person?.let{row->
         val self = me.id == row.id
-        val initialTracking = smokingAccess?.forPerson(me)?.users?.firstOrNull { it.userId == row.id }?.enabled
-        var trackingOverride by remember(row.id) { mutableStateOf<Boolean?>(null) }
-        val smokingEnabled = trackingOverride ?: initialTracking ?: false
-        val trackingChanged = initialTracking != null && smokingEnabled != initialTracking
+        val categories = expenseConfig?.forPerson(me)?.categories.orEmpty()
+        val initialTracking = categories.associate { c -> c.id to (c.users.firstOrNull { it.userId == row.id }?.enabled == true) }
+        var trackingOverrides by remember(row.id) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+        val trackingChanges = trackingOverrides.filter { (id, enabled) -> id in initialTracking && initialTracking[id] != enabled }
+        val trackingChanged = trackingChanges.isNotEmpty()
         var personName by remember(row){mutableStateOf(row.name)}
         var admin by remember(row){mutableStateOf(row.admin)}
         var active by remember(row){mutableStateOf(row.active)}
@@ -527,10 +528,11 @@ internal fun SupabasePanel(
                     }
                 }
                 FreshCutSectionTitle("Дополнительные функции")
-                if (initialTracking != null) {
-                    AppSwitchField("Учёт расходов на курение", if (smokingEnabled) "Включён" else "Выключен",
-                        smokingEnabled, { trackingOverride = it }, enabled = !busy,
-                        description = "Отдельные расходы пользователя")
+                if (categories.isNotEmpty()) categories.forEach { category ->
+                    val enabled = trackingOverrides[category.id] ?: initialTracking[category.id] ?: false
+                    AppSwitchField(category.name, if (enabled) "Включён" else "Выключен",
+                        enabled, { trackingOverrides = trackingOverrides + (category.id to it) },
+                        enabled = !busy && category.active, description = "Учёт расходов: ${category.name}")
                 } else Text("Настройки расходов пока недоступны", color = p.textSecondary, style = UiTextStyles.bodySmall)
                 if(row.active) {
                     FreshCutSectionTitle("Группы")
@@ -554,7 +556,7 @@ internal fun SupabasePanel(
                         "Показать ещё · ${availableGroups.size - groupLimit}", { groupLimit += 10 }, enabled = !busy)
                 }
             }
-        },confirmButton={SheetSaveAction(onSave={perform{if (profileChanged) { if (self) cloud.renameSelf(personName) else cloud.updatePerson(row.id,personName,admin,active) }; if (trackingChanged) cloud.setSmokingTracking(row.id, smokingEnabled); if (groupsChanged) cloud.savePersonGroups(row.id, initialGroups, chosenGroups);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},valid=personChanged && personName.isNotBlank(),busy=busy)})
+        },confirmButton={SheetSaveAction(onSave={perform{if (profileChanged) { if (self) cloud.renameSelf(personName) else cloud.updatePerson(row.id,personName,admin,active) }; trackingChanges.forEach { (category, enabled) -> cloud.setExpenseAccess(category, row.id, enabled) }; if (groupsChanged) cloud.savePersonGroups(row.id, initialGroups, chosenGroups);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},valid=personChanged && personName.isNotBlank(),busy=busy)})
     }
     revokePerson?.let { target ->
         AppSheet(onDismissRequest={if(!busy) revokePerson=null},required=busy,containerColor=p.sheet,

@@ -422,7 +422,7 @@ def selected_stats_tab(root, label):
 
 def capture_empty_stats_tab(label, name):
     start()
-    if not tap_action("Статистика") or not wait_visible("Обзор"):
+    if not tap_action("Профиль") or not scroll_until_visible("Статистика") or not tap_action("Статистика") or not wait_visible("Обзор"):
         return fixture_failure(name, "Statistics screen unavailable")
     for _ in range(5):
         _, root = hierarchy()
@@ -544,7 +544,7 @@ def run_theme(mode):
         route("archive", ("Архив",), ("Архив списков", "Архив пуст"))
     if wants("statistics", "stats-filters", "stats-stores", "stats-products", "stats-trend"):
         start()
-        if route("statistics", ("Статистика",), ("Фильтры", "Обзор")):
+        if tap_action("Профиль") and scroll_until_visible("Статистика") and tap_action("Статистика") and capture("statistics", ("Фильтры", "Обзор")):
             if wants("stats-filters"):
                 child("stats-filters", ("Фильтры",), ("Фильтры статистики", "Применить"))
         for tab, name in (("Магазины", "stats-stores"), ("Товары", "stats-products"), ("Динамика", "stats-trend")):
@@ -870,7 +870,7 @@ def capture_authenticated():
             fixture_failure("profile-admin-receipt-api", "Receipt API must not be exposed on the profile screen")
     if wants("statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"):
         start()
-        if route("statistics-populated", ("Статистика",), ("Что купили","Расходы за выбранный период")):
+        if tap_action("Профиль") and scroll_until_visible("Статистика") and tap_action("Статистика") and capture("statistics-populated", ("Что купили","Расходы за выбранный период")):
             for name, tab, expected in (
                 ("stats-stores-populated", "Магазины", "По магазинам"),
                 ("stats-products-populated", "Товары", "Чаще всего покупаю"),

@@ -149,7 +149,7 @@ internal fun FreshCutEmptyState(
     }
 }
 
-internal enum class FreshCutDestination { LIST, CATALOG, ARCHIVE, STATS, PROFILE }
+internal enum class FreshCutDestination { LIST, CATALOG, ARCHIVE, STATS, EXPENSES, PROFILE }
 
 @Composable
 internal fun FreshCutNavigation(
@@ -166,7 +166,7 @@ internal fun FreshCutNavigation(
         Triple(FreshCutDestination.LIST, R.drawable.ic_shopping_cart, "Список"),
         Triple(FreshCutDestination.CATALOG, R.drawable.ic_package, "Товары"),
         Triple(FreshCutDestination.ARCHIVE, R.drawable.ic_archive, "Архив"),
-        Triple(FreshCutDestination.STATS, R.drawable.ic_chart, "Статистика"),
+        Triple(FreshCutDestination.EXPENSES, R.drawable.ic_receipt, "Расходы"),
         Triple(FreshCutDestination.PROFILE, R.drawable.ic_user_round, "Профиль"),
     )
     Row(modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(UiMetrics.cardRadius))

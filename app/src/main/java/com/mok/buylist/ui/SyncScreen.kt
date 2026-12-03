@@ -88,7 +88,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onActiveChange: (Boolean) -> Unit, onOpenTheme: () -> Unit = {}, profilePage: androidx.compose.runtime.MutableState<String>? = null, receiptViewModel: ShoppingViewModel? = null) {
+fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onActiveChange: (Boolean) -> Unit, onOpenTheme: () -> Unit = {}, profilePage: androidx.compose.runtime.MutableState<String>? = null, receiptViewModel: ShoppingViewModel? = null, onOpenStats: () -> Unit = {}) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -199,9 +199,12 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (page) {
                 "cloud" -> SupabasePanel(fixedLogout = signedIn && me != null)
-                "admin" -> if (isAdmin) SupabasePanel(adminOnly = true, adminSection = adminSection, onAdminSection = {
-                    if (it == 5) showReceiptApi = true else adminSection = it
-                })
+                "admin" -> if (isAdmin) {
+                    if (adminSection == 6) ExpenseCategoryAdminPanel(app.cloud)
+                    else SupabasePanel(adminOnly = true, adminSection = adminSection, onAdminSection = {
+                        if (it == 5) showReceiptApi = true else adminSection = it
+                    })
+                }
                 else -> {
                     if (signedIn) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.cardRadius)).background(p.card)
                         .clickable(role = Role.Button, onClick = { page = "cloud" }).padding(16.dp),
@@ -230,6 +233,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
                     ProfileMenuRow(R.drawable.ic_download_update, "Обновления приложения",
                         "Версия ${installedVersion.name}", { activity?.openUpdates() })
                     FreshCutSectionTitle("Данные", Modifier.padding(top = 8.dp))
+                    ProfileMenuRow(R.drawable.ic_chart, "Статистика", "Покупки и динамика цен", onOpenStats)
                     if (isAdmin) ProfileMenuRow(R.drawable.ic_shield, "Администрирование", "", { page = "admin" })
                     ProfileMenuRow(R.drawable.ic_archive, "Резервная копия", if (restoreAvailable) "Сохранить или восстановить" else "Экспорт локальных данных", { showBackup = true })
                 }

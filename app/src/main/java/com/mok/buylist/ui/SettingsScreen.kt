@@ -35,6 +35,7 @@ fun SettingsScreen(
     listContext: String = "",
     listPicker: @Composable () -> Unit = {},
     profilePage: androidx.compose.runtime.MutableState<String>? = null,
+    onOpenStats: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val activeTab = tab.coerceIn(0, 1)
@@ -74,7 +75,7 @@ fun SettingsScreen(
         } else {
             Box(Modifier.weight(1f)) {
                 SyncScreen(profile, onRename, addressRequest, onActiveChange = { syncActive = it },
-                    onOpenTheme = onOpenTheme, profilePage = profilePage, receiptViewModel = viewModel)
+                    onOpenTheme = onOpenTheme, profilePage = profilePage, receiptViewModel = viewModel, onOpenStats = onOpenStats)
             }
             navigation()
         }

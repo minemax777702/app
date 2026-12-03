@@ -82,10 +82,6 @@ fun StatsScreen(
     listPicker: @Composable () -> Unit = {},
 ) {
     val p = LocalPalette.current
-    val cloud = (LocalContext.current.applicationContext as com.mok.buylist.ShoppingApp).cloud
-    val expenseDirectory by cloud.directory.collectAsStateWithLifecycle()
-    val smokingAccess by cloud.smokingAccess.collectAsStateWithLifecycle()
-    val smoking = smokingAccess?.forPerson(expenseDirectory.me)
     val buyers = remember(archive, bought, users) {
         val ids = bought.filter { it.deleted }.map { it.authorId }.toSet()
         (buyersIn(archive, users) + users.filter { it.id in ids }).distinctBy { it.id }
@@ -103,9 +99,7 @@ fun StatsScreen(
     var selectedUser by rememberSaveable { mutableStateOf<String?>(null) }
     var period by rememberSaveable { mutableStateOf(ExpensePeriod.MONTH) }
     var section by rememberSaveable { mutableStateOf(0) }
-    LaunchedEffect(smoking?.showStatistics, section) {
-        if (section == 4 && smoking?.showStatistics != true) section = 0
-    }
+    LaunchedEffect(section) { if (section !in 0..3) section = 0 }
     var filterOpen by rememberSaveable { mutableStateOf(false) }
     val zone = ZoneId.systemDefault()
     val today = remember { java.time.LocalDate.now(zone) }
@@ -146,7 +140,7 @@ fun StatsScreen(
             listPicker()
             FreshCutToolbarAction(R.drawable.ic_history, "История покупок", { showHistory = true })
         }
-        if (section != 4 && filterOpen) {
+        if (filterOpen) {
             var draftPeriod by remember { mutableStateOf(period) }
             var draftUser by remember { mutableStateOf(userId) }
             val ids = listOf<String?>(null) + buyers.map { it.id }
@@ -161,19 +155,14 @@ fun StatsScreen(
                 if (buyers.size > 1) FilterSelect("Покупатель", labels[ids.indexOf(draftUser).coerceAtLeast(0)], labels) { draftUser = ids[it] }
             }
         }
-        if (section != 4) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(period.title + " · " + (buyers.firstOrNull { it.id == userId }?.name ?: "Все покупатели"), Modifier.weight(1f), color = p.textSecondary, style = UiTextStyles.bodySmall)
             FreshCutFilterAction(onClick = { filterOpen = true })
         }
-        val tabs = listOf("Обзор", "Магазины", "Товары", "Динамика") +
-            if (smoking?.showStatistics == true) listOf("Курение") else emptyList()
+        val tabs = listOf("Обзор", "Магазины", "Товары", "Динамика")
         FreshCutTabs(tabs, section.coerceIn(tabs.indices), { section = it; filterOpen = false },
             Modifier.padding(horizontal = UiMetrics.screenInset, vertical = 4.dp), testTagPrefix = "stats-tab", scrollable = true)
-        if (section == 4) {
-            if (smoking?.showStatistics == true) SmokingExpenseStats(cloud, smoking, expenseDirectory,
-                period, { period = it }, Modifier.weight(1f))
-            else Box(Modifier.weight(1f))
-        } else if (shownArchive.isEmpty() && historyPurchases.isEmpty()) {
+        if (shownArchive.isEmpty() && historyPurchases.isEmpty()) {
             val hasHistory = archive.isNotEmpty() || purchases.isNotEmpty()
             EmptyStats(Modifier.weight(1f), hasHistory)
         } else {

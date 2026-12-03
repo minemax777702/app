@@ -344,6 +344,10 @@
       "groups",
       "stats",
       "shopping"
+    ],
+    "ExpenseCategoryAdminPanel.kt": [
+      "groups",
+      "stats"
     ]
   },
   "files": {
@@ -448,6 +452,10 @@
       "statistics",
       "statistics-populated",
       "shopping-populated"
+    ],
+    "ExpenseCategoryAdminPanel.kt": [
+      "administration",
+      "admin-user"
     ]
   },
   "declarations": {

@@ -119,10 +119,6 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     val refresh by viewModel.priceRefresh.collectAsStateWithLifecycle()
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     val cloud = (context.applicationContext as com.mok.buylist.ShoppingApp).cloud
-    val expenseDirectory by cloud.directory.collectAsStateWithLifecycle()
-    val smokingAccess by cloud.smokingAccess.collectAsStateWithLifecycle()
-    val smoking = smokingAccess?.forPerson(expenseDirectory.me)
-    var showSmokingExpense by remember(expenseDirectory.me?.id) { mutableStateOf(false) }
     LaunchedEffect(refresh) {
         val result = refresh?.second
         if (result != null && result != "Загрузка") {
@@ -186,6 +182,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     var showTheme by rememberSaveable { mutableStateOf(false) }
     var showArchive by rememberSaveable { mutableStateOf(initialDestination == "ARCHIVE") }
     var showStats by rememberSaveable { mutableStateOf(initialDestination == "STATS") }
+    var showExpenses by rememberSaveable { mutableStateOf(initialDestination == "EXPENSES") }
     var showSettings by rememberSaveable { mutableStateOf(initialDestination == "CATALOG" || initialDestination == "PROFILE") }
     var settingsTab by rememberSaveable { mutableIntStateOf(if(initialDestination == "PROFILE") 1 else 0) }
     var addressRequest by rememberSaveable { mutableIntStateOf(0) }
@@ -206,6 +203,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
         showNotifications = false
         showArchive = destination == FreshCutDestination.ARCHIVE
         showStats = destination == FreshCutDestination.STATS
+        showExpenses = destination == FreshCutDestination.EXPENSES
         showSettings = destination == FreshCutDestination.CATALOG || destination == FreshCutDestination.PROFILE
         if (destination == FreshCutDestination.CATALOG) settingsTab = 0
         if (destination == FreshCutDestination.PROFILE) settingsTab = 1
@@ -215,6 +213,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
         showSettings -> if (settingsTab == 0) FreshCutDestination.CATALOG else FreshCutDestination.PROFILE
         showArchive -> FreshCutDestination.ARCHIVE
         showStats -> FreshCutDestination.STATS
+        showExpenses -> FreshCutDestination.EXPENSES
         else -> FreshCutDestination.LIST
     }
     LaunchedEffect(destination) { onDestinationChange(destination.name) }
@@ -249,7 +248,6 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 onNotifications = { showNotifications = true },
                 canFinish = canFinish && finishEnabled,
                 onFinish = viewModel::finishTrip,
-                onSmokingExpense = if (smoking?.canAdd == true) ({ showSmokingExpense = true }) else null,
             )
             // A single viewport owns the list and its scroll state. Do not crossfade
             // two layouts reading the same mutable rows when the last item disappears.
@@ -375,11 +373,16 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 listContext = listContext,
                 listPicker = listPicker,
                 profilePage = profilePage,
+                onOpenStats = { navigate(FreshCutDestination.STATS) },
             )
         }
 
+                FreshCutDestination.EXPENSES -> screenStates.SaveableStateProvider("expenses") {
+                    BackHandler { navigate(FreshCutDestination.LIST) }
+                    ExpenseLedgerScreen(cloud)
+                }
                 FreshCutDestination.STATS -> screenStates.SaveableStateProvider("stats") {
-            val backFromStats: () -> Unit = { navigate(if (statsFromArchive) FreshCutDestination.ARCHIVE else FreshCutDestination.LIST) }
+            val backFromStats: () -> Unit = { navigate(if (statsFromArchive) FreshCutDestination.ARCHIVE else FreshCutDestination.PROFILE) }
             BackHandler(onBack = backFromStats)
             StatsScreen(
                 archive = archive,
@@ -394,12 +397,15 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
         }
             } }
         }
-        FreshCutNavigation(destination, { target ->
+        val activeNavigation = if (destination == FreshCutDestination.STATS)
+            if (statsFromArchive) FreshCutDestination.ARCHIVE else FreshCutDestination.PROFILE else destination
+        FreshCutNavigation(activeNavigation, { target ->
             if (target == destination) {
                 when (target) {
                     FreshCutDestination.LIST -> { showNotifications = false; scope.launch { shoppingListState.scrollToItem(0) } }
                     FreshCutDestination.ARCHIVE -> screenStates.removeState("archive")
                     FreshCutDestination.STATS -> screenStates.removeState("stats")
+                    FreshCutDestination.EXPENSES -> screenStates.removeState("expenses")
                     else -> { screenStates.removeState(target.name); if (target == FreshCutDestination.PROFILE) profilePage?.value = "profile" }
                 }
                 rootReset++
@@ -409,10 +415,6 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
             Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp))
     }
 
-    if (showSmokingExpense && smoking?.canAdd == true) {
-        SmokingExpenseSheet(cloud, smoking, expenseDirectory, onDismiss = { showSmokingExpense = false },
-            onSaved = { showSmokingExpense = false; activity?.notifyUser("Расход сохранён") })
-    }
     if (renaming) {
         ProfileDialog(
             initialName = profile?.name.orEmpty(),
