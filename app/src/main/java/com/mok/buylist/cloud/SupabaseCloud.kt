@@ -120,6 +120,21 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private val catalogReadMutex = Mutex()
     private val familyLock = Any()
     private val _catalogFamilies = MutableStateFlow<CatalogFamilyAccountState?>(null)
+    internal data class CardAuthority(val account: String, val revision: Long, val fields: Map<String, Set<String>>)
+    private val _catalogCardAuthority = MutableStateFlow<CardAuthority?>(null)
+    internal val catalogCardAuthority = _catalogCardAuthority.asStateFlow()
+
+    private fun publishCardAuthority(uid: String, remote: CatalogRemote) {
+        if (account != uid) return
+        val current = _catalogCardAuthority.value
+        if (current?.account == uid && current.revision > remote.revision) return
+        _catalogCardAuthority.value = CardAuthority(uid, remote.revision, remote.cardProtection.fields)
+    }
+
+    internal suspend fun restoreCatalogCardAuthority(uid: String) {
+        if (account != uid || _catalogCardAuthority.value?.account == uid) return
+        loadCatalogBaseline(uid)?.let { publishCardAuthority(uid, it) }
+    }
     internal val catalogFamilies = _catalogFamilies.asStateFlow()
 
     private fun loadFamilyState(uid: String): CatalogFamilyAccountState {
@@ -155,7 +170,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val state = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
             if (members.any(state.visible.excluded::contains)) return "В группе есть исключённые администратором товары"
             if (state.pending.size >= 100 && members !in state.pending) return "Дождитесь синхронизации вариантов"
-            publishFamilies(state.copy(pending = (state.pending + listOf(members)).distinct(), issue = null))
+            try {
+                publishFamilies(state.copy(pending = (state.pending + listOf(members)).distinct(), issue = null))
+            } catch (_: Exception) { return "Не удалось сохранить варианты на устройстве" }
         }
         signal()
         return null
@@ -682,6 +699,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     }
     private suspend fun resetWorkspace() {
         synchronized(familyLock) { _catalogFamilies.value = null }
+        _catalogCardAuthority.value = null
         publishWorkspace(null)
         caches.values.forEach { closeLater(it) }
         caches.clear()
@@ -1058,6 +1076,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         check(authenticated(uid))
         if (result != cached) saveCatalogBaseline(uid, result)
         catalogMemory = uid to result
+        publishCardAuthority(uid, result)
         result
     }
 

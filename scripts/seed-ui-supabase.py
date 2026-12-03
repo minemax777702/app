@@ -417,6 +417,15 @@ begin
     if family_reply->'groups' ? family_id then raise exception 'Ungroup failed'; end if;
     family_reply := public.mutate_catalog_family('restore','[]'::jsonb);
     if family_reply->'excluded' @> {json_sql([variant_key])} then raise exception 'Restore failed'; end if;
+    rev := (public.read_catalog_rows_v2(-1,'')->>'revision')::bigint;
+    if not public.admin_save_catalog_card(rev,{quote(product_key)},{json_sql(dict(release_fields=["name"]))})
+        then raise exception 'Release field failed'; end if;
+    perform set_config('request.jwt.claims',{member_claims},true);
+    if {commit_sql("rev+1",stale_card_price,scenario_meta())} <> 'projected'
+        then raise exception 'Released card edit failed'; end if;
+    rows := (public.read_catalog_rows_v2(-1,'')->>'rows_text')::jsonb;
+    if not (rows->'products' @> {json_sql([dict(product_key=product_key,name="Offline name",primary_code=barcode)])})
+        then raise exception 'Released field or protected barcode incorrect'; end if;
 end $catalog_governance$;
 rollback;""")
 assert catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)==last, "Governance test changed capture fixtures"

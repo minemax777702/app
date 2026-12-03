@@ -135,6 +135,19 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val customBarcodeRows by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     val ownProduct = customProducts.firstOrNull { "custom:${it.id}" == (catalogRedirects[productKey] ?: productKey) }
+    val cloud = (LocalContext.current.applicationContext as com.mok.buylist.ShoppingApp).cloud
+    val directory by cloud.directory.collectAsStateWithLifecycle()
+    val signedIn by cloud.signedIn.collectAsStateWithLifecycle()
+    val authority by cloud.catalogCardAuthority.collectAsStateWithLifecycle()
+    val uid = directory.me?.id
+    LaunchedEffect(uid, signedIn) {
+        if (signedIn && uid != null) cloud.restoreCatalogCardAuthority(uid)
+    }
+    val actualCardKey = ownProduct?.let { "custom:" + it.id } ?: productKey
+    val lockedFields = authority?.takeIf { signedIn && it.account == uid }?.fields?.get(actualCardKey).orEmpty()
+    val nameLocked = "name" in lockedFields
+    val unitLocked = "weighted" in lockedFields
+    val codesLocked = "barcodes" in lockedFields
     val magnitArticle = ownProduct?.let { com.mok.buylist.data.magnitArticleForProduct("custom:" + it.id, catalogRedirects) }
     val identities = remember(products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects) {
         com.mok.buylist.data.sharedCatalogIdentities(
@@ -245,7 +258,14 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             meId = profile?.id.orEmpty(), initiallyExpandedId = trip.id, viewModel = viewModel, navigation = navigation)
         return
     }
-    if (scanningBarcode) {
+    LaunchedEffect(codesLocked) {
+        if (codesLocked) {
+            scanningBarcode = false
+            barcodeEditorOpen = false
+            deletingBarcode = null
+        }
+    }
+    if (scanningBarcode && !codesLocked) {
         BarcodeScannerSheet(
             onDismiss = {
                 scanningBarcode = false
@@ -259,7 +279,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             },
         )
     }
-    if (barcodeEditorOpen && !scanningBarcode && (product != null || ownProduct != null)) {
+    if (barcodeEditorOpen && !scanningBarcode && !codesLocked && (product != null || ownProduct != null)) {
         AppSheet(
             onDismissRequest = { if (!barcodeSaving) barcodeEditorOpen = false },
             required = barcodeSaving,
@@ -313,7 +333,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             },
         )
     }
-    deletingBarcode?.let { code ->
+    deletingBarcode?.takeUnless { codesLocked }?.let { code ->
         AppSheet(
             onDismissRequest = { deletingBarcode = null },
             containerColor = p.sheet,
@@ -345,30 +365,35 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         AppSheet(
             onDismissRequest = { if (!savingOwnDetails) editingOwnDetails = false },
             required = savingOwnDetails,
-            hasUnsavedChanges = ownNameInput.trim() != ownProduct.name || ownWeighted != ownProduct.isWeighted ||
+            hasUnsavedChanges = (!nameLocked && ownNameInput.trim() != ownProduct.name) ||
+                (!unitLocked && ownWeighted != ownProduct.isWeighted) ||
                 parsedPrice != ownProduct.estimatedPriceKopecks || (ownPriceInput.isNotBlank() && parsedPrice == null),
             containerColor = p.sheet,
             title = { SheetHeader("Редактировать товар") }, minBodyHeight = 480.dp,
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SheetTextField(ownNameInput,
-                        { ownNameInput = it; ownDetailsError = null }, "Название товара")
+                    SheetTextField(if (nameLocked) ownProduct.name else ownNameInput,
+                        { ownNameInput = it; ownDetailsError = null }, "Название товара", readOnly = nameLocked)
                     SheetTextField(barcodes.firstOrNull().orEmpty(), {}, "Штрихкод", readOnly = true, placeholder = "Не указан")
-                    ProductUnitSelector(if (ownWeighted) 1 else 0, { ownWeighted = it == 1 })
+                    if (unitLocked) CompactProductLine("Тип товара", if (ownProduct.isWeighted) "Весовой" else "Штучный")
+                    else ProductUnitSelector(if (ownWeighted) 1 else 0, { ownWeighted = it == 1 })
+                    if (nameLocked || unitLocked) Text("Исправленные администратором поля можно изменить в администрировании. Цена доступна для редактирования.",
+                        color = p.textSecondary, style = UiTextStyles.bodySmall)
                     SheetTextField(ownPriceInput,
-                        { ownPriceInput = it; ownDetailsError = null }, if (ownWeighted) "Ориентировочная цена за кг, ₽" else "Ориентировочная цена, ₽",
+                        { ownPriceInput = it; ownDetailsError = null }, if (if (unitLocked) ownProduct.isWeighted else ownWeighted) "Ориентировочная цена за кг, ₽" else "Ориентировочная цена, ₽",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     SheetFormError(ownDetailsError)
                 }
             },
             confirmButton = {
                 SheetSaveAction(
-                    valid = ownNameInput.isNotBlank() && ownNameInput.length <= 200 &&
+                    valid = (nameLocked || ownNameInput.isNotBlank() && ownNameInput.length <= 200) &&
                         (ownPriceInput.isBlank() || parsedPrice != null),
                     busy = savingOwnDetails, onSave = {
                         savingOwnDetails = true
                         viewModel.updateCustomProductDetails(
-                            ownProduct.id, ownNameInput, parsedPrice, ownWeighted
+                            ownProduct.id, if (nameLocked) ownProduct.name else ownNameInput, parsedPrice,
+                            if (unitLocked) ownProduct.isWeighted else ownWeighted
                         ) { error ->
                             savingOwnDetails = false
                             if (error == null) editingOwnDetails = false
@@ -643,7 +668,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(if (barcodes.size > 1) "Штрихкоды · ${barcodes.size}" else "Штрихкод",
                                     Modifier.weight(1f), color = p.textSecondary, style = UiTextStyles.bodySmall)
-                                Text(barcodes.firstOrNull() ?: "Добавить", color = p.text, style = UiTextStyles.bodySmall, fontWeight = FontWeight.Medium)
+                                Text(barcodes.firstOrNull() ?: if (codesLocked) "Не указан" else "Добавить", color = p.text, style = UiTextStyles.bodySmall, fontWeight = FontWeight.Medium)
                                 Icon(painterResource(R.drawable.ic_chevron_down), if (barcodeExpanded) "Свернуть" else "Раскрыть",
                                     Modifier.size(20.dp).then(if (barcodeExpanded) Modifier.rotate(180f) else Modifier), tint = p.textSecondary)
                             }
@@ -652,15 +677,18 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.nestedRadius)).background(p.field).padding(start = 12.dp),
                                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         Text(code, Modifier.weight(1f), color = p.text, style = UiTextStyles.body)
-                                        IconButton(onClick = { editingBarcode = code; barcodeInput = code; barcodeError = null; barcodeEditorOpen = true }) {
-                                            Icon(painterResource(R.drawable.ic_edit), "Изменить $code", Modifier.size(20.dp), tint = p.text)
-                                        }
-                                        IconButton(onClick = { deletingBarcode = code }) {
-                                            Icon(painterResource(R.drawable.ic_trash), "Удалить $code", Modifier.size(20.dp), tint = p.text)
+                                        if (!codesLocked) {
+                                            IconButton(onClick = { editingBarcode = code; barcodeInput = code; barcodeError = null; barcodeEditorOpen = true }) {
+                                                Icon(painterResource(R.drawable.ic_edit), "Изменить $code", Modifier.size(20.dp), tint = p.text)
+                                            }
+                                            IconButton(onClick = { deletingBarcode = code }) {
+                                                Icon(painterResource(R.drawable.ic_trash), "Удалить $code", Modifier.size(20.dp), tint = p.text)
+                                            }
                                         }
                                     }
                                 }
-                                FreshCutSecondaryButton("Добавить штрихкод", {
+                                if (codesLocked) Text("Штрихкоды исправлены администратором", color = p.textSecondary, style = UiTextStyles.caption)
+                                else FreshCutSecondaryButton("Добавить штрихкод", {
                                     editingBarcode = null; barcodeInput = ""; barcodeError = null; barcodeEditorOpen = true
                                 })
                                 if (ownProduct != null) CustomProductImageActions(ownProduct.id)

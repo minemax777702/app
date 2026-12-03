@@ -161,8 +161,11 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             cloud.signal()
         }
     }
-    val confirmedFamilies = if (cloudEnabled) cloudFamilies?.visible?.groups.orEmpty() else localFamilies
-    val excludedFamilyMembers = if (cloudEnabled) cloudFamilies?.visible?.excluded.orEmpty() else localExcluded
+    // Keep old local groups visible until the first server family snapshot.
+    val confirmedFamilies = if (!cloudEnabled) localFamilies else if (cloudFamilies?.server == null)
+        localFamilies + cloudFamilies?.visible?.groups.orEmpty() else cloudFamilies.visible.groups
+    val excludedFamilyMembers = if (!cloudEnabled || cloudFamilies?.server == null) localExcluded
+        else cloudFamilies.visible.excluded
     var familyBusy by remember { mutableStateOf(false) }
     fun performFamilyAdmin(action: String, members: Set<String> = emptySet(), family: String? = null, onSuccess: () -> Unit = {}) {
         if (familyBusy || !canExcludeNow()) return
@@ -178,8 +181,11 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         }
     }
     val legacyImportGroups = if (cloudEnabled) localFamilies.values.filter { members ->
-        members.none(excludedFamilyMembers::contains) && confirmedFamilies.values.none { it.containsAll(members) }
+        members.none(excludedFamilyMembers::contains) &&
+            cloudFamilies?.visible?.groups.orEmpty().values.none { it.containsAll(members) }
     } else emptyList()
+    val legacyExclusions = if (canExclude && cloudFamilies?.server != null)
+        localExcluded - cloudFamilies.visible.excluded else emptySet()
     // Поиск во вкладке вариантов фильтрует целые семейства, а не их отдельные SKU.
     // Это сохраняет все фасовки даже при запросе по одному названию или штрихкоду.
     val familyCatalogRows = remember(products, customProducts, priceIndex, address) {
@@ -266,6 +272,22 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 }
                 if ((cloudFamilies?.pending?.size ?: 0) > 0) Text("Ожидают синхронизации: ${cloudFamilies?.pending?.size ?: 0}",
                     color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
+                if (legacyExclusions.isNotEmpty()) TextButton(enabled = !familyBusy, onClick = {
+                    familyBusy = true
+                    scope.launch {
+                        var count = 0
+                        try {
+                            for (member in legacyExclusions) {
+                                if (!canExcludeNow()) break
+                                cloud.adminMutateFamily("exclude", setOf(member))
+                                count++
+                            }
+                            activity?.notifyUser("Перенесено исключений: $count")
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { activity?.notifyUser("Перенесено исключений: $count. Проверьте подключение и наличие товаров.") }
+                        finally { familyBusy = false }
+                    }
+                }, modifier = Modifier.padding(horizontal = 20.dp)) { Text("Перенести локальные исключения") }
                 if (legacyImportGroups.isNotEmpty()) TextButton(
                     onClick = {
                         var accepted = 0
@@ -423,7 +445,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         confirmButton = {
             val key = selectedFamily
             if (key != null && key in confirmedFamilies) {
-                if (canExclude && key.startsWith("family:")) SheetActionButton(enabled = !familyBusy, onClick = {
+                if (canExclude && key in cloudFamilies?.server?.groups.orEmpty()) SheetActionButton(enabled = !familyBusy, onClick = {
                     performFamilyAdmin("ungroup", family = key) { selectedFamily = null }
                 }) { Text("Разгруппировать") }
             } else {

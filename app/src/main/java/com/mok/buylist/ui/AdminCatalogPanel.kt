@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mok.buylist.R
 import com.mok.buylist.cloud.SupabaseCloud
 import com.mok.buylist.data.*
@@ -28,6 +29,14 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     var merge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
     var productMerge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
     var cardEditor by remember { mutableStateOf<CatalogAdminProduct?>(null) }
+    var selectedFamily by remember { mutableStateOf<String?>(null) }
+    val accountDirectory by cloud.directory.collectAsStateWithLifecycle()
+    val familyAccount by cloud.catalogFamilies.collectAsStateWithLifecycle()
+    val uid = accountDirectory.me?.id
+    val families = familyAccount?.takeIf { it.account == uid }?.server
+    LaunchedEffect(uid) {
+        if (uid != null) { cloud.restoreCatalogFamilies(uid); cloud.signal() }
+    }
     suspend fun reload() {
         directory = cloud.adminCatalogDirectory()
     }
@@ -45,11 +54,12 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         perform { reload() }
     }
     val data = directory
-    FreshCutTabs(listOf("Продавцы", "Дубликаты", "Товары"), tab, { tab = it; query = "" })
+    FreshCutTabs(listOf("Продавцы", "Дубликаты", "Товары", "Варианты"), tab, { tab = it; query = "" })
     ProductSearch(query, { query = it.take(200) }, hint = when (tab) {
         0 -> "Поиск продавцов"
         1 -> "Поиск дубликатов"
-        else -> "Поиск товаров"
+        2 -> "Поиск товаров"
+        else -> "Поиск вариантов"
     })
     FreshCutSecondaryButton(if (busy) "Загрузка…" else "Обновить", { perform { reload() } }, enabled = !busy)
     SheetFormError(issue)
@@ -88,6 +98,32 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         }
         if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_package, "Товары не найдены", fillAvailable = false, compact = true)
         if (rows.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
+    } else if (tab == 3) {
+        val names = data.products.associateBy { it.key }
+        val groups = families?.groups.orEmpty().entries.filter { (_, members) ->
+            members.any { names[it]?.name?.contains(query.trim(), true) == true }
+        }
+        groups.take(limit).forEach { (key, members) ->
+            val title = members.mapNotNull { names[it]?.name }.sorted().firstOrNull()
+                ?.let(::productFamilyDisplayName) ?: "Варианты товара"
+            FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${members.size}", onClick = {
+                if (!busy) selectedFamily = key
+            })
+        }
+        if (groups.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
+        if (groups.isEmpty()) FreshCutEmptyState(R.drawable.ic_package,
+            if (families == null) "Группы ещё не синхронизированы" else "Группы не найдены",
+            fillAvailable = false, compact = true)
+        val excluded = families?.excluded.orEmpty().mapNotNull { names[it] }.filter { it.name.contains(query.trim(), true) }
+        if (excluded.isNotEmpty()) {
+            FreshCutSectionTitle("Исключённые варианты")
+            excluded.take(limit).forEach { row ->
+                FreshCutListRow(R.drawable.ic_package, row.name, "Исключён из группировки", showChevron = false)
+            }
+            FreshCutSecondaryButton("Вернуть исключённые варианты", {
+                perform { cloud.adminMutateFamily("restore"); reload() }
+            }, enabled = !busy)
+        }
     } else {
         val rows = data.duplicates.filter { it.names.any { name -> name.contains(query.trim(), true) } }
         rows.take(limit).forEach { candidate ->
@@ -101,6 +137,31 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         }
         if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_package, "Дубликаты не найдены", fillAvailable = false, compact = true)
         if (rows.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
+    }
+    selectedFamily?.let { familyKey ->
+        val members = families?.groups?.get(familyKey).orEmpty()
+        if (members.size >= 2) {
+            AppSheet(onDismissRequest = { selectedFamily = null }, containerColor = p.sheet, required = busy,
+                title = { SheetHeader("Варианты товара") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                        members.mapNotNull { key -> data.products.firstOrNull { it.key == key } }.sortedBy { it.name }.forEach { row ->
+                            FreshCutListRow(R.drawable.ic_package, row.name, row.pack, showChevron = false,
+                                trailing = {
+                                    FreshCutToolbarAction(R.drawable.ic_trash, "Исключить из группы", {
+                                        perform { cloud.adminMutateFamily("exclude", setOf(row.key)); reload(); selectedFamily = null }
+                                    }, enabled = !busy)
+                                })
+                        }
+                        SheetFormError(issue)
+                    }
+                },
+                confirmButton = {
+                    SheetActionButton(enabled = !busy, onClick = {
+                        perform { cloud.adminMutateFamily("ungroup", family = familyKey); reload(); selectedFamily = null }
+                    }) { Text("Разгруппировать") }
+                })
+        }
     }
     cardEditor?.let { product ->
         var name by remember(product) { mutableStateOf(product.name) }
