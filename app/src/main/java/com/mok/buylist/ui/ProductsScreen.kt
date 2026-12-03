@@ -148,8 +148,37 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         }).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
     val familyPreferences = remember(catalog) { ProductFamilyPreferences(context) }
-    var confirmedFamilies by remember(familyPreferences) { mutableStateOf(familyPreferences.read()) }
-    var excludedFamilyMembers by remember(familyPreferences) { mutableStateOf(familyPreferences.readExcluded()) }
+    var localFamilies by remember(familyPreferences) { mutableStateOf(familyPreferences.read()) }
+    var localExcluded by remember(familyPreferences) { mutableStateOf(familyPreferences.readExcluded()) }
+    val familyAccount by cloud.catalogFamilies.collectAsStateWithLifecycle()
+    val uid = directory.me?.id
+    val cloudFamilies = familyAccount?.takeIf { it.account == uid && signedIn }
+    val cloudEnabled = signedIn && uid != null
+    LaunchedEffect(uid, signedIn) {
+        if (signedIn && uid != null) {
+            cloud.restoreCatalogFamilies(uid)
+            cloud.signal()
+        }
+    }
+    val confirmedFamilies = if (cloudEnabled) cloudFamilies?.visible?.groups.orEmpty() else localFamilies
+    val excludedFamilyMembers = if (cloudEnabled) cloudFamilies?.visible?.excluded.orEmpty() else localExcluded
+    var familyBusy by remember { mutableStateOf(false) }
+    fun performFamilyAdmin(action: String, members: Set<String> = emptySet(), family: String? = null, onSuccess: () -> Unit = {}) {
+        if (familyBusy || !canExcludeNow()) return
+        familyBusy = true
+        scope.launch {
+            try {
+                cloud.adminMutateFamily(action, members, family)
+                onSuccess()
+                activity?.notifyUser("Группы товаров обновлены")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { activity?.notifyUser("Не удалось изменить группу. Проверьте подключение.") }
+            finally { familyBusy = false }
+        }
+    }
+    val legacyImportGroups = if (cloudEnabled) localFamilies.values.filter { members ->
+        members.none(excludedFamilyMembers::contains) && confirmedFamilies.values.none { it.containsAll(members) }
+    } else emptyList()
     // Поиск во вкладке вариантов фильтрует целые семейства, а не их отдельные SKU.
     // Это сохраняет все фасовки даже при запросе по одному названию или штрихкоду.
     val familyCatalogRows = remember(products, customProducts, priceIndex, address) {
@@ -181,11 +210,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val familyRows = selectedFamily?.let { confirmedRows[it] ?: familyCandidates[it] }.orEmpty()
     fun excludeVariant(row: ProductSearchRow) {
         if (!canExcludeNow()) return
-        val familyKey = selectedFamily ?: return
-        confirmedFamilies = removeProductFamilyMember(confirmedFamilies, familyKey, row.key)
-        excludedFamilyMembers = excludedFamilyMembers + row.key
-        familyPreferences.save(confirmedFamilies, excludedFamilyMembers)
-        if (familyRows.size <= 2) selectedFamily = null
+        if (selectedFamily == null) return
+        performFamilyAdmin("exclude", setOf(row.key)) { selectedFamily = null }
     }
     Column(Modifier.fillMaxSize().background(p.background)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
@@ -233,6 +259,20 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         }
         if (variantsOnly) {
+            if (cloudEnabled) {
+                cloudFamilies?.issue?.let {
+                    Text(it, color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
+                }
+                if ((cloudFamilies?.pending?.size ?: 0) > 0) Text("Ожидают синхронизации: ${cloudFamilies?.pending?.size ?: 0}",
+                    color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
+                if (legacyImportGroups.isNotEmpty()) TextButton(
+                    onClick = {
+                        var accepted = 0
+                        legacyImportGroups.forEach { members -> if (cloud.queueCatalogFamily(members) == null) accepted++ }
+                        activity?.notifyUser("Отправлено групп: $accepted")
+                    }, modifier = Modifier.padding(horizontal = 20.dp)
+                ) { Text("Перенести локальные группы") }
+            }
             when {
                 !catalogReady && catalogRows.isEmpty() -> FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
                 familyCandidates.isEmpty() && confirmedRows.isEmpty() && (!canExclude || excludedFamilyMembers.isEmpty()) -> FreshCutEmptyState(
@@ -248,10 +288,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                         ProductFamilyRow(variants, onClick = { selectedFamily = key })
                     }
                     if (canExclude && excludedFamilyMembers.isNotEmpty()) item(key = "restore-family-exclusions") {
-                        TextButton(onClick = {
-                            if (!canExcludeNow()) return@TextButton
-                            excludedFamilyMembers = emptySet()
-                            familyPreferences.save(confirmedFamilies, excludedFamilyMembers)
+                        TextButton(enabled = !familyBusy, onClick = {
+                            performFamilyAdmin("restore")
                         }) { Text("Вернуть исключённые варианты") }
                     }
                 }
@@ -370,7 +408,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                                 } ?: row.lenta?.let(onAdd)
                             },
                             onRefresh = refreshAction(row),
-                            onExclude = if (canExclude) ({ excludeVariant(row) }) else null,
+                            onExclude = if (canExclude && !familyBusy) ({ excludeVariant(row) }) else null,
                             onDelete = {
                                 selectedFamily = null
                                 pendingCustomDelete = row.custom
@@ -384,18 +422,21 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         confirmButton = {
             val key = selectedFamily
             if (key != null && key in confirmedFamilies) {
-                if (canExclude) SheetActionButton(onClick = {
-                    if (!canExcludeNow()) return@SheetActionButton
-                    confirmedFamilies = confirmedFamilies - key
-                    familyPreferences.save(confirmedFamilies)
-                    selectedFamily = null
+                if (canExclude && key.startsWith("family:")) SheetActionButton(enabled = !familyBusy, onClick = {
+                    performFamilyAdmin("ungroup", family = key) { selectedFamily = null }
                 }) { Text("Разгруппировать") }
             } else {
                 SheetActionButton(onClick = {
                     val members = familyRows.map { it.key }.toSet()
                     if (members.size < 2) return@SheetActionButton
-                    confirmedFamilies = confirmProductFamily(confirmedFamilies, members)
-                    familyPreferences.save(confirmedFamilies)
+                    if (cloudEnabled) {
+                        val error = cloud.queueCatalogFamily(members)
+                        if (error != null) { activity?.notifyUser(error); return@SheetActionButton }
+                        activity?.notifyUser("Варианты ожидают синхронизации")
+                    } else {
+                        localFamilies = confirmProductFamily(localFamilies, members)
+                        familyPreferences.save(localFamilies, localExcluded)
+                    }
                     selectedFamily = null
                 }) { Text("Объединить варианты") }
             }

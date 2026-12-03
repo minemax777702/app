@@ -346,6 +346,83 @@ print("V2 two-client row mutations, conflict retry, price, deletion and rollback
 
 
 
+# Administrator corrections and variant permissions: run against actual JWT-backed
+# roles and transactional V2 state. No production rows and no fixture mutations.
+variant_key = "custom:" + uid()
+third_key = "custom:" + uid()
+governance_products = [product, dict(product, product_key=variant_key, name="CI variant"),
+    dict(product, product_key=third_key, name="CI other variant")]
+governance_initial = scenario_delta(products=governance_products, stores=[store], links=[link])
+governance_meta = scenario_meta(products=[dict(product_key=p["product_key"],primary_code="",present=True) for p in governance_products],
+    stores=[dict(store_id=test_store,present=True)],links=[dict(store_id=test_store,product_key=product_key,present=True,deleted=False)])
+stale_card_price = scenario_delta(products=[dict(product,name="Offline name",estimated_price_kopecks=2300,updated_at_ms=now+100000)],
+    links=[dict(link,price_kopecks=2300,updated_at_ms=now+100000)])
+barcode = "4601234567893"
+removed_code = "4601234567886"
+stale_barcode = scenario_delta(claims=[dict(product_key=product_key,code=removed_code,updated_at_ms=now+100001,deleted=False)])
+stale_barcode_meta = scenario_meta(products=[dict(product_key=product_key,primary_code=removed_code,present=True)],
+    claims=[dict(product_key=product_key,code=removed_code,present=True)])
+sql(f"""begin;
+set local role authenticated;
+do $catalog_governance$
+declare rev bigint; rows jsonb; family_reply jsonb; family_id text;
+begin
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    rev := (public.read_catalog_rows_v2(-1,'')->>'revision')::bigint;
+    if {commit_sql("rev",governance_initial,governance_meta)} <> 'projected' then raise exception 'Governance setup failed'; end if;
+    rev := rev+1;
+    perform set_config('request.jwt.claims',{member_claims},true);
+    begin
+        perform public.admin_save_catalog_card(rev,{quote(product_key)},{json_sql(dict(name="Unauthorized"))});
+        raise exception 'Nonadmin card authority accepted';
+    exception when insufficient_privilege then null;
+    end;
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    if not public.admin_save_catalog_card(rev,{quote(product_key)},{json_sql(dict(name="Admin name",barcodes=[barcode]))})
+        then raise exception 'Card authority failed'; end if;
+    rev := rev+1;
+    perform set_config('request.jwt.claims',{member_claims},true);
+    if {commit_sql("rev",stale_card_price,scenario_meta())} <> 'projected' then raise exception 'Price edit failed'; end if;
+    rev := rev+1;
+    if {commit_sql("rev",stale_barcode,stale_barcode_meta)} <> 'projected' then raise exception 'Stale barcode submit failed'; end if;
+    rev := rev+1;
+    rows := (public.read_catalog_rows_v2(-1,'')->>'rows_text')::jsonb;
+    if not (rows->'products' @> {json_sql([dict(product_key=product_key,name="Admin name",estimated_price_kopecks=2300,primary_code=barcode)])}
+        and rows->'links' @> {json_sql([dict(product_key=product_key,store_id=test_store,price_kopecks=2300)])}
+        and rows->'claims' @> {json_sql([dict(product_key=product_key,code=removed_code,deleted=True),dict(product_key=product_key,code=barcode,deleted=False)])})
+        then raise exception 'Card authority or independent price lost'; end if;
+    family_reply := public.mutate_catalog_family('confirm',{json_sql([product_key,variant_key,third_key])});
+    if (family_reply->>'accepted')::boolean is not true then raise exception 'Member confirmation failed'; end if;
+    select key into family_id from jsonb_each(family_reply->'groups') where value @> {json_sql([product_key,variant_key,third_key])};
+    if family_id is null then raise exception 'Family missing'; end if;
+    begin
+        perform public.mutate_catalog_family('exclude',{json_sql([variant_key])});
+        raise exception 'Member exclusion accepted';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+        perform public.mutate_catalog_family('ungroup','[]'::jsonb,family_id);
+        raise exception 'Member ungroup accepted';
+    exception when insufficient_privilege then null;
+    end;
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    family_reply := public.mutate_catalog_family('exclude',{json_sql([variant_key])});
+    if not (family_reply->'excluded' @> {json_sql([variant_key])})
+        or family_reply->'groups'->family_id @> {json_sql([variant_key])} then raise exception 'Admin exclusion failed'; end if;
+    perform set_config('request.jwt.claims',{member_claims},true);
+    family_reply := public.mutate_catalog_family('confirm',{json_sql([product_key,variant_key])});
+    if family_reply->>'reason' <> 'excluded' then raise exception 'Stale confirmation resurrected excluded variant'; end if;
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    family_reply := public.mutate_catalog_family('ungroup','[]'::jsonb,family_id);
+    if family_reply->'groups' ? family_id then raise exception 'Ungroup failed'; end if;
+    family_reply := public.mutate_catalog_family('restore','[]'::jsonb);
+    if family_reply->'excluded' @> {json_sql([variant_key])} then raise exception 'Restore failed'; end if;
+end $catalog_governance$;
+rollback;""")
+assert catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)==last, "Governance test changed capture fixtures"
+denied(lambda: catalog_rpc(inactive_token,"read_catalog_families",{}))
+print("Administrator card priority, independent prices, cross-account variants, role restrictions and rollback verified")
+
 # Incremental reader: multiple revisions, unchanged rows, stale client, full fallback and session guard.
 incremental_rpc = "read_catalog_rows_v2_incremental"
 assert catalog_rpc(member_token,incremental_rpc,dict(since_revision=-1,since_digest="",known_rows={}))["mode"]=="rows_v2"

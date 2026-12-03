@@ -118,6 +118,110 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private val mutex = Mutex() // local cache and pending mutations; no network calls under this lock
     private val refreshMutex = Mutex()
     private val catalogReadMutex = Mutex()
+    private val familyLock = Any()
+    private val _catalogFamilies = MutableStateFlow<CatalogFamilyAccountState?>(null)
+    internal val catalogFamilies = _catalogFamilies.asStateFlow()
+
+    private fun loadFamilyState(uid: String): CatalogFamilyAccountState {
+        val server = prefs.getString("catalog_families:$uid", null)?.let {
+            runCatching { decodeCatalogFamilies(Json.parseToJsonElement(it).jsonObject) }.getOrNull()
+        }
+        val pending = prefs.getString("catalog_family_pending:$uid", null)?.let {
+            runCatching { decodePendingFamilies(it) }.getOrNull()
+        }.orEmpty()
+        return CatalogFamilyAccountState(uid, server, pending)
+    }
+
+    private fun publishFamilies(state: CatalogFamilyAccountState) {
+        if (account != state.account) return
+        val editor = prefs.edit().putString("catalog_family_pending:${state.account}", encodePendingFamilies(state.pending))
+        state.server?.let { editor.putString("catalog_families:${state.account}", encodeCatalogFamilies(it)) }
+        check(editor.commit()) { "Не удалось сохранить варианты товаров" }
+        _catalogFamilies.value = state
+    }
+
+    internal fun restoreCatalogFamilies(uid: String) = synchronized(familyLock) {
+        if (account == uid && _catalogFamilies.value?.account != uid)
+            _catalogFamilies.value = loadFamilyState(uid)
+    }
+
+    /** A normal user may confirm a group offline. Server exclusions still win
+     * when the queue is submitted after the shared product rows have synced. */
+    internal fun queueCatalogFamily(members: Set<String>): String? {
+        val uid = account ?: return "Войдите в аккаунт"
+        if (_directory.value.me?.let { it.id == uid && it.active } != true) return "Доступ к каталогу отключён"
+        if (members.size !in 2..100) return "Выберите от 2 до 100 вариантов"
+        synchronized(familyLock) {
+            val state = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+            if (members.any(state.visible.excluded::contains)) return "В группе есть исключённые администратором товары"
+            if (state.pending.size >= 100 && members !in state.pending) return "Дождитесь синхронизации вариантов"
+            publishFamilies(state.copy(pending = (state.pending + listOf(members)).distinct(), issue = null))
+        }
+        signal()
+        return null
+    }
+
+    private suspend fun familyRpc(action: String, members: Set<String>, family: String? = null): JsonObject =
+        Json.parseToJsonElement(sessionRpc("mutate_catalog_family", buildJsonObject {
+            put("action", action)
+            put("product_keys", JsonArray(members.sorted().map(::JsonPrimitive)))
+            if (family != null) put("family_key", family)
+        })).jsonObject
+
+    private suspend fun syncCatalogFamilies(uid: String) {
+        if (!authenticated(uid)) return
+        val current = synchronized(familyLock) {
+            _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+        }
+        val knownRevision = catalogMemory?.takeIf { it.first == uid }?.second?.revision
+        if (current.pending.isEmpty() && knownRevision != null && current.server?.revision == knownRevision) return
+        try {
+            var server = decodeCatalogFamilies(Json.parseToJsonElement(sessionRpc("read_catalog_families")).jsonObject)
+            var issue: String? = null
+            for (members in current.pending) {
+                check(authenticated(uid))
+                val reply = familyRpc("confirm", members)
+                server = decodeCatalogFamilies(reply)
+                if (reply["accepted"]?.jsonPrimitive?.booleanOrNull != true) {
+                    issue = if (reply["reason"]?.jsonPrimitive?.contentOrNull == "excluded")
+                        "Группа не сохранена: товар исключён администратором"
+                    else "Группа не сохранена: некоторые товары недоступны"
+                }
+                synchronized(familyLock) {
+                    val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+                    publishFamilies(latest.copy(server = server, pending = latest.pending - listOf(members), issue = issue))
+                }
+            }
+            synchronized(familyLock) {
+                val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+                publishFamilies(latest.copy(server = server, issue = issue))
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) {
+            // Deploying a newer APK before the additive server migration must not
+            // interrupt the existing price and purchase synchronization protocol.
+            synchronized(familyLock) {
+                val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+                if (account == uid) _catalogFamilies.value = latest.copy(issue = "Группы товаров ожидают синхронизации")
+            }
+        }
+    }
+
+    internal suspend fun adminMutateFamily(action: String, members: Set<String> = emptySet(), family: String? = null) {
+        val uid = requireCatalogAdmin()
+        require(action in setOf("exclude", "ungroup", "restore"))
+        refreshMutex.withLock {
+            check(requireCatalogAdmin() == uid)
+            val reply = familyRpc(action, members, family)
+            check(reply["accepted"]?.jsonPrimitive?.booleanOrNull == true)
+            check(requireCatalogAdmin() == uid)
+            synchronized(familyLock) {
+                val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+                publishFamilies(latest.copy(server = decodeCatalogFamilies(reply), issue = null))
+            }
+            signal()
+        }
+    }
     private var catalogMemory: Pair<String, CatalogRemote>? = null
     private val signals = Channel<Unit>(Channel.CONFLATED)
     private val caches = mutableMapOf<String, CloudWorkspace>()
@@ -577,6 +681,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
     }
     private suspend fun resetWorkspace() {
+        synchronized(familyLock) { _catalogFamilies.value = null }
         publishWorkspace(null)
         caches.values.forEach { closeLater(it) }
         caches.clear()
@@ -777,6 +882,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             try {
                 val legacy = _directory.value.accessibleLists.map { it.id }.filter { it in realLists }
                 syncSharedCatalog(uid, currentCaches, legacy)
+                syncCatalogFamilies(uid)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { reportFailure("shared catalog", e); ok = false }
             catch (e: LinkageError) { reportFailure("shared catalog linkage", e); ok = false }
