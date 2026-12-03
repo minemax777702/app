@@ -212,11 +212,41 @@ begin
         raise exception 'Disabled tracking accepted';
     exception when insufficient_privilege then null;
     end;
+    begin
+        perform public.update_smoking_expense({quote(second_expense_id)},0,{quote(admin)},current_date,100);
+        raise exception 'Member changed other user expense';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+        perform public.delete_smoking_expense({quote(second_expense_id)},0);
+        raise exception 'Member deleted other user expense';
+    exception when insufficient_privilege then null;
+    end;
+    if not public.update_smoking_expense({quote(expense_id)},0,{quote(member)},current_date,30000)
+        then raise exception 'Own history update failed'; end if;
+    if public.update_smoking_expense({quote(expense_id)},0,{quote(member)},current_date,31000)
+        then raise exception 'Stale update accepted'; end if;
+    if not public.update_smoking_expense({quote(expense_id)},0,{quote(member)},current_date,30000)
+        then raise exception 'Update retry failed'; end if;
+    if public.delete_smoking_expense({quote(expense_id)},0) then raise exception 'Stale delete accepted'; end if;
+    result:=public.read_smoking_expenses(null,current_date);
+    if (result->>'total_kopecks')::bigint<>30000 or (result->'entries'->0->>'revision')::bigint<>1
+        then raise exception 'Edited totals incorrect'; end if;
+    if not public.delete_smoking_expense({quote(expense_id)},1) then raise exception 'Own delete failed'; end if;
+    if not public.delete_smoking_expense({quote(expense_id)},1) then raise exception 'Delete retry failed'; end if;
+    result:=public.read_smoking_expenses(null,current_date);
+    if (result->>'count')::int<>0 then raise exception 'Deleted entry visible'; end if;
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    perform public.add_smoking_expense({quote(expense_id)},{quote(member)},current_date,30000);
+    result:=public.read_smoking_expenses(null,current_date);
+    if (result->>'total_kopecks')::bigint<>12000 then raise exception 'Deleted expense resurrected'; end if;
+    if not public.update_smoking_expense({quote(second_expense_id)},0,{quote(admin)},current_date,12500)
+        then raise exception 'Admin update failed'; end if;
 end $smoking_check$;
 rollback;""")
 denied(lambda: catalog_rpc(inactive_token,"read_smoking_access",{}))
 denied(lambda: catalog_rpc(anon,"read_smoking_access",{}))
-print("Smoking expenses: admin/self settings, role isolation, idempotency, exact totals and retained disabled history verified")
+print("Smoking expenses: admin/self settings, role isolation, idempotency, exact totals, retained disabled history, edit/delete revisions and tombstones verified")
 catalog_path="/rest/v1/shared_catalog?select=id,revision,payload&id=eq.1"
 assert read(catalog_path,token)==read(catalog_path,member_token)==[{"id":1,"revision":0,"payload":""}]
 assert read(catalog_path,inactive_token)==[]

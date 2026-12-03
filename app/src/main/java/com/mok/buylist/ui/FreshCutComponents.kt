@@ -25,6 +25,12 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.res.painterResource
@@ -385,13 +391,17 @@ internal fun FreshCutCreateAction(label: String, onClick: () -> Unit, modifier: 
     }
 }
 
-/** Равномерные вкладки раздела: не требуют горизонтальной прокрутки. */
+/** Вкладки раздела: равномерные либо адаптивные однострочные с прокруткой. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun FreshCutTabs(labels: List<String>, current: Int, onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier, testTagPrefix: String? = null,
+    modifier: Modifier = Modifier, testTagPrefix: String? = null, scrollable: Boolean = false,
 ) {
     val p = LocalPalette.current
+    if (scrollable) {
+        ScrollableFreshCutTabs(labels, current, onSelect, modifier, testTagPrefix)
+        return
+    }
     val tabSemantics = if (testTagPrefix == null) Modifier else Modifier.semantics { testTagsAsResourceId = true }
     Row(modifier.then(tabSemantics).fillMaxWidth().clip(RoundedCornerShape(UiMetrics.segmentedRadius)).background(p.field).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -404,6 +414,50 @@ internal fun FreshCutTabs(labels: List<String>, current: Int, onSelect: (Int) ->
                 radius = UiMetrics.segmentInnerRadius, activeBackground = p.card, inactiveBackground = p.field,
                 activeText = p.text, inactiveText = p.textSecondary,
                 horizontalPadding = 2.dp, verticalPadding = UiMetrics.gap, maxLines = 2, emphasizeSelected = true)
+        }
+    }
+}
+
+/** Ширина учитывает реальные метрики шрифта, включая масштабирование.
+ * Когда места достаточно, вкладки заполняют строку; иначе прокручиваются.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun ScrollableFreshCutTabs(labels: List<String>, current: Int, onSelect: (Int) -> Unit,
+    modifier: Modifier, testTagPrefix: String?,
+) {
+    if (labels.isEmpty()) return
+    val p = LocalPalette.current
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val scroll = rememberScrollState()
+    val requesters = remember(labels) { labels.map { BringIntoViewRequester() } }
+    val tabSemantics = if (testTagPrefix == null) Modifier else Modifier.semantics { testTagsAsResourceId = true }
+    val padding = UiMetrics.sectionGap
+    BoxWithConstraints(modifier.then(tabSemantics).fillMaxWidth()
+        .clip(RoundedCornerShape(UiMetrics.segmentedRadius)).background(p.field)) {
+        val widths = labels.map { label ->
+            val normal = measurer.measure(label, style = UiTextStyles.smallMedium, maxLines = 1, softWrap = false, constraints = Constraints()).size.width
+            val selected = measurer.measure(label, style = UiTextStyles.smallStrong, maxLines = 1, softWrap = false, constraints = Constraints()).size.width
+            maxOf(UiMetrics.touchTarget, with(density) { maxOf(normal, selected).toDp() } + padding * 2 + 1.dp)
+        }
+        val contentWidth = widths.fold(6.dp) { total, width -> total + width } + 2.dp * (labels.size - 1)
+        val extra = (maxWidth - contentWidth).coerceAtLeast(0.dp) / labels.size
+        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            labels.forEachIndexed { index, label ->
+                val active = index == current
+                AppSelectionOption(label, active, { onSelect(index) },
+                    modifier = Modifier.width(widths[index] + extra).bringIntoViewRequester(requesters[index]).then(
+                        if (testTagPrefix == null) Modifier else Modifier.testTag("$testTagPrefix-$index-${if (active) "selected" else "idle"}")
+                    ),
+                    radius = UiMetrics.segmentInnerRadius, activeBackground = p.card, inactiveBackground = p.field,
+                    activeText = p.text, inactiveText = p.textSecondary, horizontalPadding = padding,
+                    verticalPadding = UiMetrics.gap, maxLines = 1, emphasizeSelected = true)
+            }
+        }
+        LaunchedEffect(current, labels) {
+            requesters.getOrNull(current)?.bringIntoView()
         }
     }
 }

@@ -42,15 +42,18 @@ private fun smokingUserLabel(directory: CloudDirectory, id: String): String {
 
 @Composable
 internal fun SmokingExpenseSheet(cloud: SupabaseCloud, access: SmokingAccess, directory: CloudDirectory,
-    onDismiss: () -> Unit, onSaved: () -> Unit) {
+    onDismiss: () -> Unit, onSaved: () -> Unit, original: SmokingExpense? = null) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
-    val choices = access.users.filter { it.enabled && it.active && (access.administrator || it.userId == access.account) }
+    val choices = access.users.filter { ((it.enabled && it.active) || it.userId == original?.userId) &&
+        (access.administrator || it.userId == access.account) }
         .map { it.userId }.sortedWith(compareByDescending<String> { it == access.account }.thenBy { smokingUserLabel(directory, it) })
     if (choices.isEmpty()) return
-    var target by rememberSaveable(access.account) { mutableStateOf(choices.first()) }
-    var date by rememberSaveable(access.account) { mutableStateOf(LocalDate.now().format(smokingDateFormat)) }
-    var amount by rememberSaveable(access.account) { mutableStateOf("") }
+    var target by rememberSaveable(access.account, original?.id) { mutableStateOf(original?.userId ?: choices.first()) }
+    var date by rememberSaveable(access.account, original?.id) { mutableStateOf((original?.date ?: LocalDate.now()).format(smokingDateFormat)) }
+    var amount by rememberSaveable(access.account, original?.id) {
+        mutableStateOf(original?.amountKopecks?.let { java.math.BigDecimal.valueOf(it, 2).toPlainString().replace('.', ',') }.orEmpty())
+    }
     var entryId by rememberSaveable(access.account) { mutableStateOf(UUID.randomUUID().toString()) }
     var busy by remember { mutableStateOf(false) }
     var attempted by rememberSaveable { mutableStateOf(false) }
@@ -60,7 +63,9 @@ internal fun SmokingExpenseSheet(cloud: SupabaseCloud, access: SmokingAccess, di
     val kopecks = parseSmokingAmount(amount)
     val selected = target.takeIf { it in choices }
     AppSheet(onDismissRequest = onDismiss, containerColor = p.sheet, required = busy,
-        hasUnsavedChanges = amount.isNotBlank(), title = { SheetHeader("Расходы на курение") },
+        hasUnsavedChanges = if (original == null) amount.isNotBlank() else
+            target != original.userId || day != original.date || kopecks != original.amountKopecks,
+        title = { SheetHeader(if (original == null) "Расходы на курение" else "Редактировать расход") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.sectionGap)) {
                 SheetTextField(date, { date = it.take(10); issue = null }, "Дата (ДД.ММ.ГГГГ)",
@@ -88,11 +93,14 @@ internal fun SmokingExpenseSheet(cloud: SupabaseCloud, access: SmokingAccess, di
                     busy = true; attempted = true; issue = null
                     scope.launch {
                         try {
-                            cloud.addSmokingExpense(entryId, validUser, validDay, validAmount)
+                            if (original == null) cloud.addSmokingExpense(entryId, validUser, validDay, validAmount)
+                            else cloud.updateSmokingExpense(original, validUser, validDay, validAmount)
                             onSaved()
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) {
-                            issue = "Не удалось подтвердить сохранение. Проверьте подключение и повторите. Повтор не создаст дубликат."
+                            issue = if (original == null)
+                                "Не удалось подтвердить сохранение. Проверьте подключение и повторите. Повтор не создаст дубликат."
+                            else "Не удалось изменить расход. Проверьте подключение или закройте окно и обновите статистику."
                         } finally { busy = false }
                     }
                 })
@@ -103,7 +111,6 @@ internal fun SmokingExpenseSheet(cloud: SupabaseCloud, access: SmokingAccess, di
 internal fun SmokingExpenseStats(cloud: SupabaseCloud, access: SmokingAccess, directory: CloudDirectory,
     period: ExpensePeriod, onPeriodChange: (ExpensePeriod) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    val scope = rememberCoroutineScope()
     val people = access.users.filter { (it.enabled || it.hasHistory) && (access.administrator || it.userId == access.account) }
         .map { it.userId }.sortedBy { smokingUserLabel(directory, it) }
     var target by rememberSaveable(access.account, access.administrator) { mutableStateOf<String?>(null) }
@@ -111,6 +118,11 @@ internal fun SmokingExpenseStats(cloud: SupabaseCloud, access: SmokingAccess, di
     val today = LocalDate.now()
     val from = periodStart(period, today)
     key(access.account, access.administrator, actualTarget, period, today) {
+        val scope = rememberCoroutineScope()
+        var editing by remember { mutableStateOf<SmokingExpense?>(null) }
+        var deleting by remember { mutableStateOf<SmokingExpense?>(null) }
+        var deletingBusy by remember { mutableStateOf(false) }
+        var deleteIssue by remember { mutableStateOf<String?>(null) }
         var page by remember { mutableStateOf<SmokingExpensePage?>(null) }
         var entries by remember { mutableStateOf<List<SmokingExpense>>(emptyList()) }
         var loading by remember { mutableStateOf(false) }
@@ -161,14 +173,54 @@ internal fun SmokingExpenseStats(cloud: SupabaseCloud, access: SmokingAccess, di
                 FreshCutEmptyState(R.drawable.ic_receipt, "Расходов пока нет", fillAvailable = false, compact = true)
             }
             items(entries, key = { it.id }) { row ->
+                var menu by remember(row.id) { mutableStateOf(false) }
                 FreshCutListRow(R.drawable.ic_receipt, row.date.format(smokingDateFormat),
-                    smokingUserLabel(directory, row.userId), value = formatUiMoney(row.amountKopecks), showChevron = false)
+                    smokingUserLabel(directory, row.userId), value = formatUiMoney(row.amountKopecks), showChevron = false,
+                    onClick = { if (!loading) editing = row },
+                    trailing = {
+                        Box {
+                            FreshCutToolbarAction(R.drawable.ic_more, "Действия с расходом", { menu = true },
+                                enabled = !loading, quiet = true, tint = p.textSecondary, iconSize = 20.dp)
+                            AppDropdownMenu(menu, { menu = false }) {
+                                AppDropdownMenuItem(text = { Text("Редактировать") }, onClick = { menu = false; editing = row })
+                                AppDropdownMenuItem(text = { Text("Удалить") }, onClick = {
+                                    menu = false; deleteIssue = null; deleting = row
+                                })
+                            }
+                        }
+                    })
             }
             if (page?.hasMore == true) item {
                 FreshCutSecondaryButton(if (loading) "Загрузка…" else "Показать ещё", {
                     if (!loading) { val before = entries.lastOrNull(); if (before != null) scope.launch { load(before) } }
                 }, enabled = !loading)
             }
+        }
+        editing?.let { row ->
+            SmokingExpenseSheet(cloud, access, directory, onDismiss = { editing = null; request++ },
+                onSaved = { editing = null; request++ }, original = row)
+        }
+        deleting?.let { row ->
+            AppSheet(onDismissRequest = { if (!deletingBusy) { deleting = null; request++ } },
+                required = deletingBusy, containerColor = p.sheet, title = { SheetHeader("Удалить расход?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                        Text("${row.date.format(smokingDateFormat)} · ${formatUiMoney(row.amountKopecks)}", color = p.text)
+                        SheetFormError(deleteIssue)
+                    }
+                }, confirmButton = {
+                    SheetActionButton(destructive = true, enabled = !deletingBusy, onClick = {
+                        deletingBusy = true; deleteIssue = null
+                        scope.launch {
+                            try {
+                                cloud.deleteSmokingExpense(row)
+                                deleting = null; request++
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { deleteIssue = "Не удалось удалить расход. Обновите статистику или повторите." }
+                            finally { deletingBusy = false }
+                        }
+                    }) { Text("Удалить") }
+                })
         }
     }
 }

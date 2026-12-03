@@ -94,6 +94,7 @@ fun StatsScreen(
     val lentaProducts by catalog.products.collectAsStateWithLifecycle()
     val barcodeRows by catalog.barcodeRows.collectAsStateWithLifecycle()
     val customProducts by viewModel.customProducts.collectAsStateWithLifecycle()
+    val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val customBarcodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val purchases = remember(archive, bought, customProducts, lentaProducts, barcodeRows, customBarcodes) {
@@ -135,7 +136,8 @@ fun StatsScreen(
     }
     if (showHistory) {
         BackHandler { showHistory = false }
-        ProductHistoryScreen(historyPurchases, onProductClick = { selectedProduct = it }, onBack = { showHistory = false }, navigation = navigation)
+        ProductHistoryScreen(historyPurchases, onProductClick = { selectedProduct = it }, onBack = { showHistory = false },
+            navigation = navigation, images = lentaProducts.associate { "lenta:${it.id}" to it.image }, redirects = catalogRedirects)
         return
     }
 
@@ -166,7 +168,7 @@ fun StatsScreen(
         val tabs = listOf("Обзор", "Магазины", "Товары", "Динамика") +
             if (smoking?.showStatistics == true) listOf("Курение") else emptyList()
         FreshCutTabs(tabs, section.coerceIn(tabs.indices), { section = it; filterOpen = false },
-            Modifier.padding(horizontal = 20.dp, vertical = 4.dp), testTagPrefix = "stats-tab")
+            Modifier.padding(horizontal = UiMetrics.screenInset, vertical = 4.dp), testTagPrefix = "stats-tab", scrollable = true)
         if (section == 4) {
             if (smoking?.showStatistics == true) SmokingExpenseStats(cloud, smoking, expenseDirectory,
                 period, { period = it }, Modifier.weight(1f))

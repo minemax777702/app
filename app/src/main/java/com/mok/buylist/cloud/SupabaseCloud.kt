@@ -170,6 +170,29 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         signal()
     }
 
+    internal suspend fun updateSmokingExpense(original: SmokingExpense, target: String, date: java.time.LocalDate, amount: Long) {
+        val me = requireNotNull(directory.value.me)
+        check(me.active && authenticated(me.id) && (me.admin || original.userId == me.id && target == me.id))
+        require(amount in 1L..100_000_000L && !date.isBefore(java.time.LocalDate.of(1900, 1, 1)) &&
+            !date.isAfter(java.time.LocalDate.now()))
+        check(sessionRpc("update_smoking_expense", buildJsonObject {
+            put("entry_id", original.id); put("expected_revision", original.revision)
+            put("target", target); put("spent_on", date.toString()); put("amount", amount)
+        }).trim().toBooleanStrict()) { "Запись изменилась. Обновите статистику." }
+        check(authenticated(me.id))
+        signal()
+    }
+
+    internal suspend fun deleteSmokingExpense(original: SmokingExpense) {
+        val me = requireNotNull(directory.value.me)
+        check(me.active && authenticated(me.id) && (me.admin || original.userId == me.id))
+        check(sessionRpc("delete_smoking_expense", buildJsonObject {
+            put("entry_id", original.id); put("expected_revision", original.revision)
+        }).trim().toBooleanStrict()) { "Запись изменилась. Обновите статистику." }
+        check(authenticated(me.id))
+        signal()
+    }
+
     internal suspend fun readSmokingExpenses(from: java.time.LocalDate?, through: java.time.LocalDate,
         target: String?, before: SmokingExpense? = null): SmokingExpensePage {
         val me = requireNotNull(directory.value.me)

@@ -12,7 +12,7 @@ internal data class SmokingAccess(val account: String, val administrator: Boolea
     val showStatistics: Boolean get() = users.any { (administrator || it.userId == account) && (it.enabled || it.hasHistory) }
 }
 
-internal data class SmokingExpense(val id: String, val userId: String, val date: LocalDate, val amountKopecks: Long)
+internal data class SmokingExpense(val id: String, val userId: String, val date: LocalDate, val amountKopecks: Long, val revision: Long = 0L)
 internal data class SmokingExpensePage(val totalKopecks: Long, val count: Long,
     val entries: List<SmokingExpense>, val hasMore: Boolean)
 
@@ -32,6 +32,6 @@ internal fun decodeSmokingExpensePage(raw: String): SmokingExpensePage {
             val row = element.jsonObject
             SmokingExpense(row.getValue("id").jsonPrimitive.content, row.getValue("user_id").jsonPrimitive.content,
                 LocalDate.parse(row.getValue("expense_date").jsonPrimitive.content),
-                row.getValue("amount_kopecks").jsonPrimitive.long)
+                row.getValue("amount_kopecks").jsonPrimitive.long, row["revision"]?.jsonPrimitive?.longOrNull ?: 0L)
         }, result.getValue("has_more").jsonPrimitive.boolean)
 }

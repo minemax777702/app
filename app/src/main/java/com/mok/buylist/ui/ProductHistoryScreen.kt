@@ -79,7 +79,8 @@ internal fun priceSummaries(rows: List<ExpensePurchase>): List<PriceSummary> =
 
 @Composable
 internal fun ProductHistoryScreen(purchases: List<ExpensePurchase>, onProductClick: (String) -> Unit, onBack: () -> Unit,
-    navigation: @Composable () -> Unit = {}) {
+    navigation: @Composable () -> Unit = {}, images: Map<String, String> = emptyMap(),
+    redirects: Map<String, String> = emptyMap()) {
     val p = LocalPalette.current
     val zone = ZoneId.systemDefault()
     val formatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy") }
@@ -106,7 +107,12 @@ internal fun ProductHistoryScreen(purchases: List<ExpensePurchase>, onProductCli
             items(products.take(shownCount), key = { it.productKey }) { product ->
                 FreshCutListRow(R.drawable.ic_package, product.name,
                     "Последняя покупка: ${formatter.format(expenseDate(product, zone))}",
-                    onClick = { onProductClick(product.productKey) })
+                    onClick = { onProductClick(product.productKey) },
+                    leading = {
+                        val key = redirects[product.productKey] ?: product.productKey
+                        CatalogIdentityArtwork(key, product.name, images[key].orEmpty(),
+                            com.mok.buylist.data.magnitArticleForProduct(key, redirects), Modifier.size(UiMetrics.touchTarget))
+                    })
             }
             if (shownCount < products.size) item {
                 FreshCutSecondaryButton("Показать ещё", { shownCount += 5 })

@@ -524,7 +524,13 @@
         "archive-edit",
         "archive-purchase-edit",
         "archive-barcodes",
-        "receipt-import"
+        "receipt-import",
+        "statistics"
+      ],
+      "ScrollableFreshCutTabs": [
+        "statistics",
+        "statistics-populated",
+        "stats-trend-populated"
       ]
     },
     "SyncScreen.kt": {
