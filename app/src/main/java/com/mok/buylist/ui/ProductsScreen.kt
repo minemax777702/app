@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -134,10 +135,11 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     }
     val familyPreferences = remember(catalog) { ProductFamilyPreferences(context) }
     var confirmedFamilies by remember(familyPreferences) { mutableStateOf(familyPreferences.read()) }
+    var excludedFamilyMembers by remember(familyPreferences) { mutableStateOf(familyPreferences.readExcluded()) }
     // Поиск во вкладке вариантов фильтрует целые семейства, а не их отдельные SKU.
     // Это сохраняет все фасовки даже при запросе по одному названию или штрихкоду.
-    val familyCatalogRows = remember(variantsOnly, catalogRows, products, customProducts, priceIndex, address) {
-        if (!variantsOnly) catalogRows else (
+    val familyCatalogRows = remember(products, customProducts, priceIndex, address) {
+        (
             customProducts.filterNot { it.deleted }.map { product ->
                 ProductSearchRow.custom(product, cheapestShopPrice(priceIndex.prices("custom:" + product.id))?.priceKopecks
                     ?: product.estimatedPriceKopecks)
@@ -147,21 +149,29 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         ).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
-    val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly) {
+    val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly, excludedFamilyMembers) {
         val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }
-        productFamilyCandidates(familyCatalogRows).filterValues { variants ->
+        productFamilyCandidates(familyCatalogRows, excludedFamilyMembers).filterValues { variants ->
             (!variantsOnly || variants.any { it.key in visibleKeys }) &&
                 confirmedFamilies.values.none { members -> variants.all { it.key in members } }
         }
     }
-    val confirmedRows = remember(catalogRows, confirmedFamilies) {
-        confirmedFamilies.mapValues { (_, members) -> catalogRows.filter { it.key in members } }
-            .filterValues { it.size >= 2 }
+    val confirmedRows = remember(familyCatalogRows, catalogRows, confirmedFamilies) {
+        val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }
+        confirmedFamilies.mapValues { (_, members) -> familyCatalogRows.filter { it.key in members } }
+            .filterValues { variants -> variants.size >= 2 && variants.any { it.key in visibleKeys } }
     }
     val groupedKeys = confirmedRows.values.flatten().mapTo(HashSet()) { it.key }
     val ungroupedRows = catalogRows.filterNot { it.key in groupedKeys }
     var selectedFamily by remember { mutableStateOf<String?>(null) }
     val familyRows = selectedFamily?.let { confirmedRows[it] ?: familyCandidates[it] }.orEmpty()
+    fun excludeVariant(row: ProductSearchRow) {
+        val familyKey = selectedFamily ?: return
+        confirmedFamilies = removeProductFamilyMember(confirmedFamilies, familyKey, row.key)
+        excludedFamilyMembers = excludedFamilyMembers + row.key
+        familyPreferences.save(confirmedFamilies, excludedFamilyMembers)
+        if (familyRows.size <= 2) selectedFamily = null
+    }
     Column(Modifier.fillMaxSize().background(p.background)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -210,7 +220,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         if (variantsOnly) {
             when {
                 !catalogReady && catalogRows.isEmpty() -> FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
-                familyCandidates.isEmpty() -> FreshCutEmptyState(
+                familyCandidates.isEmpty() && confirmedRows.isEmpty() && excludedFamilyMembers.isEmpty() -> FreshCutEmptyState(
                     icon = if (query.isBlank()) R.drawable.ic_package else R.drawable.ic_search,
                     title = if (query.isBlank()) "Нет возможных вариантов" else stringResource(R.string.empty_search_title),
                     description = if (query.isBlank()) "Здесь появятся товары с похожими названиями и разными фасовками." else stringResource(R.string.empty_search_description),
@@ -219,10 +229,14 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 else -> LazyColumn(Modifier.weight(1f), state = catalogListState, overscrollEffect = null,
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(familyCandidates.entries.toList(), key = { it.key }) { (key, variants) ->
-                        val first = variants.first()
-                        FreshCutListRow(R.drawable.ic_package, first.custom?.name ?: first.lenta?.name.orEmpty(),
-                            "Вариантов: ${variants.size}", onClick = { selectedFamily = key })
+                    items((confirmedRows + familyCandidates).entries.toList(), key = { it.key }) { (key, variants) ->
+                        ProductFamilyRow(variants, onClick = { selectedFamily = key })
+                    }
+                    if (excludedFamilyMembers.isNotEmpty()) item(key = "restore-family-exclusions") {
+                        TextButton(onClick = {
+                            excludedFamilyMembers = emptySet()
+                            familyPreferences.save(confirmedFamilies, excludedFamilyMembers)
+                        }) { Text("Вернуть исключённые варианты") }
                     }
                 }
             }
@@ -237,70 +251,23 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             )
         } else LazyColumn(Modifier.weight(1f), state = catalogListState, overscrollEffect = null, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(confirmedRows.entries.toList(), key = { it.key }) { (key, variants) ->
-                val first = variants.first()
-                val name = first.custom?.name ?: first.lenta?.name.orEmpty()
-                val best = variants.mapNotNull { it.normalized }.minByOrNull { it.kopecks }
-                FreshCutListRow(R.drawable.ic_package, name,
-                    "${variants.size} варианта" + (best?.let { " · от " + it.label() } ?: ""),
-                    onClick = { selectedFamily = key })
+                ProductFamilyRow(variants, onClick = { selectedFamily = key })
             }
             items(ungroupedRows.take(shownCount), key = { it.key }) { row ->
-                val own = row.custom
-                val lenta = row.lenta
-                if (own != null) {
-                    val product = own
-                    val prices = shopPrices[row.key].orEmpty()
-                    val best = row.price
-                    val subtitle = (listOfNotNull(row.normalized?.label(), if (product.isWeighted) "Весовой" else null) + prices.map { it.storeName })
-                        .joinToString(" · ").ifBlank { "Свой товар" }
-                    var menu by remember { mutableStateOf(false) }
-                    FreshCutListRow(R.drawable.ic_package, product.name, subtitle,
-                        value = best?.let { formatUiMoney(it) },
-                        onClick = { onProductClick("custom:${product.id}") },
-                        leading = { CustomProductImage(product.id, Modifier.size(44.dp)) },
-                        trailing = {
-                            Box {
-                                IconButton(onClick = { menu = true }, modifier = Modifier.size(UiMetrics.touchTarget)) {
-                                    Icon(painterResource(R.drawable.ic_more), "Действия с товаром", Modifier.size(20.dp), tint = p.textSecondary)
-                                }
-                                AppDropdownMenu(menu, { menu = false }) {
-                                    AppDropdownMenuItem(text = { Text("Добавить в список") }, onClick = {
-                                        menu = false
-                                        viewModel.addCustomProduct(product) { added ->
-                                            activity?.notifyUser(if (added) "Добавлено в список" else "Уже в списке")
-                                        }
-                                    })
-                                    AppDropdownMenuItem(text = { Text("Удалить товар", color = p.error) },
-                                        onClick = { menu = false; pendingCustomDelete = product })
-                                }
+                CatalogProductManagementRow(row, shopPrices[row.key].orEmpty(),
+                    onOpen = { onProductClick(row.key) },
+                    onAdd = {
+                        row.custom?.let { product ->
+                            viewModel.addCustomProduct(product) { added ->
+                                activity?.notifyUser(if (added) "Добавлено в список" else "Уже в списке")
                             }
-                        })
-                } else if (lenta != null) {
-                    val product = lenta
-                    val prices = shopPrices[row.key].orEmpty()
-                    val value = row.price
-                    val subtitle = (listOfNotNull(if (product.isWeighted == true) "Весовой" else row.normalized?.label(), "Лента") + prices.map { it.storeName }).distinct().joinToString(" · ")
-                    var menu by remember { mutableStateOf(false) }
-                    FreshCutListRow(R.drawable.ic_package, product.name, subtitle,
-                        value = value?.let { formatUiMoney(it) + if (product.isWeighted == true) "/кг" else "" },
-                        onClick = { onProductClick("lenta:${product.id}") },
-                        leading = { LentaImage(product.image, Modifier.size(44.dp)) },
-                        trailing = {
-                            Box {
-                                IconButton(onClick = { menu = true }, modifier = Modifier.size(UiMetrics.touchTarget)) {
-                                    Icon(painterResource(R.drawable.ic_more), "Действия с товаром", Modifier.size(20.dp), tint = p.textSecondary)
-                                }
-                                AppDropdownMenu(menu, { menu = false }) {
-                                    AppDropdownMenuItem(text = { Text("Добавить в список") }, onClick = { menu = false; onAdd(product) })
-                                    if (refresh?.second != "Загрузка") AppDropdownMenuItem(
-                                        text = { Text("Обновить информацию") },
-                                        onClick = { menu = false; viewModel.refreshPrice(product.id) })
-                                    AppDropdownMenuItem(text = { Text("Удалить товар", color = p.error) },
-                                        onClick = { menu = false; pendingDelete = product })
-                                }
-                            }
-                        })
-                }
+                        } ?: row.lenta?.let(onAdd)
+                    },
+                    onRefresh = row.lenta?.takeIf { refresh?.second != "Загрузка" }?.let { product ->
+                        { viewModel.refreshPrice(product.id) }
+                    },
+                    onDelete = { pendingCustomDelete = row.custom; pendingDelete = row.lenta },
+                )
             }
             if (shownCount < ungroupedRows.size) item {
                 FreshCutSecondaryButton("Показать ещё", { shownCount += 20 })
@@ -375,13 +342,30 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (selectedFamily in confirmedFamilies.keys) "Цены и упаковки сохранены отдельно." else "Проверьте совпадение товаров перед группировкой.",
                     color = p.textSecondary, fontSize = 13.sp)
-                familyRows.sortedBy { it.normalized?.kopecks }.forEach { row ->
-                    val name = row.custom?.name ?: row.lenta?.name.orEmpty()
-                    val shops = (shopPrices[row.key] ?: priceIndex.prices(row.key)).joinToString(" · ") { it.storeName }
-                    FreshCutListRow(R.drawable.ic_package, name,
-                        listOfNotNull(row.normalized?.label(), shops.takeIf { it.isNotBlank() }).joinToString(" · "),
-                        value = row.price?.let(::formatUiMoney),
-                        onClick = { selectedFamily = null; onProductClick(row.key) })
+                familyRows.sortedWith(compareBy<ProductSearchRow> { it.normalized == null }
+                    .thenBy { it.normalized?.kopecks }.thenBy { it.key }).forEach { row ->
+                    key(row.key) {
+                        CatalogProductManagementRow(row, shopPrices[row.key] ?: priceIndex.prices(row.key),
+                            onOpen = { selectedFamily = null; onProductClick(row.key) },
+                            onAdd = {
+                                selectedFamily = null
+                                row.custom?.let { product ->
+                                    viewModel.addCustomProduct(product) { added ->
+                                        activity?.notifyUser(if (added) "Добавлено в список" else "Уже в списке")
+                                    }
+                                } ?: row.lenta?.let(onAdd)
+                            },
+                            onRefresh = row.lenta?.takeIf { refresh?.second != "Загрузка" }?.let { product ->
+                                { viewModel.refreshPrice(product.id) }
+                            },
+                            onExclude = { excludeVariant(row) },
+                            onDelete = {
+                                selectedFamily = null
+                                pendingCustomDelete = row.custom
+                                pendingDelete = row.lenta
+                            },
+                        )
+                    }
                 }
             }
         },
@@ -436,4 +420,63 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             dismissButton = { SheetActionButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+}
+
+@Composable
+private fun CatalogProductArtwork(row: ProductSearchRow) {
+    val custom = row.custom
+    val lenta = row.lenta
+    when {
+        custom != null -> CustomProductImage(custom.id, Modifier.size(44.dp))
+        lenta != null -> LentaImage(lenta.image, Modifier.size(44.dp))
+        else -> Icon(painterResource(R.drawable.ic_package), null, Modifier.size(24.dp), tint = LocalPalette.current.text)
+    }
+}
+
+@Composable
+private fun ProductFamilyRow(variants: List<ProductSearchRow>, onClick: () -> Unit) {
+    val representative = cheapestFamilyVariant(variants) ?: return
+    val name = productFamilyDisplayName(representative.custom?.name ?: representative.lenta?.name.orEmpty())
+    val best = variants.mapNotNull { it.normalized }.minByOrNull { it.kopecks }
+    FreshCutListRow(R.drawable.ic_package, name,
+        "Вариантов: ${variants.size}" + (best?.let { " · от " + it.label() } ?: ""),
+        onClick = onClick, leading = { CatalogProductArtwork(representative) })
+}
+
+@Composable
+private fun CatalogProductManagementRow(
+    row: ProductSearchRow,
+    prices: List<ProductShopPrice>,
+    onOpen: () -> Unit,
+    onAdd: () -> Unit,
+    onRefresh: (() -> Unit)?,
+    onDelete: () -> Unit,
+    onExclude: (() -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    val name = row.custom?.name ?: row.lenta?.name.orEmpty()
+    val weighted = row.custom?.isWeighted == true || row.lenta?.isWeighted == true
+    val subtitle = (listOfNotNull(if (weighted) "Весовой" else row.normalized?.label(),
+        "Лента".takeIf { row.lenta != null }) + prices.map { it.storeName })
+        .distinct().joinToString(" · ").ifBlank { "Свой товар" }
+    var menu by remember(row.key) { mutableStateOf(false) }
+    FreshCutListRow(R.drawable.ic_package, name, subtitle,
+        value = row.price?.let { formatUiMoney(it) + if (weighted) "/кг" else "" },
+        onClick = onOpen, leading = { CatalogProductArtwork(row) },
+        trailing = {
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(UiMetrics.touchTarget)) {
+                    Icon(painterResource(R.drawable.ic_more), "Действия с товаром", Modifier.size(20.dp), tint = p.textSecondary)
+                }
+                AppDropdownMenu(menu, { menu = false }) {
+                    AppDropdownMenuItem(text = { Text("Добавить в список") }, onClick = { menu = false; onAdd() })
+                    if (onRefresh != null) AppDropdownMenuItem(text = { Text("Обновить информацию") },
+                        onClick = { menu = false; onRefresh() })
+                    if (onExclude != null) AppDropdownMenuItem(text = { Text("Исключить из группы") },
+                        onClick = { menu = false; onExclude() })
+                    AppDropdownMenuItem(text = { Text("Удалить товар", color = p.error) },
+                        onClick = { menu = false; onDelete() })
+                }
+            }
+        })
 }

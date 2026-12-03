@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProductFamilyCandidateTest {
+    @Test fun familyTitleDoesNotIncludePackage() {
+        assertEquals("Колбаса вареная ВЯЗАНКА Молокуша", productFamilyDisplayName("Колбаса вареная ВЯЗАНКА Молокуша, 400г"))
+        assertEquals("Квас Очаковский", productFamilyDisplayName("Квас Очаковский 2л"))
+        assertEquals("Молоко Бренд 3,2%", productFamilyDisplayName("Молоко Бренд 3,2% 1л"))
+    }
+
+    @Test fun removingOneMemberPreservesOtherMembersAndDissolvesPairs() {
+        val groups = mapOf("family:1" to setOf("a", "b", "c"), "family:2" to setOf("d", "e"))
+        val remaining = removeProductFamilyMember(groups, "family:1", "a")
+        assertEquals(setOf("b", "c"), remaining["family:1"])
+        assertEquals(mapOf("family:2" to setOf("d", "e")), removeProductFamilyMember(remaining, "family:1", "b"))
+    }
+
+    @Test fun cheapestKnownPackageProvidesCover() {
+        val rows = listOf(ProductSearchRow("unknown", null, null), ProductSearchRow("expensive", 30000L, null),
+            ProductSearchRow("cheap", 10000L, null))
+        assertEquals("cheap", cheapestFamilyVariant(rows)?.key)
+    }
+
     @Test fun packageSizeAndWordOrderDoNotPreventSuggestion() {
         assertEquals(productFamilyCandidate("Колбаса Вязанка Молокуша вареная 400г"),
             productFamilyCandidate("Колбаса вареная ВЯЗАНКА Молокуша, 450г"))
