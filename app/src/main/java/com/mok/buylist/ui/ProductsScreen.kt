@@ -214,6 +214,37 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val groupedKeys = confirmedRows.values.flatten().mapTo(HashSet()) { it.key }
     val ungroupedRows = catalogRows.filterNot { it.key in groupedKeys }
     var selectedFamily by remember { mutableStateOf<String?>(null) }
+    var manualFamilyMembers by remember(uid, signedIn) { mutableStateOf<Set<String>?>(null) }
+    fun saveFamily(members: Set<String>): String? {
+        if (members.size !in 2..100) return "Выберите от 2 до 100 товаров"
+        if (members.any(excludedFamilyMembers::contains)) return "Товар исключён администратором"
+        if (signedIn && uid == null) return "Дождитесь загрузки аккаунта"
+        if (cloudEnabled) {
+            val error = cloud.queueCatalogFamily(members)
+            if (error != null) return error
+            activity?.notifyUser("Варианты ожидают синхронизации")
+        } else {
+            localFamilies = confirmProductFamily(localFamilies, members)
+            familyPreferences.save(localFamilies, localExcluded)
+            activity?.notifyUser("Группа сохранена")
+        }
+        return null
+    }
+    val manualProducts = remember(familyCatalogRows, priceIndex, barcodeRows, customBarcodeRows) {
+        familyCatalogRows.mapNotNull { row ->
+            val custom = row.custom
+            val lenta = row.lenta
+            val name = custom?.name ?: lenta?.name ?: return@mapNotNull null
+            val codes = if (custom != null) customBarcodeRows.filter { it.productId == custom.id && !it.deleted }
+                .map { it.code } + custom.barcode else barcodeRows.filter { it.productId == lenta?.id && !it.deleted }
+                .map { it.code } + lenta?.ean.orEmpty()
+            FamilySelectionProduct(row.key, name, lenta?.pack.orEmpty(),
+                custom?.isWeighted == true || lenta?.isWeighted == true,
+                codes.filter { it.isNotBlank() }.toSet(),
+                priceIndex.prices(row.key).map { it.storeName }.distinct().joinToString(" · "),
+                row.price?.let(::formatUiMoney))
+        }
+    }
     val familyRows = selectedFamily?.let { confirmedRows[it] ?: familyCandidates[it] }.orEmpty()
     fun excludeVariant(row: ProductSearchRow) {
         if (!canExcludeNow()) return
@@ -266,6 +297,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         }
         if (variantsOnly) {
+            FreshCutCreateAction("Создать группу", { manualFamilyMembers = emptySet() },
+                modifier = Modifier.padding(horizontal = 20.dp),
+                enabled = !familyBusy && manualProducts.count { !it.weighted && it.key !in excludedFamilyMembers } >= 2)
             if (cloudEnabled) {
                 cloudFamilies?.issue?.let {
                     Text(it, color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
@@ -409,6 +443,15 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     })
         }
     }
+    manualFamilyMembers?.let { initial ->
+        ManualProductFamilySheet(manualProducts, confirmedFamilies, excludedFamilyMembers, initial,
+            onDismiss = { manualFamilyMembers = null },
+            onConfirm = { members ->
+                val error = saveFamily(members)
+                if (error == null) manualFamilyMembers = null
+                error
+            })
+    }
     if (familyRows.isNotEmpty()) AppSheet(
         onDismissRequest = { selectedFamily = null },
         containerColor = p.sheet,
@@ -417,6 +460,11 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (selectedFamily in confirmedFamilies.keys) "Цены и упаковки сохранены отдельно." else "Проверьте совпадение товаров перед группировкой.",
                     color = p.textSecondary, fontSize = 13.sp)
+                if (selectedFamily in confirmedFamilies.keys) FreshCutSecondaryButton("Добавить варианты", {
+                    val members = confirmedFamilies[selectedFamily].orEmpty()
+                    selectedFamily = null
+                    manualFamilyMembers = members
+                }, enabled = !familyBusy)
                 familyRows.sortedWith(compareBy<ProductSearchRow> { it.normalized == null }
                     .thenBy { it.normalized?.kopecks }.thenBy { it.key }).forEach { row ->
                     key(row.key) {
@@ -452,14 +500,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 SheetActionButton(onClick = {
                     val members = familyRows.map { it.key }.toSet()
                     if (members.size < 2) return@SheetActionButton
-                    if (cloudEnabled) {
-                        val error = cloud.queueCatalogFamily(members)
-                        if (error != null) { activity?.notifyUser(error); return@SheetActionButton }
-                        activity?.notifyUser("Варианты ожидают синхронизации")
-                    } else {
-                        localFamilies = confirmProductFamily(localFamilies, members)
-                        familyPreferences.save(localFamilies, localExcluded)
-                    }
+                    val error = saveFamily(members)
+                    if (error != null) { activity?.notifyUser(error); return@SheetActionButton }
                     selectedFamily = null
                 }) { Text("Объединить варианты") }
             }

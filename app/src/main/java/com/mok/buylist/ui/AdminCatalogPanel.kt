@@ -30,10 +30,12 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     var productMerge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
     var cardEditor by remember { mutableStateOf<CatalogAdminProduct?>(null) }
     var selectedFamily by remember { mutableStateOf<String?>(null) }
+    var manualFamilyMembers by remember { mutableStateOf<Set<String>?>(null) }
     val accountDirectory by cloud.directory.collectAsStateWithLifecycle()
     val familyAccount by cloud.catalogFamilies.collectAsStateWithLifecycle()
     val uid = accountDirectory.me?.id
-    val families = familyAccount?.takeIf { it.account == uid }?.server
+    val familyState = familyAccount?.takeIf { it.account == uid }
+    val families = familyState?.visible
     LaunchedEffect(uid) {
         if (uid != null) { cloud.restoreCatalogFamilies(uid); cloud.signal() }
     }
@@ -99,6 +101,8 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_package, "Товары не найдены", fillAvailable = false, compact = true)
         if (rows.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
     } else if (tab == 3) {
+        FreshCutCreateAction("Создать группу", { manualFamilyMembers = emptySet() },
+            enabled = !busy && data.products.count { it.weighted != true && it.key !in families?.excluded.orEmpty() } >= 2)
         val names = data.products.associateBy { it.key }
         val groups = families?.groups.orEmpty().entries.filter { (_, members) ->
             members.any { names[it]?.name?.contains(query.trim(), true) == true }
@@ -111,7 +115,25 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
             })
         }
         if (groups.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
-        if (groups.isEmpty()) FreshCutEmptyState(R.drawable.ic_package,
+        val suggested = remember(data.products, families, query) {
+            data.products.filter { it.key !in families?.excluded.orEmpty() }
+                .mapNotNull { row -> productFamilyCandidateKey(row.name, row.pack, row.weighted)?.let { it to row } }
+                .groupBy({ it.first }, { it.second }).values.filter { variants ->
+                    variants.size >= 2 && variants.any { it.name.contains(query.trim(), true) || it.barcodes.any { code -> code.contains(query.trim()) } } &&
+                        families?.groups.orEmpty().values.none { members -> variants.all { it.key in members } }
+                }
+        }
+        if (suggested.isNotEmpty()) {
+            FreshCutSectionTitle("Предложения")
+            suggested.take(limit).forEach { variants ->
+                val title = productFamilyDisplayName(variants.minBy { it.name.length }.name)
+                FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${variants.size}", onClick = {
+                    if (!busy) manualFamilyMembers = variants.mapTo(HashSet()) { it.key }
+                })
+            }
+            if (suggested.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
+        }
+        if (groups.isEmpty() && suggested.isEmpty()) FreshCutEmptyState(R.drawable.ic_package,
             if (families == null) "Группы ещё не синхронизированы" else "Группы не найдены",
             fillAvailable = false, compact = true)
         val excluded = families?.excluded.orEmpty().mapNotNull { names[it] }.filter { it.name.contains(query.trim(), true) }
@@ -138,6 +160,20 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_package, "Дубликаты не найдены", fillAvailable = false, compact = true)
         if (rows.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
     }
+    manualFamilyMembers?.let { initial ->
+        val manualProducts = remember(data.products) {
+            data.products.map { row -> FamilySelectionProduct(row.key, row.name, row.pack, row.weighted == true, row.barcodes) }
+        }
+        androidx.compose.runtime.key(uid, initial) {
+            ManualProductFamilySheet(manualProducts, families?.groups.orEmpty(), families?.excluded.orEmpty(), initial,
+                onDismiss = { manualFamilyMembers = null },
+                onConfirm = { members ->
+                    val error = cloud.queueCatalogFamily(members)
+                    if (error == null) manualFamilyMembers = null
+                    error
+                })
+        }
+    }
     selectedFamily?.let { familyKey ->
         val members = families?.groups?.get(familyKey).orEmpty()
         if (members.size >= 2) {
@@ -145,10 +181,14 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                 title = { SheetHeader("Варианты товара") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                        FreshCutSecondaryButton("Добавить варианты", {
+                            selectedFamily = null
+                            manualFamilyMembers = members
+                        }, enabled = !busy)
                         members.mapNotNull { key -> data.products.firstOrNull { it.key == key } }.sortedBy { it.name }.forEach { row ->
                             FreshCutListRow(R.drawable.ic_package, row.name, row.pack, showChevron = false,
                                 trailing = {
-                                    FreshCutToolbarAction(R.drawable.ic_trash, "Исключить из группы", {
+                                    if (familyKey in familyState?.server?.groups.orEmpty()) FreshCutToolbarAction(R.drawable.ic_trash, "Исключить из группы", {
                                         perform { cloud.adminMutateFamily("exclude", setOf(row.key)); reload(); selectedFamily = null }
                                     }, enabled = !busy)
                                 })
@@ -157,7 +197,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                     }
                 },
                 confirmButton = {
-                    SheetActionButton(enabled = !busy, onClick = {
+                    if (familyKey in familyState?.server?.groups.orEmpty()) SheetActionButton(enabled = !busy, onClick = {
                         perform { cloud.adminMutateFamily("ungroup", family = familyKey); reload(); selectedFamily = null }
                     }) { Text("Разгруппировать") }
                 })

@@ -69,6 +69,49 @@ class ProductFamilyCandidateTest {
         assertNotEquals(productFamilyCandidate("Молоко Бренд питьевое 2,5% 1л"),
             productFamilyCandidate("Молоко Бренд питьевое 3,2% 1л"))
     }
+    @Test fun snickersSuperDifferentShopLabelsAndSamePackageAreSuggested() {
+        val short = "Шоколадные батончики SNICKERS Super, 80г"
+        val detailed = "Шоколадный батончик с карамелью арахисом и нугой Snickers Super 80г в ассортименте."
+        val key = productFamilyCandidate(short)
+        assertNotNull(key)
+        assertEquals(key, productFamilyCandidate(detailed))
+        assertEquals(key, productFamilyCandidate("Сникерс Супер 95 g"))
+        assertEquals(key, productFamilyCandidateKey("Snickers Super", "80г"))
+        assertEquals("SNICKERS Super", productFamilyDisplayName(short))
+        assertNotEquals(key, productFamilyCandidate("Шоколадный батончик Snickers Super dark 80г"))
+        assertNotEquals(key, productFamilyCandidate("Шоколадный батончик Snickers Super с миндалём 80г"))
+        assertNotEquals(key, productFamilyCandidate("Мороженое Snickers Super 80г"))
+        assertNotEquals(key, productFamilyCandidate("Шоколадный батончик Snickers mini 80г"))
+        assertNotEquals(key, productFamilyCandidate("Шоколадный батончик Snickers Super без карамели 80г"))
+        assertNotEquals(key, productFamilyCandidate("Шоколадный батончик Snickers Super 2 шт 80г"))
+        assertNull(productFamilyCandidateKey(short, "95г"))
+        val first = com.mok.buylist.data.CustomProduct("a", short, updatedAt = 1L, estimatedPriceKopecks = 8999L)
+        val second = first.copy(id = "b", name = detailed, estimatedPriceKopecks = 10999L)
+        val rows = listOf(ProductSearchRow.custom(first), ProductSearchRow.custom(second))
+        val variants = productFamilyCandidates(rows).values.single()
+        assertEquals(listOf("custom:a", "custom:b"), variants.map { it.key })
+        assertEquals(listOf(8999L, 10999L), variants.map { it.price })
+        assertTrue(productFamilyCandidates(rows, setOf("custom:b")).isEmpty())
+    }
+
+    @Test fun decimalPercentAndKnownWordFormsStaySafe() {
+        assertEquals(productFamilyCandidate("Молоко Бренд 3,2% 1л"), productFamilyCandidate("МОЛОКО бренд 3.2% 900мл"))
+        assertNotEquals(productFamilyCandidate("Молоко Бренд 3,2% 1л"), productFamilyCandidate("Молоко Бренд 2,3% 1л"))
+        assertEquals(productFamilyCandidate("Шоколадные батончики Mars 80г"),
+            productFamilyCandidate("Шоколадный батончик MARS 90г"))
+    }
+
+    @Test fun manualSelectionNeverSplitsExistingGroupsOrIncludesExcludedProducts() {
+        fun row(key: String, weighted: Boolean = false) = FamilySelectionProduct(key, key, "", weighted)
+        val groups = mapOf("family:1" to setOf("a", "b"), "family:2" to setOf("c", "d"))
+        val entries = familySelectionEntries(listOf(row("a"), row("b"), row("c"), row("d"), row("e"), row("f", true), row("g")), groups, setOf("g"))
+        assertEquals(setOf(setOf("a","b"), setOf("c","d"), setOf("e")), entries.map { it.members }.toSet())
+        val selected = expandedFamilySelection(groups, setOf("a","c","e"))
+        assertEquals(setOf("a","b","c","d","e"), selected)
+        assertEquals(selected, confirmProductFamily(groups, selected).values.single())
+        assertFalse(familySelectionEntries(listOf(row("a"), row("b")), groups, setOf("b")).any { "a" in it.members })
+    }
+
     @Test fun ambiguousPackagesAreNotGrouped() {
         assertNull(productFamilyCandidate("Йогурт Бренд натуральный 3x200г"))
         assertNull(productFamilyCandidate("Йогурт Бренд натуральный 200г + 50г"))

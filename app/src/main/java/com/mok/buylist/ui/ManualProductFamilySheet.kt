@@ -1,0 +1,118 @@
+package com.mok.buylist.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import com.mok.buylist.R
+import com.mok.buylist.data.matchesProductSearch
+import com.mok.buylist.ui.theme.LocalPalette
+import com.mok.buylist.ui.theme.UiTextStyles
+
+internal data class FamilySelectionProduct(
+    val key: String,
+    val name: String,
+    val pack: String,
+    val weighted: Boolean,
+    val barcodes: Set<String> = emptySet(),
+    val stores: String = "",
+    val price: String? = null,
+)
+
+internal data class FamilySelectionEntry(val key: String, val products: List<FamilySelectionProduct>) {
+    val members: Set<String> = products.mapTo(HashSet()) { it.key }
+    val title: String = if (products.size > 1) productFamilyDisplayName(products.minBy { it.name.length }.name)
+        else products.single().name
+    val subtitle: String = if (products.size > 1) "Вариантов: ${products.size}"
+        else listOf(products.single().pack, products.single().stores).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    fun matches(query: String): Boolean = query.isBlank() || products.any { row ->
+        matchesProductSearch(row.name, row.pack, query) ||
+            row.stores.contains(query.trim(), true) ||
+            row.barcodes.any { it.contains(query.trim()) }
+    }
+}
+
+/** Existing groups are selected as a whole; neither choosing nor unchoosing
+ * an entry removes a member from its existing family. */
+internal fun familySelectionEntries(
+    products: List<FamilySelectionProduct>,
+    groups: Map<String, Set<String>>,
+    excluded: Set<String>,
+): List<FamilySelectionEntry> {
+    val available = products.filter { !it.weighted && it.key !in excluded }.associateBy { it.key }
+    val grouped = groups.values.flatten().toSet()
+    val entries = groups.entries.mapNotNull { (key, members) ->
+        if (members.size < 2 || !available.keys.containsAll(members)) null
+        else FamilySelectionEntry(key, members.map { available.getValue(it) }.sortedBy { it.name })
+    } + available.values.filter { it.key !in grouped }.map { FamilySelectionEntry(it.key, listOf(it)) }
+    return entries.sortedWith(compareBy<FamilySelectionEntry> { it.title.lowercase(java.util.Locale.ROOT) }.thenBy { it.key })
+}
+
+/** Expand any touched existing family before confirmation (including proposals). */
+internal fun expandedFamilySelection(groups: Map<String, Set<String>>, selection: Set<String>): Set<String> {
+    var result = selection
+    do {
+        val next = result + groups.values.filter { members -> members.any(result::contains) }.flatten()
+        if (next == result) return result
+        result = next
+    } while (true)
+}
+
+@Composable
+internal fun ManualProductFamilySheet(
+    products: List<FamilySelectionProduct>,
+    groups: Map<String, Set<String>>,
+    excluded: Set<String>,
+    initialMembers: Set<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (Set<String>) -> String?,
+) {
+    val p = LocalPalette.current
+    val entries = remember(products, groups, excluded) { familySelectionEntries(products, groups, excluded) }
+    val initial = remember(initialMembers, groups) { expandedFamilySelection(groups, initialMembers) }
+    var selected by remember(initialMembers) { mutableStateOf(initialMembers) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var issue by remember { mutableStateOf<String?>(null) }
+    val expanded = remember(selected, groups) { expandedFamilySelection(groups, selected) }
+    val allowed = remember(entries) { entries.flatMap { it.members }.toSet() }
+    val existingGroup = groups.values.any { it == expanded }
+    val valid = expanded.size in 2..100 && allowed.containsAll(expanded) && !existingGroup
+    val visible = remember(entries, query, expanded) {
+        entries.filter { it.matches(query) || it.members.any(expanded::contains) }
+            .sortedByDescending { it.members.any(expanded::contains) }
+    }
+    ProductPickerSheet(onDismiss, if (initialMembers.isEmpty()) "Создать группу" else "Объединить варианты") { dismissKeyboard ->
+        ProductSearch(query, { query = it.take(200); issue = null }, hint = "Название или штрихкод")
+        Text("Выбрано товаров: ${expanded.size}", color = p.text, style = UiTextStyles.bodyStrong)
+        Text("Цены, штрихкоды и история останутся отдельными. Существующие группы выбираются целиком.",
+            color = p.textSecondary, style = UiTextStyles.bodySmall)
+        if (expanded.isNotEmpty() && !allowed.containsAll(expanded))
+            SheetFormError("Некоторые выбранные товары недоступны. Закройте окно и повторите выбор.")
+        if (expanded.size > 100) SheetFormError("В группе не может быть больше 100 выбранных товаров.")
+        SheetFormError(issue)
+        if (visible.isEmpty()) {
+            FreshCutEmptyState(R.drawable.ic_package, "Товары не найдены", modifier = Modifier.weight(1f))
+        } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+            items(visible, key = { it.key }) { entry ->
+                val checked = expanded.containsAll(entry.members)
+                val details = if (entry.products.size > 1)
+                    entry.subtitle + " · " + entry.products.joinToString("; ") { it.name }
+                else entry.subtitle
+                FreshCutListRow(R.drawable.ic_package, entry.title, details,
+                    value = entry.products.singleOrNull()?.price, selected = checked, showChevron = false,
+                    onClick = {
+                        issue = null
+                        val next = if (checked) expanded - entry.members else expanded + entry.members
+                        if (next.size <= 100) selected = next else issue = "Выберите не более 100 товаров"
+                    })
+            }
+        }
+        SheetActionButton(enabled = valid, onClick = {
+            dismissKeyboard()
+            issue = onConfirm(expanded)
+        }) { Text("Объединить варианты") }
+    }
+}
