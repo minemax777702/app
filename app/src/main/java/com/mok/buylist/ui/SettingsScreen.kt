@@ -50,18 +50,22 @@ fun SettingsScreen(
     }
     Column(Modifier.fillMaxSize().background(p.background)) {
         if (activeTab == 0) {
-            if (!storeDetail || section == 0) {
-                FreshCutRootHeader("ВАША БАЗА", if (section == 0) "Товары" else "Магазины",
-                    listContext.ifBlank { if (section == 0) "Все товары и магазины" else "Цены и покупки по магазинам" }) {
+            if (!storeDetail || section != 1) {
+                val title = when (section) { 1 -> "Магазины"; 2 -> "Варианты товара"; else -> "Товары" }
+                val description = when (section) { 1 -> "Цены и покупки по магазинам"; 2 -> "Возможные варианты товара"; else -> "Все товары и магазины" }
+                FreshCutRootHeader("ВАША БАЗА", title, listContext.ifBlank { description }) {
                     listPicker()
                 }
-                FreshCutSegments(listOf("Товары", "Магазины"), section, { section = it; storeDetail = false },
+                FreshCutSegments(listOf("Товары", "Магазины", "Варианты"), section, { section = it; storeDetail = false },
                     Modifier.padding(horizontal = 20.dp))
             }
             Box(Modifier.weight(1f)) {
                 if (section == 0) stateHolder.SaveableStateProvider("products") {
                     ProductsScreen(onBack, onAdd, viewModel = viewModel,
                         onProductClick = { selectedProduct = it })
+                } else if (section == 2) stateHolder.SaveableStateProvider("variants") {
+                    ProductsScreen(onBack, onAdd, viewModel = viewModel,
+                        onProductClick = { selectedProduct = it }, variantsOnly = true)
                 } else stateHolder.SaveableStateProvider("stores") {
                     StoresScreen(viewModel, archive, bought, onProductClick = { selectedProduct = it }, onDetailChange = { storeDetail = it })
                 }

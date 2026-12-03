@@ -132,7 +132,7 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
             try {
                 val fresh = details(product)
                 if (fresh.id == product.id && address.value == product.address)
-                    mergeLentaDetails(product, fresh, updatePrice = fresh.isWeighted == true || product.isWeighted == null) else product
+                    mergeLentaSearchDetails(product, fresh) else product
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) { product }
@@ -196,7 +196,7 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
                     if (product.isWeighted != null || !likelyLentaWeight(product.name, product.pack)) product
                     else {
                         permits.acquire()
-                        try { details(product) }
+                        try { mergeLentaSearchDetails(product, details(product)) }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
                         catch (_: Exception) { product.copy(price = "") }
                         finally { permits.release() }
@@ -204,6 +204,24 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
                 }
             }.map { it.await() }
         }
+    }
+
+    private suspend fun findLentaSearchOffer(product: LentaProduct): LentaProduct? = withContext(Dispatchers.IO) {
+        val queries = listOfNotNull(catalogBarcode(product.ean), product.name.takeIf { it.isNotBlank() }).distinct()
+        for (query in queries) {
+            val args = JSONObject().put("query", query).put("page", 1).put("channel", "locc")
+            if (product.storeId > 0) args.put("storeId", product.storeId) else args.put("address", product.address)
+            val data = call("storefront_products_search", args)
+            val store = data.optLong("storeId")
+            if (product.storeId > 0 && product.storeId != store) continue
+            val items = data.getJSONArray("items")
+            for (index in 0 until items.length()) {
+                val item = items.getJSONObject(index)
+                if (item.optLong("id") != product.id) continue
+                return@withContext LentaProduct.parse(item, product.address, store, live = true, channel = "locc")
+            }
+        }
+        null
     }
 
     suspend fun details(product: LentaProduct): LentaProduct = withContext(Dispatchers.IO) {
@@ -232,7 +250,13 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
         require(currentAddress.isNotBlank()) { "Укажите адрес магазина" }
         val product = dao.findLentaProduct(id)?.toProduct()
             ?: error("Товар не найден в базе")
-        val fresh = details(product.copy(address = currentAddress, storeId = 0))
+        val detail = details(product.copy(address = currentAddress, storeId = 0))
+        // Поиск содержит актуальное предложение витрины, карточка иногда возвращает обычную цену.
+        val offer = try {
+            findLentaSearchOffer(detail)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+        val fresh = offer?.let { mergeLentaSearchDetails(it, detail) } ?: detail
         require(fresh.id == id && fresh.address == currentAddress && fresh.channel == "locc") {
             "Лента вернула данные другого товара"
         }
@@ -242,7 +266,7 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
                 ?: error("Товар удалён из базы")
             val manual = hasManualPrice(id)
             val priceAvailable = parsePriceKopecks(fresh.price) != null
-            val saved = mergeLentaDetails(existing, fresh, updatePrice = !manual && priceAvailable)
+            val saved = mergeLentaDetails(existing, fresh, updatePrice = priceAvailable)
             dao.upsertLentaProduct(saved.toStored())
             ensureWeightedItems(saved)
             rememberBarcode(id, existing.ean)
@@ -365,6 +389,23 @@ internal data class ProductRefreshResult(
 /** Допускаем те же форматы EAN/UPC, что и при сохранении алиасов каталога. */
 internal fun catalogBarcode(raw: String?): String? =
     raw?.trim()?.takeIf(::validProductBarcode)
+
+/** Карточка дополняет метаданные, но не заменяет карточное предложение витрины обычной ценой. */
+internal fun mergeLentaSearchDetails(offer: LentaProduct, detail: LentaProduct): LentaProduct {
+    require(offer.id == detail.id)
+    val sameStore = offer.address == detail.address && offer.storeId == detail.storeId && offer.channel == detail.channel
+    val validOffer = parsePriceKopecks(offer.price) != null
+    val validDetail = parsePriceKopecks(detail.price) != null
+    val offerCard = offer.priceType.equals("card", ignoreCase = true)
+    val detailCard = detail.priceType.equals("card", ignoreCase = true)
+    val merged = mergeLentaDetails(offer, detail, updatePrice = validDetail)
+    if (!sameStore || !validOffer || (!offerCard && detailCard)) return merged
+    // Не переносим цену упаковки/кванта как цену килограмма при неизвестной единице.
+    if (detail.isWeighted == true && offer.isWeighted != true) return merged
+    if (offer.isWeighted == true && detail.isWeighted == false) return merged
+    return merged.copy(price = offer.price, priceType = offer.priceType, address = offer.address,
+        storeId = offer.storeId, channel = offer.channel, fetchedAt = maxOf(offer.fetchedAt, detail.fetchedAt))
+}
 
 /** Пустые поля ответа не затирают сведения, а цена сохраняет контекст своего магазина. */
 internal fun mergeLentaDetails(existing: LentaProduct, fresh: LentaProduct, updatePrice: Boolean): LentaProduct {

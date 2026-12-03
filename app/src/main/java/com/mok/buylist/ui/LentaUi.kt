@@ -297,19 +297,19 @@ private fun LentaResult(product: LentaProduct, row: ProductSearchRow, onClick: (
     storeLabel: String = "", comparison: String = "") {
     val price = row.price?.let { formatUiMoney(it) + if (product.isWeighted == true) "/кг" else "" }
     CatalogResultCard(product.name, product.image, listOfNotNull(storeLabel.takeIf { it.isNotBlank() },
-        price, product.pack.takeIf { it.isNotBlank() && product.isWeighted != true }).joinToString(" · "),
-        row.normalized?.label().takeIf { product.isWeighted != true }, comparison, onClick)
+        product.pack.takeIf { it.isNotBlank() && product.isWeighted != true }).joinToString(" · "),
+        price ?: "Цена неизвестна", row.normalized?.label().takeIf { product.isWeighted != true }, comparison, onClick)
 }
 
 @Composable
 private fun MagnitResult(product: MagnitProduct, row: ProductSearchRow, onClick: () -> Unit, comparison: String) {
     val price = row.price?.let { formatUiMoney(it) + if (product.isWeighted) "/кг" else "" } ?: "Цена неизвестна"
-    CatalogResultCard(product.name, product.image, "Магнит · $price",
+    CatalogResultCard(product.name, product.image, "Магнит", price,
         row.normalized?.label().takeIf { !product.isWeighted }, comparison, onClick)
 }
 
 @Composable
-private fun CatalogResultCard(name: String, image: String, details: String, normalized: String?,
+private fun CatalogResultCard(name: String, image: String, details: String, price: String, normalized: String?,
     comparison: String, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.card).clickable(onClick = onClick).padding(12.dp)) {
@@ -321,6 +321,8 @@ private fun CatalogResultCard(name: String, image: String, details: String, norm
                 normalized?.let { Text(it, color = p.textSecondary, fontSize = 12.sp) }
                 if (comparison.isNotBlank()) Text(comparison, color = p.textSecondary, fontSize = 12.sp)
             }
+            Text(price, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End)
         }
     }
 }

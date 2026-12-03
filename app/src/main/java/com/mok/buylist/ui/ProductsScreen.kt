@@ -67,7 +67,7 @@ import kotlinx.coroutines.launch
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel: ShoppingViewModel,
-    onProductClick: (String) -> Unit) {
+    onProductClick: (String) -> Unit, variantsOnly: Boolean = false) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val catalog = context.lentaCatalog
@@ -128,8 +128,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         (ownRows.map { product ->
             ProductSearchRow.custom(product, cheapestShopPrice(shopPrices["custom:" + product.id].orEmpty())?.priceKopecks ?: product.estimatedPriceKopecks)
         } + rows.map { product ->
-            ProductSearchRow.lenta(product, displayShopPrice("lenta:" + product.id, shopPrices["lenta:" + product.id].orEmpty())?.priceKopecks
-                ?: searchCatalogPrice(product, address))
+            ProductSearchRow.lenta(product, searchCatalogPrice(product, address)
+                ?: displayShopPrice("lenta:" + product.id, shopPrices["lenta:" + product.id].orEmpty(), com.mok.buylist.data.lentaStoreId())?.priceKopecks)
         }).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
     val familyPreferences = remember(catalog) { ProductFamilyPreferences(context) }
@@ -154,7 +154,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 if (query.trim() != it.trim()) scope.launch { catalogListState.scrollToItem(0) }
                 query = it
             }, Modifier.weight(1f), trailing = {
-                Box {
+                if (!variantsOnly) Box {
                     IconButton(onClick = { catalogMenu = true }) {
                         Icon(painterResource(R.drawable.ic_more), "Действия каталога", tint = p.text, modifier = Modifier.size(24.dp))
                     }
@@ -173,7 +173,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 }
             })
         }
-        if (products.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        if (!variantsOnly && products.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(productCountLabel(ownRows.size + rows.size), color = p.textSecondary, fontSize = 12.sp)
             val running = batch?.takeIf { it.running }
@@ -192,7 +192,26 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 }
             }
         }
-        if (!catalogReady && rows.isEmpty() && ownRows.isEmpty()) {
+        if (variantsOnly) {
+            when {
+                !catalogReady && catalogRows.isEmpty() -> FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
+                familyCandidates.isEmpty() -> FreshCutEmptyState(
+                    icon = if (query.isBlank()) R.drawable.ic_package else R.drawable.ic_search,
+                    title = if (query.isBlank()) "Нет возможных вариантов" else stringResource(R.string.empty_search_title),
+                    description = if (query.isBlank()) "Здесь появятся товары с похожими названиями и разными фасовками." else stringResource(R.string.empty_search_description),
+                    modifier = Modifier.weight(1f),
+                )
+                else -> LazyColumn(Modifier.weight(1f), state = catalogListState, overscrollEffect = null,
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(familyCandidates.entries.toList(), key = { it.key }) { (key, variants) ->
+                        val first = variants.first()
+                        FreshCutListRow(R.drawable.ic_package, first.custom?.name ?: first.lenta?.name.orEmpty(),
+                            "Вариантов: ${variants.size}", onClick = { selectedFamily = key })
+                    }
+                }
+            }
+        } else if (!catalogReady && rows.isEmpty() && ownRows.isEmpty()) {
             FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
         } else if (rows.isEmpty() && ownRows.isEmpty()) {
             FreshCutEmptyState(
@@ -209,18 +228,6 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 FreshCutListRow(R.drawable.ic_package, name,
                     "${variants.size} варианта" + (best?.let { " · от " + it.label() } ?: ""),
                     onClick = { selectedFamily = key })
-            }
-            if (familyCandidates.isNotEmpty()) item(key = "family-candidates") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Возможные варианты товара", color = p.textSecondary, fontSize = 13.sp)
-                    familyCandidates.forEach { (key, variants) ->
-                        val first = variants.first()
-                        val name = first.custom?.name ?: first.lenta?.name.orEmpty()
-                        TextButton(onClick = { selectedFamily = key }) {
-                            Text("$name · ${variants.size} варианта", color = p.text)
-                        }
-                    }
-                }
             }
             items(ungroupedRows.take(shownCount), key = { it.key }) { row ->
                 val own = row.custom
@@ -284,7 +291,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 FreshCutSecondaryButton("Показать ещё", { shownCount += 20 })
             }
         }
-        if (catalogReady && rows.isEmpty() && ownRows.isEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        if (!variantsOnly && catalogReady && rows.isEmpty() && ownRows.isEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
             SheetActionButton(onClick = {
                 customName = query.takeUnless { it.all(Char::isDigit) }.orEmpty()
                 customBarcode = query.takeIf { it.all(Char::isDigit) }.orEmpty()
