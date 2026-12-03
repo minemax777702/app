@@ -7675,7 +7675,8 @@
       "id": "105:6114",
       "compose": "SmokingExpenseStats",
       "count": 1,
-      "status": "draft"
+      "status": "draft",
+      "note": "Карточки истории: дата и сумма в верхней строке, меню справа, без иконки чека; имя только для чужих записей. Обновлены существующие узлы 105:6132 и 105:6148. Android capture pending."
     },
     "fuel_expense_sheet": {
       "id": "107:5818",
@@ -7684,6 +7685,13 @@
       "status": "draft",
       "bottom_anchor": true,
       "note": "Quantity and unit price on one row; amount below. All three are editable, derived from the two latest user inputs. Android capture pending."
+    },
+    "expense_history_fuel": {
+      "id": "109:5836",
+      "compose": "ExpenseHistoryCard",
+      "count": 1,
+      "status": "draft",
+      "note": "Существующие токены и поверхность карточки; дата, сумма, меню, название заправки и топливо, количество × цена. Android capture pending."
     }
   },
   "optimization": {
