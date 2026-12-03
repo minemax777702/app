@@ -15,6 +15,8 @@ import com.mok.buylist.R
 import com.mok.buylist.ShoppingApp
 import com.mok.buylist.data.*
 import com.mok.buylist.ui.theme.LocalPalette
+import com.mok.buylist.ui.theme.UiTextStyles
+import kotlinx.coroutines.CancellationException
 
 internal class CatalogSearchSession(
     val options: CatalogSearchOptions,
@@ -54,7 +56,7 @@ internal fun CatalogSearchSourceMenu(session: CatalogSearchSession, modifier: Mo
                         Icon(painterResource(R.drawable.ic_check), "Выбрано", Modifier.size(20.dp))
                     } } else null)
             }
-            AppDropdownMenuItem(text = { Text("Настройки поиска", color = p.text) },
+            AppDropdownMenuItem(text = { Text("Настройки магазинов", color = p.text) },
                 onClick = { expanded = false; settings = true })
         }
     }
@@ -63,39 +65,126 @@ internal fun CatalogSearchSourceMenu(session: CatalogSearchSession, modifier: Mo
 
 @Composable
 internal fun CatalogSearchSettingsSheet(onDismiss: () -> Unit) {
+    CatalogStoreSettingsEditor(onDismiss, sheet = true)
+}
+
+@Composable
+internal fun CatalogStoreSettingsEditor(onDismiss: () -> Unit, sheet: Boolean = false) {
     val app = LocalContext.current.applicationContext as ShoppingApp
     val selection by app.lentaAddressSettings.current.collectAsStateWithLifecycle()
     val flow = remember(app, selection.account) { app.catalogSearchSettings.forAccount(selection.account) }
     val saved by flow.collectAsStateWithLifecycle()
     var draft by remember(selection.account, saved) { mutableStateOf(saved) }
+    var lentaAddress by rememberSaveable(selection.account, selection.address) { mutableStateOf(selection.address) }
     val p = LocalPalette.current
-    AppSheet(onDismissRequest = onDismiss, containerColor = p.sheet,
-        hasUnsavedChanges = draft != saved,
-        title = { SheetHeader("Поиск товаров") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-                Text("Магазин по умолчанию", color = p.text, fontSize = 14.sp)
+    val dirty = draft != saved || lentaAddress.trim() != selection.address
+    val save: () -> Unit = {
+        val value = draft.copy(allStores = draft.allStores && draft.lentaEnabled && draft.magnitEnabled)
+        app.catalogSearchSettings.save(selection.account, value)
+        if (lentaAddress.trim() != selection.address) {
+            app.lentaAddressSettings.save(selection.account, lentaAddress)
+            app.cloud.signal()
+        }
+        onDismiss()
+    }
+    val fields: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.sectionGap)) {
+            AppCard {
+                FreshCutSectionTitle("Магазин по умолчанию")
                 val providers = draft.sources().filter { it == CatalogSearchSource.LENTA || it == CatalogSearchSource.MAGNIT }
-                if (providers.isEmpty()) Text("Только локальный каталог", color = p.textSecondary, fontSize = 13.sp)
+                if (providers.isEmpty()) Text("Только локальный каталог", color = p.textSecondary, style = UiTextStyles.bodySmall)
                 else FreshCutSegments(providers.map { it.label }, providers.indexOf(draft.primary).coerceAtLeast(0),
                     { draft = draft.copy(primary = providers[it], allStores = false) })
+                CatalogSearchSwitch("Поиск во всех магазинах", "Запрашивать подключённые каталоги одновременно",
+                    draft.allStores, enabled = draft.lentaEnabled && draft.magnitEnabled) { draft = draft.copy(allStores = it) }
+            }
+            AppCard {
                 CatalogSearchSwitch("Лента", "Поиск по названию и штрихкоду", draft.lentaEnabled) {
                     draft = draft.copy(lentaEnabled = it)
                 }
-                CatalogSearchSwitch("Магнит", "Магазин № $MAGNIT_STORE_CODE · поиск по названию", draft.magnitEnabled) {
+                if (draft.lentaEnabled) SheetTextField(lentaAddress, { lentaAddress = it.take(500) }, "Город, улица и дом")
+            }
+            AppCard {
+                CatalogSearchSwitch("Магнит", "Поиск по названию", draft.magnitEnabled) {
                     draft = draft.copy(magnitEnabled = it)
                 }
-                CatalogSearchSwitch("Поиск во всех магазинах", "Запрашивать подключённые каталоги одновременно",
-                    draft.allStores, enabled = draft.lentaEnabled && draft.magnitEnabled) { draft = draft.copy(allStores = it) }
-                CatalogSearchSwitch("Сравнение цен", "Только подтверждённые связи и сохранённые цены, без дополнительных запросов",
+                if (draft.magnitEnabled) MagnitStoreSelector(draft.magnitStoreCode, draft.magnitStoreAddress) { store ->
+                    draft = draft.copy(magnitStoreCode = store.code, magnitStoreAddress = store.address)
+                }
+            }
+            AppCard {
+                CatalogSearchSwitch("Цены других магазинов",
+                    "Показывать сохранённые цены связанных товаров без дополнительных запросов",
                     draft.comparePrices) { draft = draft.copy(comparePrices = it) }
             }
-        },
-        confirmButton = { SheetSaveAction(valid = draft != saved, busy = false, onSave = {
-            val value = draft.copy(allStores = draft.allStores && draft.lentaEnabled && draft.magnitEnabled)
-            app.catalogSearchSettings.save(selection.account, value)
-            onDismiss()
-        }) })
+        }
+    }
+    if (sheet) AppSheet(onDismissRequest = onDismiss, containerColor = p.sheet, hasUnsavedChanges = dirty,
+        title = { SheetHeader("Настройки магазинов") }, text = fields,
+        confirmButton = { SheetSaveAction(valid = dirty, busy = false, onSave = save) })
+    else {
+        fields()
+        SheetSaveAction(valid = dirty, busy = false, onSave = save)
+    }
+}
+
+@Composable
+private fun MagnitStoreSelector(selectedCode: String, selectedAddress: String, onSelect: (MagnitStore) -> Unit) {
+    val app = LocalContext.current.applicationContext as ShoppingApp
+    val p = LocalPalette.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var stores by remember { mutableStateOf<List<MagnitStore>?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    var retry by remember { mutableStateOf(0) }
+    val dismissKeyboard = rememberDismissKeyboard()
+    LaunchedEffect(expanded, query, retry) {
+        stores = null
+        error = false
+        loading = false
+        if (!expanded || query.trim().length < 2) return@LaunchedEffect
+        loading = true
+        try {
+            kotlinx.coroutines.delay(450)
+            stores = app.magnitCatalog.searchStores(query.trim())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            error = true
+        } finally {
+            loading = false
+        }
+    }
+    Text("Выбранный магазин", color = p.textSecondary, style = UiTextStyles.caption)
+    Text(selectedAddress.ifBlank { "Магнит № $selectedCode" }, color = p.text, style = UiTextStyles.bodyStrong)
+    Text("Семейный · ID $selectedCode", color = p.textSecondary, style = UiTextStyles.caption)
+    FreshCutSecondaryButton(if (expanded) "Свернуть поиск" else "Выбрать магазин", {
+        expanded = !expanded
+        if (expanded && query.isBlank() && selectedCode == MAGNIT_STORE_CODE) query = "Йошкар-Ола"
+        if (!expanded) dismissKeyboard()
+    })
+    if (expanded) {
+        SheetTextField(query, { query = it.take(200) }, "Город или адрес")
+        when {
+            loading -> FreshCutLoading("Поиск магазинов…", compact = true)
+            error -> {
+                SheetFormError("Не удалось загрузить магазины Магнита.")
+                FreshCutSecondaryButton("Повторить", { retry++ })
+            }
+            stores?.isEmpty() == true -> FreshCutEmptyState(R.drawable.ic_store, "Магазины не найдены",
+                compact = true, fillAvailable = false)
+            else -> stores.orEmpty().forEach { store ->
+                FreshCutListRow(R.drawable.ic_store, store.address, "Семейный",
+                    selected = selectedCode == store.code, showChevron = false,
+                    onClick = {
+                        onSelect(store)
+                        expanded = false
+                        dismissKeyboard()
+                    })
+            }
+        }
+    }
 }
 
 @Composable

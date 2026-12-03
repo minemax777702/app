@@ -14,6 +14,8 @@ internal data class CatalogSearchOptions(
     val magnitEnabled: Boolean = true,
     val allStores: Boolean = false,
     val comparePrices: Boolean = false,
+    val magnitStoreCode: String = MAGNIT_STORE_CODE,
+    val magnitStoreAddress: String = MAGNIT_DEFAULT_ADDRESS,
 ) {
     fun sources(): List<CatalogSearchSource> = buildList {
         if (lentaEnabled) add(CatalogSearchSource.LENTA)
@@ -52,7 +54,9 @@ internal class CatalogSearchSettings(context: Context) {
             lentaEnabled = prefs.getBoolean(key + "lenta", true),
             magnitEnabled = prefs.getBoolean(key + "magnit", true),
             allStores = prefs.getBoolean(key + "all", false),
-            comparePrices = prefs.getBoolean(key + "compare", false))
+            comparePrices = prefs.getBoolean(key + "compare", false),
+            magnitStoreCode = prefs.getString(key + "magnit_store_code", MAGNIT_STORE_CODE)?.takeIf(::isMagnitStoreCode) ?: MAGNIT_STORE_CODE,
+            magnitStoreAddress = prefs.getString(key + "magnit_store_address", MAGNIT_DEFAULT_ADDRESS).orEmpty())
     }
 
     @Synchronized fun forAccount(account: String?): StateFlow<CatalogSearchOptions> =
@@ -64,7 +68,9 @@ internal class CatalogSearchSettings(context: Context) {
             .putBoolean(key + "lenta", value.lentaEnabled)
             .putBoolean(key + "magnit", value.magnitEnabled)
             .putBoolean(key + "all", value.allStores)
-            .putBoolean(key + "compare", value.comparePrices).apply()
+            .putBoolean(key + "compare", value.comparePrices)
+            .putString(key + "magnit_store_code", value.magnitStoreCode)
+            .putString(key + "magnit_store_address", value.magnitStoreAddress).apply()
         flows.getOrPut(account) { MutableStateFlow(value) }.value = value
     }
 }

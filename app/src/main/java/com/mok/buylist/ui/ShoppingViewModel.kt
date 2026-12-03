@@ -226,10 +226,15 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         val key = com.mok.buylist.data.customKey(product.id)
         val article = com.mok.buylist.data.magnitArticleForProduct(key, catalogRedirects.value)
             ?: return "Артикул Магнита не найден"
+        val selection = app.lentaAddressSettings.current.value.account
+        val settings = app.catalogSearchSettings.forAccount(selection)
+        val storeCode = settings.value.magnitStoreCode
         val remote = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
             app.magnitCatalog.refresh(article, product.name)
         } ?: return "Товар Магнита не найден или истекло время ожидания"
         val issue = actionMutex.withLock {
+            if (app.lentaAddressSettings.current.value.account != selection || settings.value.magnitStoreCode != storeCode)
+                return@withLock "Магазин изменился. Повторите обновление цены."
             repository.refreshMagnitPrice(key, remote).also { if (it == null) app.cloud.signal() }
         }
         if (issue == null && remote.image.isNotBlank()) {

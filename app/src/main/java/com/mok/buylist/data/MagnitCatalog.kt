@@ -16,6 +16,30 @@ import kotlin.coroutines.coroutineContext
 /** Public storefront tested for the branch selected by the user. No credentials. */
 internal const val MAGNIT_STORE_CODE = "992105"
 internal const val MAGNIT_STORE_TYPE = "2"
+internal const val MAGNIT_DEFAULT_ADDRESS = "Йошкар-Ола, ул. Воинов-интернационалистов, 20"
+internal fun isMagnitStoreCode(code: String): Boolean = code.matches(Regex("[0-9]{1,12}"))
+
+internal data class MagnitStore(val code: String, val address: String)
+internal data class MagnitStorePage(val stores: List<MagnitStore>, val totalCount: Int, val receivedCount: Int)
+
+internal fun parseMagnitStores(raw: String): MagnitStorePage {
+    val root = Json.parseToJsonElement(raw) as? JsonObject ?: error("Некорректный ответ Магнита")
+    val items = root["data"] as? JsonArray ?: error("В ответе Магнита нет списка магазинов")
+    val total = (root["totalCount"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }
+        ?: error("В ответе Магнита нет количества магазинов")
+    fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+    val stores = items.mapNotNull { element ->
+        val row = element as? JsonObject ?: return@mapNotNull null
+        if (row.string("storeTypeV2") != "GM" || row.string("status") != "STATUS_ACTIVE" ||
+            (row["isActive"] as? JsonPrimitive)?.booleanOrNull != true) return@mapNotNull null
+        val external = row["externalId"] as? JsonObject ?: return@mapNotNull null
+        if (external.string("owner") != "OWNER_MAGNIT") return@mapNotNull null
+        val code = external.string("storeCode")?.takeIf(::isMagnitStoreCode) ?: return@mapNotNull null
+        val address = row.string("address")?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        MagnitStore(code, address)
+    }.distinctBy { it.code }
+    return MagnitStorePage(stores, total, items.size)
+}
 internal const val MAGNIT_STORE_NAME = "Магнит"
 internal const val MAGNIT_PAGE_SIZE = 20
 
@@ -82,7 +106,7 @@ internal fun isMagnitImage(value: String): Boolean = runCatching {
 
 internal data class MagnitSearchPage(val products: List<MagnitProduct>, val hasMore: Boolean)
 
-internal fun parseMagnitSearch(raw: String): MagnitSearchPage {
+internal fun parseMagnitSearch(raw: String, expectedStoreCode: String = MAGNIT_STORE_CODE): MagnitSearchPage {
     val root = Json.parseToJsonElement(raw) as? JsonObject ?: error("Некорректный ответ Магнита")
     val items = root["items"] as? JsonArray ?: error("В ответе Магнита нет товаров")
     fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
@@ -93,7 +117,7 @@ internal fun parseMagnitSearch(raw: String): MagnitSearchPage {
             ?.takeIf { it in 1..0xffffffffffffL }?.toString() ?: return@mapNotNull null
         val name = item.string("name")?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val store = item.string("storeCode")
-        check(store == null || store == MAGNIT_STORE_CODE) { "Магазин в ответе изменился" }
+        check(store == null || store == expectedStoreCode) { "Магазин в ответе изменился" }
         val weighted = item["weighted"] as? JsonObject
         val isWeighted = (weighted?.get("isWeighted") as? JsonPrimitive)?.booleanOrNull
             ?: return@mapNotNull null
@@ -113,31 +137,33 @@ internal fun parseMagnitSearch(raw: String): MagnitSearchPage {
 }
 
 /** A single bounded HTTP client, with short-lived page cache and request coalescing. */
-internal class MagnitCatalog {
-    private data class Key(val query: String, val offset: Int)
+internal class MagnitCatalog(private val currentStoreCode: () -> String = { MAGNIT_STORE_CODE }) {
+    private data class Key(val storeCode: String, val query: String, val offset: Int)
     private data class Cached(val at: Long, val page: MagnitSearchPage)
     private val cache = LinkedHashMap<Key, Cached>(64, 0.75f, true)
     private val mutex = Mutex()
 
-    suspend fun search(query: String, offset: Int): MagnitSearchPage {
+    suspend fun search(query: String, offset: Int, storeCode: String = currentStoreCode()): MagnitSearchPage {
         val text = query.trim()
         require(text.length in 2..200 && offset >= 0)
         if (isBarcodeSearch(text)) return MagnitSearchPage(emptyList(), false)
-        return cachedPage(text, offset)
+        return cachedPage(text, offset, storeCode)
     }
 
     /** Preview lookup is article-verified, but may reuse recent search pages. */
-    suspend fun preview(externalId: String, name: String): MagnitProduct? =
-        findMagnitRefreshProduct(externalId, name, ::cachedPage)
+    suspend fun preview(externalId: String, name: String): MagnitProduct? {
+        val storeCode = currentStoreCode()
+        return findMagnitRefreshProduct(externalId, name) { query, offset -> cachedPage(query, offset, storeCode) }
+    }
 
-    private suspend fun cachedPage(text: String, offset: Int): MagnitSearchPage {
-        val key = Key(text.lowercase(java.util.Locale.ROOT), offset)
+    private suspend fun cachedPage(text: String, offset: Int, storeCode: String): MagnitSearchPage {
+        val key = Key(storeCode, text.lowercase(java.util.Locale.ROOT), offset)
         return mutex.withLock {
             val now = System.nanoTime()
             cache[key]?.takeIf { now - it.at < TimeUnit.MINUTES.toNanos(15) }?.let {
                 return@withLock it.page
             }
-            val result = fetch(text, offset)
+            val result = fetch(text, offset, storeCode)
             cache[key] = Cached(System.nanoTime(), result)
             while (cache.size > 64) cache.remove(cache.keys.first())
             result
@@ -145,27 +171,61 @@ internal class MagnitCatalog {
     }
 
     /** Explicit refresh bypasses the normal search cache, including numeric barcode filtering. */
-    suspend fun refresh(externalId: String, name: String): MagnitProduct? =
-        findMagnitRefreshProduct(externalId, name) { query, offset ->
+    suspend fun refresh(externalId: String, name: String): MagnitProduct? {
+        val storeCode = currentStoreCode()
+        return findMagnitRefreshProduct(externalId, name) { query, offset ->
             mutex.withLock {
-                val page = fetch(query, offset)
-                cache[Key(query.lowercase(java.util.Locale.ROOT), offset)] = Cached(System.nanoTime(), page)
+                val page = fetch(query, offset, storeCode)
+                cache[Key(storeCode, query.lowercase(java.util.Locale.ROOT), offset)] = Cached(System.nanoTime(), page)
                 while (cache.size > 64) cache.remove(cache.keys.first())
                 page
             }
         }
 
-    private suspend fun fetch(query: String, offset: Int): MagnitSearchPage = withContext(Dispatchers.IO) {
+    }
+
+    /** Address discovery currently supports the confirmed GM (Семейный) storefront type. */
+    suspend fun searchStores(query: String): List<MagnitStore> {
+        val text = query.trim()
+        require(text.length in 2..200)
+        val stores = linkedMapOf<String, MagnitStore>()
+        var offset = 0
+        do {
+            coroutineContext.ensureActive()
+            check(offset < 1000) { "Уточните город или адрес" }
+            val payload = buildJsonObject {
+                putJsonObject("filters") {
+                    put("query", text)
+                    put("storeTypeListV2", JsonArray(listOf(JsonPrimitive("GM"))))
+                }
+                putJsonObject("pagination") { put("offset", offset); put("size", 50) }
+                putJsonObject("sorting") { put("sortBy", "SORT_BY_CITY"); put("sortType", "SORT_TYPE_ASC") }
+            }
+            val page = parseMagnitStores(post("v1/stores-facade/search/detail", payload))
+            page.stores.forEach { stores[it.code] = it }
+            if (page.receivedCount == 0) break
+            offset += page.receivedCount
+        } while (offset < page.totalCount)
+        return stores.values.sortedBy { it.address }
+    }
+
+    private suspend fun fetch(query: String, offset: Int, storeCode: String): MagnitSearchPage {
+        require(isMagnitStoreCode(storeCode))
         val payload = buildJsonObject {
             put("term", query)
             putJsonObject("pagination") { put("limit", MAGNIT_PAGE_SIZE); put("offset", offset) }
             putJsonObject("sort") { put("order", "desc"); put("type", "popularity") }
             put("includeAdultGoods", false)
-            put("storeCode", MAGNIT_STORE_CODE)
+            put("storeCode", storeCode)
             put("storeType", MAGNIT_STORE_TYPE)
             put("catalogType", "1")
-        }.toString().toByteArray(Charsets.UTF_8)
-        val connection = URL("https://magnit.ru/webgate/v2/goods/search").openConnection() as HttpURLConnection
+        }
+        return parseMagnitSearch(post("v2/goods/search", payload), storeCode)
+    }
+
+    private suspend fun post(path: String, body: JsonObject): String = withContext(Dispatchers.IO) {
+        val payload = body.toString().toByteArray(Charsets.UTF_8)
+        val connection = URL("https://magnit.ru/webgate/$path").openConnection() as HttpURLConnection
         val started = System.nanoTime()
         try {
             connection.requestMethod = "POST"
@@ -195,7 +255,7 @@ internal class MagnitCatalog {
                 }
             }
             coroutineContext.ensureActive()
-            parseMagnitSearch(output.toString(Charsets.UTF_8.name()))
+            output.toString(Charsets.UTF_8.name())
         } finally {
             connection.disconnect()
         }

@@ -60,6 +60,25 @@ class MagnitCatalogTest {
         parseMagnitSearch("""{"items":[{"productId":"1","name":"Хлеб","storeCode":"9","weighted":{"isWeighted":false}}]}""")
     }
 
+    @Test fun parsesActiveFamilyStoresAndPreservesLeadingZeros() {
+        val page = parseMagnitStores("""{"data":[
+            {"address":"ул. Баумана, 16","externalId":{"owner":"OWNER_MAGNIT","storeCode":"991206"},"isActive":true,"status":"STATUS_ACTIVE","storeTypeV2":"GM"},
+            {"address":"ул. Воинов-интернационалистов, 20","externalId":{"owner":"OWNER_MAGNIT","storeCode":"992105"},"isActive":true,"status":"STATUS_ACTIVE","storeTypeV2":"GM"},
+            {"address":"Другой адрес","externalId":{"owner":"OWNER_MAGNIT","storeCode":"099735"},"isActive":true,"status":"STATUS_ACTIVE","storeTypeV2":"GM"},
+            {"address":"Закрыт","externalId":{"owner":"OWNER_MAGNIT","storeCode":"3"},"isActive":false,"status":"STATUS_ACTIVE","storeTypeV2":"GM"},
+            {"address":"Другой формат","externalId":{"owner":"OWNER_MAGNIT","storeCode":"4"},"isActive":true,"status":"STATUS_ACTIVE","storeTypeV2":"MM"}
+        ],"totalCount":5}""")
+        assertEquals(listOf("991206", "992105", "099735"), page.stores.map { it.code })
+        assertEquals(5, page.receivedCount)
+        assertEquals(5, page.totalCount)
+    }
+
+    @Test fun selectedStoreIsUsedForResponseValidation() {
+        val raw = """{"items":[{"productId":"1","name":"Хлеб","storeCode":"991206","price":2999,"weighted":{"isWeighted":false}}]}"""
+        assertEquals(2999L, parseMagnitSearch(raw, "991206").products.single().priceKopecks)
+        assertTrue(runCatching { parseMagnitSearch(raw, "992105") }.isFailure)
+    }
+
     @Test fun defaultsAndDisabledProvidersNeverRequestExtraStores() {
         val settings = CatalogSearchOptions()
         assertEquals(CatalogSearchSource.LENTA, settings.defaultSource())

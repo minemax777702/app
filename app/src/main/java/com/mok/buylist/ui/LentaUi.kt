@@ -47,18 +47,7 @@ import java.security.MessageDigest
 
 @Composable
 fun LentaSettings(onDismiss: () -> Unit) {
-    val app = LocalContext.current.applicationContext as com.mok.buylist.ShoppingApp
-    val selection by app.lentaAddressSettings.current.collectAsStateWithLifecycle()
-    var address by rememberSaveable(selection.account) { mutableStateOf(selection.address) }
-    val p = LocalPalette.current
-    AppSheet(onDismissRequest = onDismiss, containerColor = p.sheet,
-        hasUnsavedChanges = address.trim() != selection.address,
-        title = { SheetHeader("Магазин Ленты") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SheetTextField(address, { address = it.take(500) }, "Город, улица и дом")
-        } },
-        confirmButton = { SheetSaveAction(valid = address.trim() != selection.address, busy = false,
-            onSave = { app.lentaAddressSettings.save(selection.account,address); app.cloud.signal(); onDismiss() }) })
+    CatalogSearchSettingsSheet(onDismiss)
 }
 
 /** The same result list and sorting controls for local, Lenta and Magnit sources. */
@@ -88,11 +77,15 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     val requestedMagnit = session?.let { it.options.usesMagnit(it.source) } == true && onMagnit != null
     val useMagnit = requestedMagnit && !isBarcodeSearch(trimmed)
     val networkAddress = if (useLenta) address else ""
-    val listState = key(trimmed, networkAddress, session?.source) { rememberLazyListState() }
+    val magnitStoreCode = session?.options?.magnitStoreCode ?: MAGNIT_STORE_CODE
+    val listState = key(trimmed, networkAddress, session?.source, magnitStoreCode) { rememberLazyListState() }
     val dismissKeyboard = rememberDismissKeyboard()
     val scope = rememberCoroutineScope()
     val controller = remember(catalog, scope) { LentaSearchController(catalog::search, scope, catalog::barcodeAliases) }
-    val magnitController = remember(app, scope) { MagnitSearchController(app.magnitCatalog::search, scope) }
+    val magnitController = remember(app, scope, magnitStoreCode) {
+        MagnitSearchController({ text, offset -> app.magnitCatalog.search(text, offset, magnitStoreCode) }, scope)
+    }
+    DisposableEffect(magnitController) { onDispose { magnitController.stop() } }
     val observedState by controller.state.collectAsStateWithLifecycle()
     val magnitObserved by magnitController.state.collectAsStateWithLifecycle()
     val state = if (observedState.requestQuery == trimmed && observedState.requestAddress == networkAddress) observedState
@@ -133,7 +126,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     LaunchedEffect(sort, ready, useLenta) {
         if (ready && useLenta) controller.setFullSearch(sort != ProductSort.DEFAULT)
     }
-    LaunchedEffect(trimmed, useMagnit, ready, onlineOnly, otherLocalMatches, localSavedMatch, sort, customResults, autoSearchStores, groupByOrigin) {
+    LaunchedEffect(trimmed, useMagnit, magnitController, ready, onlineOnly, otherLocalMatches, localSavedMatch, sort, customResults, autoSearchStores, groupByOrigin) {
         magnitController.update(trimmed, useMagnit && ready, !onlineOnly && (otherLocalMatches || localSavedMatch),
             sort != ProductSort.DEFAULT, autoSearch = autoSearchStores,
             savedIds = if (groupByOrigin) customResults.mapNotNull { it.custom?.id }.toSet() else emptySet())

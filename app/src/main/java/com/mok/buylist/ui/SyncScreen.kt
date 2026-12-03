@@ -106,10 +106,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
     val backupNamespace = workspace?.namespace ?: "local"
     val state by controller.state.collectAsStateWithLifecycle()
     val activity = LocalActivity.current as? MainActivity
-    var showAddress by rememberSaveable { mutableStateOf(false) }
-    var showCatalogSearch by rememberSaveable { mutableStateOf(false) }
     val lentaSelection by app.lentaAddressSettings.current.collectAsStateWithLifecycle()
-    val address = lentaSelection.address
     val searchOptions by remember(app, lentaSelection.account) { app.catalogSearchSettings.forAccount(lentaSelection.account) }.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     val localPage = rememberSaveable { mutableStateOf("profile") }
@@ -191,6 +188,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
     Column(Modifier.fillMaxSize().background(p.background)) {
         when (page) {
             "cloud" -> SubScreenHeader("Личный профиль", { page = "profile" })
+            "store-settings" -> SubScreenHeader("Настройки магазинов", { page = "profile" })
             "admin" -> SubScreenHeader(adminTitle, { backFromProfilePage() })
             else -> FreshCutRootHeader("НАСТРОЙКИ", "Профиль", "Ваши данные и предпочтения")
         }
@@ -199,6 +197,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (page) {
                 "cloud" -> SupabasePanel(fixedLogout = signedIn && me != null)
+                "store-settings" -> CatalogStoreSettingsEditor(onDismiss = { page = "profile" })
                 "admin" -> if (isAdmin) {
                     if (adminSection == 6) ExpenseCategoryAdminPanel(app.cloud)
                     else SupabasePanel(adminOnly = true, adminSection = adminSection, onAdminSection = {
@@ -226,10 +225,8 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
                         com.mok.buylist.ui.theme.ThemeMode.LIGHT -> "Светлая тема"
                         com.mok.buylist.ui.theme.ThemeMode.DARK -> "Тёмная тема"
                     }, onOpenTheme)
-                    ProfileMenuRow(R.drawable.ic_store, "Магазин Ленты",
-                        if (address.isBlank()) "Адрес не выбран" else address, { showAddress = true })
-                    ProfileMenuRow(R.drawable.ic_store, "Поиск товаров",
-                        searchOptions.defaultSource().label, { showCatalogSearch = true })
+                    ProfileMenuRow(R.drawable.ic_store, "Настройки магазинов",
+                        searchOptions.defaultSource().label, { page = "store-settings" })
                     ProfileMenuRow(R.drawable.ic_download_update, "Обновления приложения",
                         "Версия ${installedVersion.name}", { activity?.openUpdates() })
                     FreshCutSectionTitle("Данные", Modifier.padding(top = 8.dp))
@@ -287,8 +284,6 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
         onOpenService = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://proverkacheka.com/"))) } },
         onSave = { token -> app.cloud.setReceiptApiToken(token); receiptApiConfigured = true },
         onRemove = { app.cloud.setReceiptApiToken(null); receiptApiConfigured = false })
-    if (showAddress) LentaSettings { showAddress = false }
-    if (showCatalogSearch) CatalogSearchSettingsSheet { showCatalogSearch = false }
     if (state.pendingCloudRestore && restoreAvailable) AppSheet(
         onDismissRequest = controller::cancelRestore, containerColor = p.sheet,
         title = { SheetHeader("Восстановить данные?") },
