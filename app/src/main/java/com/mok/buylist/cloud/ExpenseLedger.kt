@@ -53,6 +53,13 @@ internal fun parseExpenseQuantity(value: String): BigDecimal? {
     if (!normalized.matches(Regex("""\d{1,7}(?:\.\d{1,3})?"""))) return null
     return normalized.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO && it <= BigDecimal("1000000") }
 }
+internal fun parseExpenseMoney(value: String): Long? {
+    val normalized = value.trim().replace(',', '.')
+    if (!normalized.matches(Regex("""\d{1,7}(?:\.\d{1,2})?"""))) return null
+    return runCatching { normalized.toBigDecimal().movePointRight(2).longValueExact() }.getOrNull()
+        ?.takeIf { it in 1L..100_000_000L }
+}
+
 internal fun expenseUnitPrice(amount: Long, quantity: BigDecimal?): Long? =
     quantity?.takeIf { it > BigDecimal.ZERO }?.let {
         runCatching { BigDecimal.valueOf(amount).divide(it, 0, RoundingMode.HALF_UP).longValueExact() }.getOrNull()
@@ -80,6 +87,65 @@ internal fun calculateExpense(mode: ExpenseCalculationMode, amount: Long?, quant
         if (total !in 1L..100_000_000L || volume <= BigDecimal.ZERO || volume > BigDecimal("1000000")) return null
         ExpenseCalculation(total, volume, expenseUnitPrice(total, volume) ?: return null)
     }.getOrNull()
+}
+
+internal enum class ExpenseInputField { QUANTITY, PRICE, AMOUNT }
+
+/** Only manually entered values are inputs. Calculated values are never fed
+ * back into the next calculation unless the user explicitly edits them. */
+internal data class ExpenseInputDraft(
+    val quantity: String = "",
+    val price: String = "",
+    val amount: String = "",
+    val sources: List<ExpenseInputField> = emptyList(),
+) {
+    val calculation: ExpenseCalculation?
+        get() {
+            if (sources.size != 2) return null
+            val volume = parseExpenseQuantity(quantity).takeIf { ExpenseInputField.QUANTITY in sources }
+            val total = parseExpenseMoney(amount).takeIf { ExpenseInputField.AMOUNT in sources }
+            val unitPrice = parseExpenseMoney(price).takeIf { ExpenseInputField.PRICE in sources }
+            val mode = when {
+                ExpenseInputField.AMOUNT !in sources -> ExpenseCalculationMode.QUANTITY_PRICE
+                ExpenseInputField.QUANTITY !in sources -> ExpenseCalculationMode.AMOUNT_PRICE
+                else -> ExpenseCalculationMode.AMOUNT_QUANTITY
+            }
+            return calculateExpense(mode, total, volume, unitPrice)
+        }
+
+    fun text(field: ExpenseInputField): String {
+        if (field in sources) return when (field) {
+            ExpenseInputField.QUANTITY -> quantity
+            ExpenseInputField.PRICE -> price
+            ExpenseInputField.AMOUNT -> amount
+        }
+        val result = calculation ?: return ""
+        return when (field) {
+            ExpenseInputField.QUANTITY -> result.quantity.stripTrailingZeros().toPlainString().replace('.', ',')
+            ExpenseInputField.PRICE -> moneyText(result.unitPrice)
+            ExpenseInputField.AMOUNT -> moneyText(result.amount)
+        }
+    }
+
+    fun edit(field: ExpenseInputField, value: String): ExpenseInputDraft {
+        if (value == text(field)) return this
+        val next = (listOf(field) + sources.filterNot { it == field }).take(2)
+        fun input(candidate: ExpenseInputField): String = when {
+            candidate == field -> value
+            candidate in next -> text(candidate)
+            else -> ""
+        }
+        return ExpenseInputDraft(input(ExpenseInputField.QUANTITY), input(ExpenseInputField.PRICE),
+            input(ExpenseInputField.AMOUNT), next)
+    }
+
+    companion object {
+        private fun moneyText(value: Long) = BigDecimal.valueOf(value, 2).toPlainString().replace('.', ',')
+        fun fromReceipt(amount: Long, quantity: String) = ExpenseInputDraft(
+            quantity = quantity.replace('.', ','), amount = moneyText(amount),
+            sources = listOf(ExpenseInputField.QUANTITY, ExpenseInputField.AMOUNT),
+        )
+    }
 }
 
 private fun JsonObject.string(key: String) = get(key)?.jsonPrimitive?.contentOrNull.orEmpty()

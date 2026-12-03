@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -273,10 +274,14 @@ private fun ExpenseEntrySheet(cloud: SupabaseCloud, config: ExpenseConfig, categ
     var target by rememberSaveable { mutableStateOf(original?.userId ?: choices.first()) }
     var date by rememberSaveable { mutableStateOf((original?.date ?: LocalDate.now()).format(ledgerDate)) }
     var amount by rememberSaveable { mutableStateOf(original?.amount?.let(::moneyInput).orEmpty()) }
-    var price by rememberSaveable { mutableStateOf(original?.let { row ->
-        expenseUnitPrice(row.amount, quantityField?.let { row.attributes[it.key]?.toBigDecimalOrNull() })?.let(::moneyInput)
-    }.orEmpty()) }
-    var mode by rememberSaveable { mutableStateOf(if (original == null) ExpenseCalculationMode.QUANTITY_PRICE else ExpenseCalculationMode.AMOUNT_QUANTITY) }
+    var draft by rememberSaveable(stateSaver = listSaver<ExpenseInputDraft, String>(
+        save = { listOf(it.quantity, it.price, it.amount) + it.sources.map { field -> field.name } },
+        restore = { ExpenseInputDraft(it[0], it[1], it[2], it.drop(3).map(ExpenseInputField::valueOf)) },
+    )) {
+        mutableStateOf(if (original != null && quantityField != null)
+            ExpenseInputDraft.fromReceipt(original.amount, original.attributes[quantityField.key].orEmpty())
+        else ExpenseInputDraft())
+    }
     var entryId by rememberSaveable { mutableStateOf(original?.id ?: UUID.randomUUID().toString()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -286,11 +291,7 @@ private fun ExpenseEntrySheet(cloud: SupabaseCloud, config: ExpenseConfig, categ
     var newDetail by remember { mutableStateOf("") }
     var addedDirectory by remember { mutableStateOf<List<ExpenseDirectoryEntry>>(emptyList()) }
     val directories = (category.directory + addedDirectory).distinctBy { it.id }
-    val quantity = quantityField?.let { parseExpenseQuantity(attrs[it.key].orEmpty()) }
-    val calculation = if (quantityField == null) null else calculateExpense(mode,
-        if (mode == ExpenseCalculationMode.QUANTITY_PRICE) null else parseSmokingAmount(amount),
-        if (mode == ExpenseCalculationMode.AMOUNT_PRICE) null else quantity,
-        if (mode == ExpenseCalculationMode.AMOUNT_QUANTITY) null else parseSmokingAmount(price))
+    val calculation = if (quantityField == null) null else draft.calculation
     val total = if (quantityField == null) parseSmokingAmount(amount) else calculation?.amount
     val values = attrs.filterValues { it.isNotBlank() }.mapValues { (key, value) ->
         val field = category.fields.first { it.key == key }
@@ -309,7 +310,7 @@ private fun ExpenseEntrySheet(cloud: SupabaseCloud, config: ExpenseConfig, categ
     }
     val day = parseSmokingDate(date, LocalDate.now())
     val locked = busy || attempted
-    val dirty = if (original == null) amount.isNotBlank() || price.isNotBlank() || attrs != initial
+    val dirty = if (original == null) amount.isNotBlank() || draft.sources.any { draft.text(it).isNotBlank() } || attrs != initial
         else total != original.amount || values != original.attributes || day != original.date || target != original.userId
     AppSheet(onDismissRequest = onDismiss, required = busy, hasUnsavedChanges = dirty, containerColor = p.sheet,
         title = { SheetHeader(if (original == null) category.name else "Редактировать расход") },
@@ -362,27 +363,24 @@ private fun ExpenseEntrySheet(cloud: SupabaseCloud, config: ExpenseConfig, categ
                 }
                 if (quantityField != null) {
                     val unit = quantityField.unit.ifBlank { "ед." }
-                    val modes = if (category.id == "fuel") listOf("Сумма и литры", "Литры и цена", "Сумма и цена")
-                        else listOf("Сумма и количество", "Количество и цена", "Сумма и цена")
-                    if (!locked) FilterSelect("Способ ввода", modes[mode.ordinal], modes) { index ->
-                        calculation?.let {
-                            amount = moneyInput(it.amount)
-                            attrs = attrs + (quantityField.key to quantityInput(it.quantity))
-                            price = moneyInput(it.unitPrice)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap),
+                        verticalAlignment = Alignment.Bottom) {
+                        Box(Modifier.weight(1f)) {
+                            SheetTextField(draft.text(ExpenseInputField.QUANTITY),
+                                { draft = draft.edit(ExpenseInputField.QUANTITY, it.take(12)); error = null },
+                                quantityField.label,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), readOnly = locked)
                         }
-                        mode = ExpenseCalculationMode.entries[index]
+                        Box(Modifier.weight(1f)) {
+                            SheetTextField(draft.text(ExpenseInputField.PRICE),
+                                { draft = draft.edit(ExpenseInputField.PRICE, it.take(10)); error = null },
+                                "Цена за $unit, ₽",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), readOnly = locked)
+                        }
                     }
-                    SheetTextField(if (mode == ExpenseCalculationMode.AMOUNT_PRICE) calculation?.quantity?.let(::quantityInput).orEmpty()
-                        else attrs[quantityField.key].orEmpty(),
-                        { attrs = attrs + (quantityField.key to it.take(12)) }, quantityField.label,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        readOnly = locked || mode == ExpenseCalculationMode.AMOUNT_PRICE)
-                    SheetTextField(if (mode == ExpenseCalculationMode.AMOUNT_QUANTITY) calculation?.unitPrice?.let(::moneyInput).orEmpty() else price,
-                        { price = it.take(10) }, "Цена за $unit, ₽", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        readOnly = locked || mode == ExpenseCalculationMode.AMOUNT_QUANTITY)
-                    SheetTextField(if (mode == ExpenseCalculationMode.QUANTITY_PRICE) calculation?.amount?.let(::moneyInput).orEmpty() else amount,
-                        { amount = it.take(10) }, "Сумма, ₽", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        readOnly = locked || mode == ExpenseCalculationMode.QUANTITY_PRICE)
+                    SheetTextField(draft.text(ExpenseInputField.AMOUNT),
+                        { draft = draft.edit(ExpenseInputField.AMOUNT, it.take(10)); error = null },
+                        "Сумма, ₽", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), readOnly = locked)
                 } else SheetTextField(amount, { amount = it.take(10) }, "Сумма, ₽",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), readOnly = locked)
                 if (config.administrator && !locked) FilterSelect("Пользователь", userLabel(directory, target),

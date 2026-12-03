@@ -28,12 +28,7 @@ internal fun parseSmokingDate(value: String, today: LocalDate): LocalDate? =
     runCatching { LocalDate.parse(value.trim(), smokingDateFormat) }.getOrNull()
         ?.takeIf { !it.isBefore(LocalDate.of(1900, 1, 1)) && !it.isAfter(today) }
 
-internal fun parseSmokingAmount(value: String): Long? {
-    val normalized = value.trim().replace(',', '.')
-    if (!normalized.matches(Regex("""\d{1,7}(?:\.\d{1,2})?"""))) return null
-    return runCatching { normalized.toBigDecimal().movePointRight(2).longValueExact() }.getOrNull()
-        ?.takeIf { it in 1L..100_000_000L }
-}
+internal fun parseSmokingAmount(value: String): Long? = parseExpenseMoney(value)
 
 private fun smokingUserLabel(directory: CloudDirectory, id: String): String {
     val name = directory.people.firstOrNull { it.id == id }?.name ?: "Пользователь"
