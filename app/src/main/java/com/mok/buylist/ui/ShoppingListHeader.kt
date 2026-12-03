@@ -169,6 +169,7 @@ internal fun ShoppingListHeader(
     listName: String,
     groupName: String?,
     listPicker: @Composable () -> Unit,
+    onSmokingExpense: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     var expanded by remember { mutableStateOf(false) }
@@ -193,6 +194,8 @@ internal fun ShoppingListHeader(
                 AppDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     AppDropdownMenuItem(text = { Text("Переключить тему") },
                         onClick = { expanded = false; onToggleTheme() })
+                    if (onSmokingExpense != null) AppDropdownMenuItem(text = { Text("Расходы на курение") },
+                        onClick = { expanded = false; onSmokingExpense() })
                     AppDropdownMenuItem(text = { Text("Завершить список") },
                         enabled = canFinish, onClick = { expanded = false; onFinish() })
                 }

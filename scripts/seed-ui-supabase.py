@@ -159,6 +159,64 @@ admin_claims=session_claims(token)
 member_claims=session_claims(member_token)
 assert catalog_rpc(token,"buylist_session_valid",{}) is True
 assert catalog_rpc(member_token,"buylist_session_valid",{}) is True
+# Expense permissions and integer-money totals, isolated and rolled back.
+expense_id=uid()
+second_expense_id=uid()
+sql(f"""begin;
+set local role authenticated;
+do $smoking_check$
+declare access jsonb; result jsonb;
+begin
+    perform set_config('request.jwt.claims',{member_claims},true);
+    begin
+        perform public.set_smoking_tracking({quote(member)},true);
+        raise exception 'Member enabled tracking';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+        perform public.add_smoking_expense({quote(expense_id)},{quote(member)},current_date,100);
+        raise exception 'Disabled user added expense';
+    exception when insufficient_privilege then null;
+    end;
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    perform public.set_smoking_tracking({quote(admin)},true);
+    perform public.set_smoking_tracking({quote(member)},true);
+    perform public.add_smoking_expense({quote(expense_id)},{quote(member)},current_date,27550);
+    perform public.add_smoking_expense({quote(expense_id)},{quote(member)},current_date,27550);
+    perform public.add_smoking_expense({quote(second_expense_id)},{quote(admin)},current_date,12000);
+    result:=public.read_smoking_expenses(null,current_date);
+    if (result->>'total_kopecks')::bigint<>39550 or (result->>'count')::int<>2 then
+        raise exception 'Admin sum or idempotency incorrect'; end if;
+    perform set_config('request.jwt.claims',{member_claims},true);
+    access:=public.read_smoking_access();
+    if jsonb_array_length(access)<>1 or access->0->>'user_id'<>{quote(member)} then raise exception 'Tracking visibility leak'; end if;
+    result:=public.read_smoking_expenses(null,current_date);
+    if (result->>'total_kopecks')::bigint<>27550 or (result->>'count')::int<>1 then raise exception 'Member sees other expenses'; end if;
+    begin
+        perform public.read_smoking_expenses(null,current_date,{quote(admin)});
+        raise exception 'Member read another profile';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+        perform public.add_smoking_expense({quote(uid())},{quote(admin)},current_date,100);
+        raise exception 'Member entered another profile expense';
+    exception when insufficient_privilege then null;
+    end;
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    perform public.set_smoking_tracking({quote(member)},false);
+    perform set_config('request.jwt.claims',{member_claims},true);
+    result:=public.read_smoking_expenses(null,current_date);
+    if (result->>'total_kopecks')::bigint<>27550 then raise exception 'Disabled history lost'; end if;
+    begin
+        perform public.add_smoking_expense({quote(uid())},{quote(member)},current_date,100);
+        raise exception 'Disabled tracking accepted';
+    exception when insufficient_privilege then null;
+    end;
+end $smoking_check$;
+rollback;""")
+denied(lambda: catalog_rpc(inactive_token,"read_smoking_access",{}))
+denied(lambda: catalog_rpc(anon,"read_smoking_access",{}))
+print("Smoking expenses: admin/self settings, role isolation, idempotency, exact totals and retained disabled history verified")
 catalog_path="/rest/v1/shared_catalog?select=id,revision,payload&id=eq.1"
 assert read(catalog_path,token)==read(catalog_path,member_token)==[{"id":1,"revision":0,"payload":""}]
 assert read(catalog_path,inactive_token)==[]

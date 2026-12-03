@@ -118,6 +118,72 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private val mutex = Mutex() // local cache and pending mutations; no network calls under this lock
     private val refreshMutex = Mutex()
     private val catalogReadMutex = Mutex()
+    private val _smokingAccess = MutableStateFlow<SmokingAccess?>(null)
+    internal val smokingAccess = _smokingAccess.asStateFlow()
+
+    private suspend fun syncSmokingAccess(uid: String) {
+        val me = directory.value.me?.takeIf { it.id == uid && it.active } ?: return
+        try {
+            val result = decodeSmokingAccess(uid, me.admin, sessionRpc("read_smoking_access"))
+            if (authenticated(uid) && directory.value.me?.admin == me.admin) _smokingAccess.value = result
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) {
+            // Optional ledger must not break shopping synchronization on older servers.
+            if (_smokingAccess.value?.forPerson(directory.value.me) == null) _smokingAccess.value = null
+        }
+    }
+
+    internal suspend fun setSmokingTracking(target: String, enabled: Boolean) {
+        val uid = requireCatalogAdmin()
+        refreshMutex.withLock {
+            check(requireCatalogAdmin() == uid)
+            check(sessionRpc("set_smoking_tracking", buildJsonObject {
+                put("target", target); put("tracking_enabled", enabled)
+            }).trim().toBooleanStrict())
+            check(requireCatalogAdmin() == uid)
+            val previous = _smokingAccess.value?.forPerson(directory.value.me)
+            if (previous != null) _smokingAccess.value = previous.copy(users = previous.users.map {
+                if (it.userId == target) it.copy(enabled = enabled) else it
+            })
+            syncSmokingAccess(uid)
+        }
+        signal()
+    }
+
+    internal suspend fun addSmokingExpense(entryId: String, target: String, date: java.time.LocalDate, amount: Long) {
+        val me = requireNotNull(directory.value.me)
+        check(me.active && authenticated(me.id))
+        check(me.admin || target == me.id)
+        val access = requireNotNull(_smokingAccess.value?.forPerson(me))
+        check(access.users.any { it.userId == target && it.enabled && it.active })
+        require(amount in 1L..100_000_000L && !date.isBefore(java.time.LocalDate.of(1900,1,1)) &&
+            !date.isAfter(java.time.LocalDate.now()))
+        check(sessionRpc("add_smoking_expense", buildJsonObject {
+            put("entry_id", entryId); put("target", target); put("spent_on", date.toString()); put("amount", amount)
+        }).trim().toBooleanStrict())
+        check(authenticated(me.id))
+        _smokingAccess.value?.forPerson(directory.value.me)?.let { latest ->
+            _smokingAccess.value = latest.copy(users = latest.users.map {
+                if (it.userId == target) it.copy(hasHistory = true) else it
+            })
+        }
+        signal()
+    }
+
+    internal suspend fun readSmokingExpenses(from: java.time.LocalDate?, through: java.time.LocalDate,
+        target: String?, before: SmokingExpense? = null): SmokingExpensePage {
+        val me = requireNotNull(directory.value.me)
+        check(me.active && authenticated(me.id) && (me.admin || target == null || target == me.id))
+        val result = decodeSmokingExpensePage(sessionRpc("read_smoking_expenses", buildJsonObject {
+            put("from_date", from?.toString()?.let(::JsonPrimitive) ?: JsonNull)
+            put("through_date", through.toString())
+            if (target != null) put("target", target)
+            if (before != null) { put("before_day", before.date.toString()); put("before_id", before.id) }
+        }))
+        check(authenticated(me.id) && directory.value.me?.admin == me.admin)
+        check(me.admin || result.entries.all { it.userId == me.id })
+        return result
+    }
     private val familyLock = Any()
     private val _catalogFamilies = MutableStateFlow<CatalogFamilyAccountState?>(null)
     internal data class CardAuthority(val account: String, val revision: Long, val fields: Map<String, Set<String>>)
@@ -722,6 +788,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun resetWorkspace() {
         synchronized(familyLock) { _catalogFamilies.value = null }
         _catalogCardAuthority.value = null
+        _smokingAccess.value = null
         publishWorkspace(null)
         caches.values.forEach { closeLater(it) }
         caches.clear()
@@ -918,6 +985,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             catch (e: Exception) { reportFailure("sync", e); ok = false }
             catch (e: LinkageError) { reportFailure("sync linkage", e); ok = false }
         }
+        if (authenticated(uid)) syncSmokingAccess(uid)
         if (authenticated(uid)) {
             try {
                 val legacy = _directory.value.accessibleLists.map { it.id }.filter { it in realLists }

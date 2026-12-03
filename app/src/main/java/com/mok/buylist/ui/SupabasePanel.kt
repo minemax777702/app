@@ -50,6 +50,7 @@ internal fun SupabasePanel(
     val cloud = app.cloud
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     val directory by cloud.directory.collectAsStateWithLifecycle()
+    val smokingAccess by cloud.smokingAccess.collectAsStateWithLifecycle()
     val signedIn by cloud.signedIn.collectAsStateWithLifecycle()
     val workspace by cloud.workspace.collectAsStateWithLifecycle()
     val status by cloud.status.collectAsStateWithLifecycle()
@@ -239,7 +240,7 @@ internal fun SupabasePanel(
                     createUserGroup = null; createUser = true
                 }
                 FreshCutEntityList(rows.take(adminLimit)) { row ->
-                    AdminUserRow(row, onClick = if (me.id != row.id) {{ person = row }} else null)
+                    AdminUserRow(row, onClick = { person = row })
                 }
                 if(rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_user_round, "Пользователи не найдены", fillAvailable = false, compact = true)
                 if(rows.size>adminLimit) FreshCutSecondaryButton("Показать ещё · ${rows.size-adminLimit}",{adminLimit+=20})
@@ -475,6 +476,11 @@ internal fun SupabasePanel(
             })
     }
     if(adminOnly && me.admin) person?.let{row->
+        val self = me.id == row.id
+        val initialTracking = smokingAccess?.forPerson(me)?.users?.firstOrNull { it.userId == row.id }?.enabled
+        var trackingOverride by remember(row.id) { mutableStateOf<Boolean?>(null) }
+        val smokingEnabled = trackingOverride ?: initialTracking ?: false
+        val trackingChanged = initialTracking != null && smokingEnabled != initialTracking
         var personName by remember(row){mutableStateOf(row.name)}
         var admin by remember(row){mutableStateOf(row.admin)}
         var active by remember(row){mutableStateOf(row.active)}
@@ -484,9 +490,9 @@ internal fun SupabasePanel(
             directory.members.filter { it.user == row.id }.map { it.group }.toSet()
         }
         var chosenGroups by remember(row.id) { mutableStateOf(initialGroups) }
-        val profileChanged = personName.trim()!=row.name || admin!=row.admin || active!=row.active
+        val profileChanged = personName.trim()!=row.name || (!self && (admin!=row.admin || active!=row.active))
         val groupsChanged = chosenGroups != initialGroups
-        val personChanged = profileChanged || groupsChanged
+        val personChanged = profileChanged || groupsChanged || trackingChanged
         AppSheet(onDismissRequest={person=null},hasUnsavedChanges=personChanged,required=busy,containerColor=p.sheet,title={SheetHeader(row.name)},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap),
@@ -495,17 +501,17 @@ internal fun SupabasePanel(
                         SheetTextField(personName, { personName = it.take(50) }, "Имя", readOnly = busy)
                     }
                     Box(Modifier.heightIn(min = UiMetrics.fieldHeight), contentAlignment = Alignment.Center) {
-                        FreshCutToolbarAction(R.drawable.ic_log_out, "Завершить все сеансы",
+                        FreshCutToolbarAction(R.drawable.ic_log_out, if (self) "Завершить другие сеансы" else "Завершить все сеансы",
                             { revokePerson = row }, enabled = !busy && !personChanged)
                     }
                 }
                 val roleField: @Composable () -> Unit = {
                     FilterSelect("Роль", if (admin) "Администратор" else "Пользователь",
-                        listOf("Пользователь", "Администратор")) { if (!busy) admin = it == 1 }
+                        if (self) listOf("Администратор") else listOf("Пользователь", "Администратор")) { if (!busy && !self) admin = it == 1 }
                 }
                 val accessField: @Composable () -> Unit = {
                     AppSwitchField("Доступ", if (active) "Разрешён" else "Запрещён", active,
-                        { active = it }, enabled = !busy, description = "Доступ к приложению")
+                        { if (!self) active = it }, enabled = !busy && !self, description = "Доступ к приложению")
                 }
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     if (maxWidth >= 336.dp && LocalDensity.current.fontScale <= 1.15f) {
@@ -520,6 +526,12 @@ internal fun SupabasePanel(
                         }
                     }
                 }
+                FreshCutSectionTitle("Дополнительные функции")
+                if (initialTracking != null) {
+                    AppSwitchField("Учёт расходов на курение", if (smokingEnabled) "Включён" else "Выключен",
+                        smokingEnabled, { trackingOverride = it }, enabled = !busy,
+                        description = "Отдельные расходы пользователя")
+                } else Text("Настройки расходов пока недоступны", color = p.textSecondary, style = UiTextStyles.bodySmall)
                 if(row.active) {
                     FreshCutSectionTitle("Группы")
                     ProductSearch(groupQuery, { groupQuery = it.take(100) }, hint = "Найти группу")
@@ -542,14 +554,14 @@ internal fun SupabasePanel(
                         "Показать ещё · ${availableGroups.size - groupLimit}", { groupLimit += 10 }, enabled = !busy)
                 }
             }
-        },confirmButton={SheetSaveAction(onSave={perform{if (profileChanged) cloud.updatePerson(row.id,personName,admin,active); if (groupsChanged) cloud.savePersonGroups(row.id, initialGroups, chosenGroups);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},valid=personChanged && personName.isNotBlank(),busy=busy)})
+        },confirmButton={SheetSaveAction(onSave={perform{if (profileChanged) { if (self) cloud.renameSelf(personName) else cloud.updatePerson(row.id,personName,admin,active) }; if (trackingChanged) cloud.setSmokingTracking(row.id, smokingEnabled); if (groupsChanged) cloud.savePersonGroups(row.id, initialGroups, chosenGroups);notify((if(!active && row.active) "Доступ отключён" else if(active && !row.active) "Доступ восстановлен" else "Пользователь изменён")+" · "+personName.trim());person=null}},valid=personChanged && personName.isNotBlank(),busy=busy)})
     }
     revokePerson?.let { target ->
         AppSheet(onDismissRequest={if(!busy) revokePerson=null},required=busy,containerColor=p.sheet,
-            title={SheetHeader("Завершить все сеансы?")},
-            text={Text("${target.name} должен будет снова войти на всех устройствах.",color=p.textSecondary)},
+            title={SheetHeader(if (target.id == me.id) "Завершить другие сеансы?" else "Завершить все сеансы?")},
+            text={Text(if (target.id == me.id) "Текущий сеанс останется активным." else "${target.name} должен будет снова войти на всех устройствах.",color=p.textSecondary)},
             confirmButton={SheetActionButton(destructive=true,enabled=!busy,onClick={perform{
-                cloud.revokePersonSessions(target.id)
+                if (target.id == me.id) cloud.signOutOtherSessions() else cloud.revokePersonSessions(target.id)
                 revokePerson=null
                 notify("Сеансы завершены · ${target.name}")
             }}){Text("Завершить сеансы")}})

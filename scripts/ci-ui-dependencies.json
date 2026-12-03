@@ -324,6 +324,16 @@
     "CatalogAdminDirectory.kt": [
       "catalog",
       "groups"
+    ],
+    "SmokingExpenses.kt": [
+      "groups",
+      "stats",
+      "shopping"
+    ],
+    "SmokingExpenseScreen.kt": [
+      "groups",
+      "stats",
+      "shopping"
     ]
   },
   "files": {
@@ -417,6 +427,12 @@
       "admin-merge-products-preview",
       "admin-merge-stores-preview",
       "admin-merge-products-conflict"
+    ],
+    "SmokingExpenseScreen.kt": [
+      "statistics",
+      "statistics-populated",
+      "shopping-populated",
+      "administration"
     ]
   },
   "declarations": {

@@ -118,6 +118,11 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     val totals by viewModel.totals.collectAsStateWithLifecycle()
     val refresh by viewModel.priceRefresh.collectAsStateWithLifecycle()
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
+    val cloud = (context.applicationContext as com.mok.buylist.ShoppingApp).cloud
+    val expenseDirectory by cloud.directory.collectAsStateWithLifecycle()
+    val smokingAccess by cloud.smokingAccess.collectAsStateWithLifecycle()
+    val smoking = smokingAccess?.forPerson(expenseDirectory.me)
+    var showSmokingExpense by remember(expenseDirectory.me?.id) { mutableStateOf(false) }
     LaunchedEffect(refresh) {
         val result = refresh?.second
         if (result != null && result != "Загрузка") {
@@ -244,7 +249,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 onNotifications = { showNotifications = true },
                 canFinish = canFinish && finishEnabled,
                 onFinish = viewModel::finishTrip,
-
+                onSmokingExpense = if (smoking?.canAdd == true) ({ showSmokingExpense = true }) else null,
             )
             // A single viewport owns the list and its scroll state. Do not crossfade
             // two layouts reading the same mutable rows when the last item disappears.
@@ -404,6 +409,10 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
             Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp))
     }
 
+    if (showSmokingExpense && smoking?.canAdd == true) {
+        SmokingExpenseSheet(cloud, smoking, expenseDirectory, onDismiss = { showSmokingExpense = false },
+            onSaved = { showSmokingExpense = false; activity?.notifyUser("Расход сохранён") })
+    }
     if (renaming) {
         ProfileDialog(
             initialName = profile?.name.orEmpty(),
