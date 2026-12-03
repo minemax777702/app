@@ -7676,6 +7676,14 @@
       "compose": "SmokingExpenseStats",
       "count": 1,
       "status": "draft"
+    },
+    "fuel_expense_sheet": {
+      "id": "107:5818",
+      "compose": "ExpenseEntrySheet",
+      "count": 1,
+      "status": "draft",
+      "bottom_anchor": true,
+      "note": "Quantity and unit price on one row; amount below. All three are editable, derived from the two latest user inputs. Android capture pending."
     }
   },
   "optimization": {
