@@ -1,6 +1,9 @@
 package com.mok.buylist.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,6 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,7 +62,7 @@ internal fun ExpenseLedgerScreen(cloud: SupabaseCloud) {
     }
     var adding by remember(config?.account, category?.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(p.background)) {
-        FreshCutRootHeader("ВАШИ ДАННЫЕ", "Расходы", "Дополнительные расходы") {
+        FreshCutRootHeader("ВАШИ ДАННЫЕ", "Расходы", "") {
             if (config != null && category != null && category.writableUsers(config.account, config.administrator).isNotEmpty())
                 FreshCutToolbarAction(R.drawable.ic_plus, "Добавить расход", { adding = true })
         }
@@ -92,6 +97,7 @@ private fun ExpenseJournal(cloud: SupabaseCloud, config: ExpenseConfig, category
     var filterOpen by remember { mutableStateOf(false) }
     var directoryField by remember { mutableStateOf<ExpenseField?>(null) }
     val today = LocalDate.now()
+    val canAdd = category.writableUsers(config.account, config.administrator).isNotEmpty()
     val people = category.users.filter { it.enabled || it.hasHistory }.map { it.userId }
     val actualTarget = if (!config.administrator) config.account else target?.takeIf { it in people }
     val filterFields = category.fields.filter { it.kind == "choice" || it.kind == "directory" }
@@ -143,8 +149,14 @@ private fun ExpenseJournal(cloud: SupabaseCloud, config: ExpenseConfig, category
         LaunchedEffect(request) { load() }
         Row(Modifier.fillMaxWidth().padding(horizontal = UiMetrics.screenInset, vertical = UiMetrics.gap),
             verticalAlignment = Alignment.CenterVertically) {
-            Text((listOf(period.title) + filterFields.mapNotNull { f -> filters[f.key]?.let { category.display(f, it) } })
-                .joinToString(" · "), Modifier.weight(1f), color = p.textSecondary, style = UiTextStyles.bodySmall)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(UiMetrics.tightGap)) {
+                Text(period.title, color = p.text, style = UiTextStyles.bodyStrong)
+                val selectedFilters = filterFields.mapNotNull { field ->
+                    filters[field.key]?.let { category.display(field, it) }
+                } + listOfNotNull(actualTarget?.takeIf { config.administrator }?.let { userLabel(directory, it) })
+                if (selectedFilters.isNotEmpty()) Text(selectedFilters.joinToString(", "),
+                    color = p.textSecondary, style = UiTextStyles.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
             FreshCutFilterAction(onClick = { filterOpen = true })
         }
         LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = UiMetrics.screenInset, vertical = UiMetrics.gap),
@@ -153,37 +165,52 @@ private fun ExpenseJournal(cloud: SupabaseCloud, config: ExpenseConfig, category
                 item(key = "directory:${field.key}") {
                     FreshCutListRow(R.drawable.ic_store,
                         if (category.id == "fuel" && field.key == "station") "Заправки" else field.label,
-                        "Сохранённых карточек: ${category.directory.count { it.key == field.key && it.active }}",
+                        "В справочнике: ${category.directory.count { it.key == field.key && it.active }}",
                         onClick = { directoryField = field })
                 }
             }
-            item {
-                AppCard {
+            item(key = "summary") {
+                AppCard(gap = UiMetrics.tightGap) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Расходы за период", Modifier.weight(1f), color = p.textSecondary, style = UiTextStyles.bodySmall)
-                        FreshCutToolbarAction(R.drawable.ic_sync, "Обновить расходы", { request++ }, enabled = !loading)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(UiMetrics.tightGap)) {
+                            Text("Расходы за период", color = p.textSecondary, style = UiTextStyles.bodySmall)
+                            page?.let { result ->
+                                Text(formatUiMoney(result.amount), color = p.text, style = UiTextStyles.summaryValue)
+                                Text("Записей: ${result.count}", color = p.textSecondary, style = UiTextStyles.caption)
+                            }
+                        }
+                        FreshCutToolbarAction(R.drawable.ic_sync, "Обновить расходы", { request++ }, enabled = !loading, quiet = true)
                     }
-                    page?.let { result ->
-                        Text(formatUiMoney(result.amount), color = p.text, style = UiTextStyles.panelTitle)
-                        Text("Записей: ${result.count}", color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    page?.takeIf { it.count > 0 }?.let { result ->
                         category.quantity?.let { field ->
-                            result.quantity?.let { Text("Объём: ${quantityInput(it)} ${field.unit}", color = p.text, style = UiTextStyles.body) }
-                            result.averagePrice?.let {
-                                Text("Средняя цена: ${formatUiMoney(it)}/${field.unit.ifBlank { "ед." }}", color = p.text, style = UiTextStyles.body)
+                            val unit = field.unit.ifBlank { "ед." }
+                            val volume = result.quantity
+                            val average = result.averagePrice
+                            if (volume != null || average != null) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                                    if (volume != null) Column(Modifier.weight(1f)) {
+                                        Text(if (category.id == "fuel") "Заправлено" else "Количество",
+                                            color = p.textSecondary, style = UiTextStyles.caption)
+                                        Text("${quantityInput(volume)} $unit", color = p.text, style = UiTextStyles.bodyStrong)
+                                    }
+                                    if (average != null) Column(Modifier.weight(1f)) {
+                                        Text("Средняя цена", color = p.textSecondary, style = UiTextStyles.caption)
+                                        Text("${formatUiMoney(average)}/$unit", color = p.text, style = UiTextStyles.bodyStrong)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-            if (category.quantity != null && page?.series.orEmpty().isNotEmpty()) item {
+            if (category.quantity != null && page?.series.orEmpty().size > 1) item(key = "price-trend") {
                 val zone = ZoneId.systemDefault()
                 val series = page?.series.orEmpty().map { point ->
                     ProductPricePoint(point.date.atStartOfDay(zone).toInstant().toEpochMilli(), point.price, "", false, point.date.toString())
                 }
-                AppCard {
-                    FreshCutSectionTitle("Динамика цен за единицу")
-                    Text("Средневзвешенная цена за день", color = p.textSecondary, style = UiTextStyles.caption)
-                    PriceChart(series, zone, { "Средняя цена за день" })
+                AppCard(gap = UiMetrics.tightGap) {
+                    FreshCutSectionTitle(if (category.id == "fuel") "Динамика цен на топливо" else "Динамика цен")
+                    PriceChart(series, zone, { "" }, compact = true, sourceLabel = "Средняя цена за день")
                 }
             }
             if (loading && page == null) item { FreshCutLoading("Загрузка расходов…", compact = true) }
@@ -192,30 +219,17 @@ private fun ExpenseJournal(cloud: SupabaseCloud, config: ExpenseConfig, category
                 FreshCutSecondaryButton("Повторить", { request++ }, enabled = !loading)
             } }
             if (!loading && page?.count == 0L && error == null) item {
-                FreshCutEmptyState(R.drawable.ic_receipt, "Расходов пока нет", fillAvailable = false, compact = true)
+                FreshCutEmptyState(R.drawable.ic_receipt, "Расходов пока нет",
+                    description = if (filters.isNotEmpty() || target != null) "Измените фильтры" else null,
+                    fillAvailable = false)
+                if (canAdd && filters.isEmpty() && target == null) FreshCutSecondaryButton(
+                    "Добавить расход", { setAdding(true) })
             }
+            if (entries.isNotEmpty()) item(key = "history-title") { FreshCutSectionTitle("История расходов") }
             items(entries, key = { it.id }) { row ->
-                var menu by remember(row.id) { mutableStateOf(false) }
-                val details = category.fields.mapNotNull { field -> row.attributes[field.key]?.let { category.display(field, it) } }
-                val unitPrice = category.quantity?.let { field ->
-                    expenseUnitPrice(row.amount, row.attributes[field.key]?.toBigDecimalOrNull())?.let {
-                        formatUiMoney(it) + "/" + field.unit.ifBlank { "ед." }
-                    }
-                }
-                FreshCutListRow(R.drawable.ic_receipt, row.date.format(ledgerDate),
-                    (details + listOfNotNull(unitPrice, userLabel(directory, row.userId))).joinToString(" · "),
-                    value = formatUiMoney(row.amount), showChevron = false,
-                    onClick = { if (!loading) editing = row },
-                    trailing = {
-                        Box {
-                            FreshCutToolbarAction(R.drawable.ic_more, "Действия с расходом", { menu = true },
-                                enabled = !loading, quiet = true, tint = p.textSecondary, iconSize = 20.dp)
-                            AppDropdownMenu(menu, { menu = false }) {
-                                AppDropdownMenuItem(text = { Text("Редактировать") }, onClick = { menu = false; editing = row })
-                                AppDropdownMenuItem(text = { Text("Удалить") }, onClick = { menu = false; deleteError = null; deleting = row })
-                            }
-                        }
-                    })
+                ExpenseHistoryCard(category, row, directory, config.account, loading,
+                    onEdit = { editing = row },
+                    onDelete = { deleteError = null; deleting = row })
             }
             if (page?.hasMore == true) item {
                 FreshCutSecondaryButton("Показать ещё", { if (!loading) entries.lastOrNull()?.let { before -> scope.launch { load(before) } } },
@@ -248,6 +262,65 @@ private fun ExpenseJournal(cloud: SupabaseCloud, config: ExpenseConfig, category
         ExpenseDirectorySheet(cloud, config, category, field,
             onDismiss = { directoryField = null },
             onSelect = { row -> filters = filters + (field.key to row.id); directoryField = null })
+    }
+}
+
+@Composable
+private fun ExpenseHistoryCard(
+    category: ExpenseCategory,
+    row: LedgerExpense,
+    directory: CloudDirectory,
+    account: String,
+    loading: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val p = LocalPalette.current
+    var menu by remember(row.id) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(UiMetrics.cardRadius)
+    val amount = formatUiMoney(row.amount)
+    val quantityField = category.quantity
+    val volume = quantityField?.let { row.attributes[it.key]?.toBigDecimalOrNull() }
+    val unit = quantityField?.unit?.ifBlank { "ед." }.orEmpty()
+    val rate = expenseUnitPrice(row.amount, volume)
+    AppCard(modifier = Modifier.border(1.dp, p.line, shape).clickable(enabled = !loading, onClick = onEdit),
+        gap = UiMetrics.tightGap) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = maxWidth < 220.dp || LocalDensity.current.fontScale >= UiMetrics.stackedFontScale
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(UiMetrics.tightGap)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(UiMetrics.tightGap)) {
+                    Text(row.date.format(ledgerDate), color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    if (stacked) Text(amount, color = p.text, style = UiTextStyles.panelTitle)
+                }
+                if (!stacked) Text(amount, color = p.text, style = UiTextStyles.panelTitle, maxLines = 1)
+                Box {
+                    FreshCutToolbarAction(R.drawable.ic_more, "Действия с расходом", { menu = true },
+                        enabled = !loading, quiet = true, tint = p.textSecondary, iconSize = 20.dp)
+                    AppDropdownMenu(menu, { menu = false }) {
+                        AppDropdownMenuItem(text = { Text("Редактировать") }, onClick = { menu = false; onEdit() })
+                        AppDropdownMenuItem(text = { Text("Удалить") }, onClick = { menu = false; onDelete() })
+                    }
+                }
+            }
+        }
+        if (category.id == "fuel") {
+            val station = category.directory.firstOrNull { it.key == "station" && it.id == row.attributes["station"] }?.name
+            val fuel = row.attributes["fuel"]
+            val title = listOfNotNull(station ?: row.attributes["station"]?.let { "Неизвестная заправка" }, fuel)
+                .filter { it.isNotBlank() }.joinToString(" · ")
+            if (title.isNotBlank()) Text(title, color = p.text, style = UiTextStyles.bodyStrong)
+        } else category.fields.filter { it.key != quantityField?.key }.forEach { field ->
+            row.attributes[field.key]?.let { value ->
+                Text("${field.label}: ${category.display(field, value)}", color = p.text, style = UiTextStyles.bodySmall)
+            }
+        }
+        if (volume != null) {
+            val calculation = listOfNotNull("${quantityInput(volume)} $unit",
+                rate?.let { "${formatUiMoney(it)}/$unit" }).joinToString(" × ")
+            Text(calculation, color = p.textSecondary, style = UiTextStyles.bodySmall)
+        }
+        if (row.userId != account) Text(userLabel(directory, row.userId), color = p.textSecondary, style = UiTextStyles.caption)
     }
 }
 

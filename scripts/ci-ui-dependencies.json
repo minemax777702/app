@@ -361,7 +361,10 @@
       "notifications-populated"
     ],
     "PriceChart.kt": [
-      "product-detail"
+      "product-detail",
+      "statistics",
+      "statistics-populated",
+      "shopping-populated"
     ],
     "ShoppingListHeader.kt": [
       "shopping-populated"
@@ -703,7 +706,10 @@
     },
     "PriceChart.kt": {
       "PriceChart": [
-        "product-detail"
+        "product-detail",
+        "statistics",
+        "statistics-populated",
+        "shopping-populated"
       ],
       "productPriceChartPoints": [
         "product-detail"

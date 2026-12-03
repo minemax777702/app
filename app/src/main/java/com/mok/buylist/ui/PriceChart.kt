@@ -89,7 +89,8 @@ internal fun productPriceChartPoints(
 }
 
 @Composable
-internal fun PriceChart(points: List<ProductPricePoint>, zone: ZoneId, storeLabel: (String?) -> String) {
+internal fun PriceChart(points: List<ProductPricePoint>, zone: ZoneId, storeLabel: (String?) -> String,
+    compact: Boolean = false, sourceLabel: String? = null) {
     if (points.isEmpty()) return
     val p = LocalPalette.current
     val values = points.map { it.price }
@@ -108,9 +109,10 @@ internal fun PriceChart(points: List<ProductPricePoint>, zone: ZoneId, storeLabe
     val chartColor = p.text
     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(formatUiMoney(current.price), color = p.text, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
+            Text(formatUiMoney(current.price), color = p.text, fontSize = if (compact) 20.sp else 27.sp, fontWeight = FontWeight.SemiBold)
             val source = if (current.catalog) "Цена каталога" else "Покупка"
-            Text("$source · ${storeLabel(current.storeId)}", color = p.textSecondary, fontSize = 12.sp)
+            Text(sourceLabel ?: listOf(source, storeLabel(current.storeId)).filter { it.isNotBlank() }.joinToString(" · "),
+                color = p.textSecondary, fontSize = 12.sp)
             Text(date.format(Instant.ofEpochMilli(current.at).atZone(zone)), color = p.textSecondary, fontSize = 12.sp)
             if (current.catalog) {
                 val previous = points.take(selected).lastOrNull { !it.catalog && it.storeId == current.storeId }
@@ -130,7 +132,7 @@ internal fun PriceChart(points: List<ProductPricePoint>, zone: ZoneId, storeLabe
             IconButton(onClick = { selected++ }, enabled = selected < points.lastIndex) { Text("›", fontSize = 24.sp, color = p.text) }
         }
     }
-    Row(Modifier.fillMaxWidth().height(168.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().height(if (compact) 112.dp else 168.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
             axis.forEach { Text(formatUiMoney(it.toLong()), color = p.textSecondary, fontSize = 10.sp) }
         }
