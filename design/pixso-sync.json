@@ -6390,7 +6390,15 @@
       },
       "status": "draft",
       "light_capture_available": true,
-      "dark_capture_pending": true
+      "dark_capture_pending": true,
+      "capture_pending": true,
+      "review": {
+        "date": "2026-12-03",
+        "code_commit": "270165241ba0d68640f9aebbc20885c01f95223c",
+        "source": "Compose and live Pixso smoking expense components",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "catalog",
@@ -6502,7 +6510,15 @@
       },
       "status": "draft",
       "light_capture_available": true,
-      "dark_capture_pending": true
+      "dark_capture_pending": true,
+      "capture_pending": true,
+      "review": {
+        "date": "2026-12-03",
+        "code_commit": "270165241ba0d68640f9aebbc20885c01f95223c",
+        "source": "Compose and live Pixso smoking expense components",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "statistics-populated",
@@ -6516,7 +6532,15 @@
       },
       "status": "draft",
       "light_capture_available": true,
-      "dark_capture_pending": true
+      "dark_capture_pending": true,
+      "capture_pending": true,
+      "review": {
+        "date": "2026-12-03",
+        "code_commit": "270165241ba0d68640f9aebbc20885c01f95223c",
+        "source": "Compose and live Pixso smoking expense components",
+        "visual_parity_verified": false,
+        "android_capture_pending": true
+      }
     },
     {
       "key": "stats-filters",
@@ -6821,16 +6845,15 @@
       },
       "status": "draft",
       "review": {
-        "date": "2026-12-01",
-        "code_commit": "0d5a8e4744d876a27c3de2066d55e6f0fa7d75e7",
-        "source": "Compose source and live Pixso exports",
-        "light_export": true,
-        "dark_export": true,
+        "date": "2026-12-03",
+        "code_commit": "270165241ba0d68640f9aebbc20885c01f95223c",
+        "source": "Compose and live Pixso smoking expense components",
         "visual_parity_verified": false,
-        "android_capture_pending": false
+        "android_capture_pending": true
       },
       "light_capture_available": true,
-      "dark_capture_pending": true
+      "dark_capture_pending": true,
+      "capture_pending": true
     },
     {
       "key": "admin-groups",
@@ -7633,6 +7656,26 @@
         "add",
         "archive-product-picker"
       ]
+    },
+    "smoking_statistics_tabs": {
+      "id": "105:5816",
+      "compose": "StatsScreen",
+      "count": 1,
+      "status": "draft",
+      "note": "Conditional fifth category; existing four tabs remain unchanged for users without access."
+    },
+    "smoking_expense_sheet": {
+      "id": "105:6093",
+      "compose": "SmokingExpenseSheet",
+      "count": 1,
+      "status": "draft",
+      "bottom_anchor": true
+    },
+    "smoking_statistics": {
+      "id": "105:6114",
+      "compose": "SmokingExpenseStats",
+      "count": 1,
+      "status": "draft"
     }
   },
   "optimization": {
