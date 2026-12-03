@@ -352,10 +352,7 @@
       "catalog-populated"
     ],
     "ProductStorePriceSummary.kt": [
-      "catalog",
-      "shopping",
-      "archive",
-      "stats"
+      "product-detail"
     ]
   },
   "declarations": {

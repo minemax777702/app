@@ -72,7 +72,7 @@ internal class ProductShopPriceIndex(
             val explicitPrice = link?.priceKopecks
             val storefrontPrice = currentPrice.takeIf { storeId == lentaId }
             val catalogPriceAt = when {
-                explicitPrice != null -> link.updatedAt.takeIf { it > 0L }
+                explicitPrice != null -> link?.updatedAt?.takeIf { it > 0L }
                 storefrontPrice != null -> lenta?.fetchedAt?.takeIf { it > 0L }
                 else -> null
             }
