@@ -98,17 +98,95 @@ private fun familyIdentity(name: String, pack: String): String? {
 
 internal fun productFamilyCandidate(name: String): String? = familyIdentity(name, "")
 
-internal fun productFamilyCandidateKey(name: String, pack: String = "", weighted: Boolean? = false): String? =
-    if (weighted == true) null else familyIdentity(name, pack)
+private val looseWeightDescriptor = Regex("""(?:[\s,;()\-]+)(?:весов(?:ые|ой|ая|ое|ых)|на\s+вес|вес\.?)\s*[\s,;.)]*$""", RegexOption.IGNORE_CASE)
 
-internal fun productFamilyCandidates(rows: List<ProductSearchRow>, excluded: Set<String> = emptySet()): Map<String, List<ProductSearchRow>> =
-    rows.distinctBy { it.key }.mapNotNull { row ->
-        if (row.key in excluded) return@mapNotNull null
-        val name = row.custom?.name ?: row.lenta?.name ?: row.magnit?.name ?: return@mapNotNull null
+/** The learning signature preserves all other descriptors, including flavours and percentages. */
+private fun learningFamilyTokens(name: String): Set<String>? {
+    val lower = name.lowercase(java.util.Locale.ROOT).replace('ё', 'е')
+    val measures = familyPackagePattern.findAll(lower).toList()
+    if (measures.size > 1 || ambiguousFamilyPack.containsMatchIn(lower)) return null
+    val withoutPack = if (measures.size == 1) lower.replaceRange(measures.single().range, " ") else lower
+    val title = withoutPack.trim().replace(looseWeightDescriptor, "")
+    return canonicalFamilyTokens(familyTokens(title)).toSet().takeIf { it.any { token -> token.any(Char::isLetter) } }
+}
+
+internal fun productFamilyCandidateKey(name: String, pack: String = "", weighted: Boolean? = false): String? {
+    if (ambiguousFamilyPack.containsMatchIn(name) || ambiguousFamilyPack.containsMatchIn(pack)) return null
+    if (weighted != true) familyIdentity(name, pack)?.let { return it }
+    if (weighted != true && (parsePackMeasure(name) != null || parsePackMeasure(pack) != null)) return null
+    return learningFamilyTokens(name)?.let { "LOOSE:" + it.sorted().joinToString(" ") }
+}
+
+private data class FamilyLearningRule(val first: Set<String>, val second: Set<String>)
+
+private fun learnedFamilyRule(first: Set<String>, second: Set<String>): FamilyLearningRule? {
+    val common = first intersect second
+    if (common.count { it.any(Char::isLetter) } < 2) return null
+    val left = first - common
+    val right = second - common
+    if (left == right || left.size > 1 || right.size > 1 ||
+        (left + right).any { token -> token.any { !it.isLetter() } }) return null
+    return if (left.sorted().joinToString(" ") < right.sorted().joinToString(" "))
+        FamilyLearningRule(left, right) else FamilyLearningRule(right, left)
+}
+
+/** Confirmed families are the training data. A pattern is transferable to other
+ * names only after two independent families confirm it. Suggestions never change identities. */
+internal fun productFamilyCandidates(
+    rows: List<ProductSearchRow>,
+    excluded: Set<String> = emptySet(),
+    confirmed: Map<String, Set<String>> = emptyMap(),
+): Map<String, List<ProductSearchRow>> {
+    val available = rows.distinctBy { it.key }.filterNot { it.key in excluded }
+    fun name(row: ProductSearchRow) = row.custom?.name ?: row.lenta?.name ?: row.magnit?.name
+    val signatures = available.mapNotNull { row ->
+        name(row)?.let(::learningFamilyTokens)?.let { row.key to it }
+    }.toMap()
+    val signatureIndex = available.mapNotNull { row ->
+        signatures[row.key]?.let { it to row }
+    }.groupBy({ it.first }, { it.second })
+    val byKey = available.associateBy { it.key }
+    val result = linkedMapOf<String, List<ProductSearchRow>>()
+    val seen = hashSetOf<Set<String>>()
+    fun propose(key: String, variants: List<ProductSearchRow>) {
+        val distinct = variants.distinctBy { it.key }
+        val keys = distinct.mapTo(HashSet()) { it.key }
+        if (keys.size < 2 || confirmed.values.any { it.containsAll(keys) } || !seen.add(keys)) return
+        result[key] = distinct
+    }
+    available.mapNotNull { row ->
+        val title = name(row) ?: return@mapNotNull null
         val weighted = row.custom?.isWeighted == true || row.lenta?.isWeighted == true || row.magnit?.isWeighted == true
-        val key = productFamilyCandidateKey(name, row.lenta?.pack.orEmpty(), weighted) ?: return@mapNotNull null
-        key to row
-    }.groupBy({ it.first }, { it.second }).filterValues { it.size > 1 }
+        productFamilyCandidateKey(title, row.lenta?.pack.orEmpty(), weighted)?.let { it to row }
+    }.groupBy({ it.first }, { it.second }).forEach { (key, variants) -> propose(key, variants) }
+
+    val evidence = mutableMapOf<FamilyLearningRule, MutableSet<String>>()
+    for ((family, members) in confirmed.toSortedMap()) {
+        val known = members.mapNotNull(signatures::get).distinct()
+        val matching = known.flatMap { signatureIndex[it].orEmpty() }
+        propose("learned-family:$family", members.mapNotNull(byKey::get) + matching)
+        for (index in known.indices) {
+            for (other in index + 1 until known.size) {
+                val rule = learnedFamilyRule(known[index], known[other]) ?: continue
+                evidence.getOrPut(rule) { mutableSetOf() }.add(family)
+            }
+        }
+    }
+    for ((rule, families) in evidence) {
+        if (families.size < 2) continue
+        for ((signature, variants) in signatureIndex) {
+            if (!signature.containsAll(rule.first) || signature.any { it in rule.second }) continue
+            val common = signature - rule.first
+            if (common.count { it.any(Char::isLetter) } < 2) continue
+            val matching = signatureIndex[common + rule.second].orEmpty()
+            if (matching.isEmpty()) continue
+            val key = "learned-pattern:" + (signature.sorted().joinToString(" ")) + ":" +
+                rule.first.sorted().joinToString(" ") + ":" + rule.second.sorted().joinToString(" ")
+            propose(key, variants + matching)
+        }
+    }
+    return result
+}
 
 /** Confirmed groups are independent from catalog identities and never redirect purchases. */
 internal class ProductFamilyPreferences(context: android.content.Context) {

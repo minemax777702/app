@@ -404,8 +404,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val oldExcluded = legacy.readExcluded()
         val imported = prefs.getStringSet("legacy_family_imported", emptySet()).orEmpty().toSet()
         val available = known?.snapshot()?.let { snapshot ->
-            (snapshot.products.filter { it.isWeighted != true }.map { "lenta:${it.id}" } +
-                snapshot.customProducts.filter { !it.deleted && !it.isWeighted }.map { "custom:${it.id}" }).toSet()
+            (snapshot.products.map { "lenta:${it.id}" } +
+                snapshot.customProducts.filter { !it.deleted }.map { "custom:${it.id}" }).toSet()
         }.orEmpty()
         val planned = current.server?.let { planLegacyFamilyImport(oldGroups, available, oldExcluded, it, current.pending, imported) }
         if (current.pending.isEmpty() && knownRevision != null && current.server?.revision == knownRevision &&

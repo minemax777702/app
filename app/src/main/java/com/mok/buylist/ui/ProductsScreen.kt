@@ -193,7 +193,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     }
     val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly, excludedFamilyMembers) {
         val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }
-        productFamilyCandidates(familyCatalogRows, excludedFamilyMembers).filterValues { variants ->
+        productFamilyCandidates(familyCatalogRows, excludedFamilyMembers, confirmedFamilies).filterValues { variants ->
             (!variantsOnly || variants.any { it.key in visibleKeys }) &&
                 confirmedFamilies.values.none { members -> variants.all { it.key in members } }
         }
@@ -207,7 +207,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val ungroupedRows = catalogRows.filterNot { it.key in groupedKeys }
     var selectedFamily by remember { mutableStateOf<String?>(null) }
     var manualFamilyMembers by remember(uid, signedIn) { mutableStateOf<Set<String>?>(null) }
-    fun saveFamily(members: Set<String>): String? {
+    fun saveFamily(selection: Set<String>): String? {
+        val members = expandedFamilySelection(confirmedFamilies, selection)
         if (members.size !in 2..100) return "Выберите от 2 до 100 товаров"
         if (members.any(excludedFamilyMembers::contains)) return "Товар исключён администратором"
         if (signedIn && uid == null) return "Дождитесь загрузки аккаунта"
@@ -272,7 +273,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             if (variantsOnly) FreshCutToolbarAction(R.drawable.ic_plus, "Создать группу",
                 { manualFamilyMembers = emptySet() },
                 enabled = !familyBusy && (!signedIn || uid != null) &&
-                    manualProducts.count { !it.weighted && it.key !in excludedFamilyMembers } >= 2)
+                    manualProducts.count { it.key !in excludedFamilyMembers } >= 2)
         }
         if (!variantsOnly && (products.isNotEmpty() || customProducts.any { !it.deleted && com.mok.buylist.data.magnitArticleForProduct("custom:" + it.id, catalogRedirects) != null })) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {

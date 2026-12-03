@@ -25,14 +25,17 @@ internal data class FamilySelectionProduct(
     val priceKopecks: Long? = null,
 )
 
-internal data class FamilySelectionEntry(val key: String, val products: List<FamilySelectionProduct>) {
-    val members: Set<String> = products.mapTo(HashSet()) { it.key }
+internal data class FamilySelectionEntry(
+    val key: String,
+    val products: List<FamilySelectionProduct>,
+    val members: Set<String> = products.mapTo(HashSet()) { it.key },
+) {
     val representative = products.minWith(compareBy<FamilySelectionProduct> { it.priceKopecks == null }
         .thenBy { it.priceKopecks ?: Long.MAX_VALUE }.thenBy { it.key })
     val title: String = if (products.size > 1) productFamilyDisplayName(representative.name)
         else products.single().name
-    val subtitle: String = if (products.size > 1) "Вариантов: ${products.size}"
-        else listOf(products.single().pack, products.single().stores).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    val subtitle: String = if (members.size > 1) "Вариантов: ${members.size}"
+        else listOf(products.single().pack.ifBlank { if (products.single().weighted) "Весовой товар" else "" }, products.single().stores).filter { it.isNotBlank() }.distinct().joinToString(" · ")
     fun matches(query: String): Boolean = query.isBlank() || products.any { row ->
         matchesProductSearch(row.name, row.pack, query) ||
             row.stores.contains(query.trim(), true) ||
@@ -47,11 +50,12 @@ internal fun familySelectionEntries(
     groups: Map<String, Set<String>>,
     excluded: Set<String>,
 ): List<FamilySelectionEntry> {
-    val available = products.filter { !it.weighted && it.key !in excluded }.associateBy { it.key }
+    val available = products.filter { it.key !in excluded }.associateBy { it.key }
     val grouped = groups.values.flatten().toSet()
     val entries = groups.entries.mapNotNull { (key, members) ->
-        if (members.size < 2 || !available.keys.containsAll(members)) null
-        else FamilySelectionEntry(key, members.map { available.getValue(it) }.sortedBy { it.name })
+        val visibleMembers = members.mapNotNull(available::get).sortedBy { it.name }
+        if (members.size < 2 || visibleMembers.isEmpty() || members.any(excluded::contains)) null
+        else FamilySelectionEntry(key, visibleMembers, members)
     } + available.values.filter { it.key !in grouped }.map { FamilySelectionEntry(it.key, listOf(it)) }
     return entries.sortedWith(compareBy<FamilySelectionEntry> { it.title.lowercase(java.util.Locale.ROOT) }.thenBy { it.key })
 }

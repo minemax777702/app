@@ -114,11 +114,50 @@ class ProductFamilyCandidateTest {
         fun row(key: String, weighted: Boolean = false) = FamilySelectionProduct(key, key, "", weighted)
         val groups = mapOf("family:1" to setOf("a", "b"), "family:2" to setOf("c", "d"))
         val entries = familySelectionEntries(listOf(row("a"), row("b"), row("c"), row("d"), row("e"), row("f", true), row("g")), groups, setOf("g"))
-        assertEquals(setOf(setOf("a","b"), setOf("c","d"), setOf("e")), entries.map { it.members }.toSet())
+        assertEquals(setOf(setOf("a","b"), setOf("c","d"), setOf("e"), setOf("f")), entries.map { it.members }.toSet())
         val selected = expandedFamilySelection(groups, setOf("a","c","e"))
         assertEquals(setOf("a","b","c","d","e"), selected)
         assertEquals(selected, confirmProductFamily(groups, selected).values.single())
         assertFalse(familySelectionEntries(listOf(row("a"), row("b")), groups, setOf("b")).any { "a" in it.members })
+    }
+
+    @Test fun weightedAndPlainOrangesCanBeSuggestedAndSelected() {
+        val first = com.mok.buylist.data.CustomProduct("a", "Апельсины", updatedAt = 1L)
+        val second = first.copy(id = "b", name = "Апельсины, весовые", isWeighted = true)
+        val third = first.copy(id = "c", name = "Апельсины красные", isWeighted = true)
+        val rows = listOf(first, second, third).map { ProductSearchRow.custom(it) }
+        assertEquals(setOf("custom:a", "custom:b"), productFamilyCandidates(rows).values.single().map { it.key }.toSet())
+        val entries = familySelectionEntries(listOf(
+            FamilySelectionProduct("a", first.name, "", false),
+            FamilySelectionProduct("b", second.name, "", true)
+        ), emptyMap(), emptySet())
+        assertEquals(setOf("a", "b"), entries.flatMap { it.members }.toSet())
+    }
+
+    @Test fun incompleteCachedGroupRemainsVisibleAndSelectionPreservesAllMembers() {
+        val row = FamilySelectionProduct("a", "Апельсины", "", true)
+        val groups = mapOf("family:a" to setOf("a", "b"))
+        val entry = familySelectionEntries(listOf(row), groups, emptySet()).single()
+        assertEquals(setOf("a", "b"), entry.members)
+        assertEquals(listOf(row), entry.products)
+    }
+
+    @Test fun confirmedPatternsRequireIndependentEvidenceAndNeverAutoMerge() {
+        fun row(id: String, name: String) = ProductSearchRow.custom(
+            com.mok.buylist.data.CustomProduct(id, name, updatedAt = 1L))
+        val rows = listOf(
+            row("a", "Чай Бренд листовой"), row("b", "Чай Бренд"),
+            row("c", "Кофе Бренд листовой"), row("d", "Кофе Бренд"),
+            row("e", "Травы Бренд листовой"), row("f", "Травы Бренд"),
+            row("g", "Травы Бренд мятные")
+        )
+        val one = mapOf("family:1" to setOf("custom:a", "custom:b"))
+        val two = one + ("family:2" to setOf("custom:c", "custom:d"))
+        val expected = setOf("custom:e", "custom:f")
+        assertFalse(productFamilyCandidates(rows, confirmed = one).values.any { it.map { row -> row.key }.toSet() == expected })
+        assertTrue(productFamilyCandidates(rows, confirmed = two).values.any { it.map { row -> row.key }.toSet() == expected })
+        assertFalse(productFamilyCandidates(rows, setOf("custom:f"), two).values.any { it.any { row -> row.key == "custom:f" } })
+        assertEquals(2, two.size)
     }
 
     @Test fun ambiguousPackagesAreNotGrouped() {
