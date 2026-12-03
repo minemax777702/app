@@ -197,7 +197,10 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     var pricePeriod by rememberSaveable { mutableStateOf(PricePeriod.MONTH) }
     var priceStoreFilter by rememberSaveable(productKey) { mutableStateOf<String?>(null) }
     val today = LocalDate.now(zone)
-    val effectiveUnit = priceUnit ?: if (ownProduct?.isWeighted == true || (rows.isNotEmpty() && rows.all { it.weightGrams != null })) "kg" else "piece"
+    val weightedCatalog = product?.isWeighted ?: ownProduct?.isWeighted
+        ?: (rows.isNotEmpty() && rows.all { it.weightGrams != null })
+    val defaultUnit = if (weightedCatalog) "kg" else "piece"
+    val effectiveUnit = priceUnit ?: defaultUnit
     val pricedRows = remember(rows, priceStoreFilter, effectiveUnit) {
         rows.filter { (priceStoreFilter == null || it.storeId == priceStoreFilter) &&
             (if (it.weightGrams != null) "kg" else "piece") == effectiveUnit }
@@ -211,11 +214,11 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         FreshCutFilterSheet(
             title = "Фильтры графика",
             onDismiss = { priceFiltersOpen = false },
-            onReset = { draftPeriod = PricePeriod.MONTH; draftStore = null; draftUnit = if (ownProduct?.isWeighted == true) "kg" else "piece" },
+            onReset = { draftPeriod = PricePeriod.MONTH; draftStore = null; draftUnit = defaultUnit },
             onApply = { pricePeriod = draftPeriod; priceStoreFilter = draftStore; priceUnit = draftUnit; priceFiltersOpen = false },
         ) {
             FilterSelect("Период", draftPeriod.title, PricePeriod.entries.map { it.title }) { draftPeriod = PricePeriod.entries[it] }
-            val ids = listOf<String?>(null) + rows.map { it.storeId }.distinct()
+            val ids = listOf<String?>(null) + (rows.map { it.storeId } + shopPrices.map { it.storeId }).distinct()
             FilterSelect("Магазин", storeLabel(draftStore), ids.map(::storeLabel)) { draftStore = ids[it] }
             FilterSelect("Единица цены", if (draftUnit == "kg") "За кг" else "За штуку", listOf("За штуку", "За кг")) {
                 draftUnit = if (it == 1) "kg" else "piece"
@@ -225,7 +228,10 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val periodRows = remember(pricedRows, pricePeriod, today, zone) {
         pricesForPeriod(pricedRows, pricePeriod, today, zone)
     }
-    val points = remember(periodRows) { periodRows.filter { it.unitPrice != null }.sortedBy { it.at } }
+    val points = remember(periodRows, shopPrices, ownProduct, weightedCatalog, effectiveUnit, priceStoreFilter, pricePeriod, today, zone) {
+        productPriceChartPoints(periodRows, shopPrices, ownProduct, weightedCatalog, effectiveUnit,
+            priceStoreFilter, pricePeriod, today, zone)
+    }
     val formatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm") }
     val buyers = remember(users) { users.associate { it.id to it.name } }
     val trip = archive.firstOrNull { it.uid == openedTrip }
@@ -718,7 +724,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                     if (points.isEmpty()) {
                         Text(stringResource(R.string.stats_no_prices_title), color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         Text(stringResource(R.string.empty_period_description), color = p.textSecondary, style = UiTextStyles.bodySmall)
-                    } else PriceChart(points, zone)
+                    } else PriceChart(points, zone, ::storeLabel)
                 }
             }
             if (historyOpen) {

@@ -350,6 +350,12 @@
     "ProductFamilyCandidates.kt": [
       "catalog",
       "catalog-populated"
+    ],
+    "ProductStorePriceSummary.kt": [
+      "catalog",
+      "shopping",
+      "archive",
+      "stats"
     ]
   },
   "declarations": {
@@ -587,6 +593,17 @@
       "ArchiveBuyerField": [
         "archive-edit",
         "archive-barcodes"
+      ]
+    },
+    "PriceChart.kt": {
+      "PriceChart": [
+        "product-detail"
+      ],
+      "productPriceChartPoints": [
+        "product-detail"
+      ],
+      "ProductPricePoint": [
+        "product-detail"
       ]
     }
   },

@@ -9,6 +9,8 @@ internal data class ProductShopPrice(
     val storeName: String,
     val priceKopecks: Long?,
     val manual: Boolean = false,
+    // Null means the displayed price is only a historical purchase fallback.
+    val catalogPriceAt: Long? = null,
 )
 
 /**
@@ -66,9 +68,17 @@ internal class ProductShopPriceIndex(
             id == lentaId || storesById[id]?.deleted == false
         }?.let { listOf(it) }.orEmpty()
         return (linked.keys + paid.keys + catalogStore + planned).distinct().map { storeId ->
+            val link = linked[storeId]
+            val explicitPrice = link?.priceKopecks
+            val storefrontPrice = currentPrice.takeIf { storeId == lentaId }
+            val catalogPriceAt = when {
+                explicitPrice != null -> link.updatedAt.takeIf { it > 0L }
+                storefrontPrice != null -> lenta?.fetchedAt?.takeIf { it > 0L }
+                else -> null
+            }
             ProductShopPrice(storeId, storesById[storeId]?.name ?: if (storeId == lentaId) "Лента" else "Магазин",
-                linked[storeId]?.priceKopecks ?: (if (storeId == lentaId) currentPrice else null) ?: paid[storeId],
-                manual = linked[storeId]?.priceKopecks != null)
+                explicitPrice ?: storefrontPrice ?: paid[storeId],
+                manual = explicitPrice != null, catalogPriceAt = catalogPriceAt)
         }.sortedWith(compareBy<ProductShopPrice> { it.priceKopecks == null }
             .thenBy { it.priceKopecks ?: Long.MAX_VALUE }
             .thenBy { it.storeName.lowercase() })

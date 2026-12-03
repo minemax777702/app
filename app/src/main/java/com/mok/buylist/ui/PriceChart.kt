@@ -40,11 +40,59 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
+/** Catalog observations are not purchases and never enter spending statistics. */
+internal data class ProductPricePoint(val at: Long, val price: Long, val storeId: String,
+    val catalog: Boolean, val id: String)
+
+internal fun productPriceChartPoints(
+    purchases: List<ExpensePurchase>,
+    shopPrices: List<ProductShopPrice>,
+    custom: com.mok.buylist.data.CustomProduct?,
+    weightedCatalog: Boolean,
+    unit: String,
+    storeFilter: String?,
+    period: PricePeriod,
+    today: java.time.LocalDate,
+    zone: ZoneId,
+): List<ProductPricePoint> {
+    val result = purchases.mapNotNull { purchase ->
+        val price = purchase.unitPrice?.takeIf { it >= 0 } ?: return@mapNotNull null
+        if ((storeFilter != null && purchase.storeId != storeFilter) ||
+            (if (purchase.weightGrams != null) "kg" else "piece") != unit) return@mapNotNull null
+        ProductPricePoint(purchase.at, price, purchase.storeId, false, purchase.id)
+    }.toMutableList()
+    if ((if (weightedCatalog) "kg" else "piece") == unit) {
+        val offers = shopPrices.mapNotNull { offer ->
+            val at = offer.catalogPriceAt?.takeIf { it > 0 } ?: return@mapNotNull null
+            val price = offer.priceKopecks?.takeIf { it >= 0 } ?: return@mapNotNull null
+            ProductPricePoint(at, price, offer.storeId, true, "catalog:${offer.storeId}")
+        }
+        result += offers.filter { storeFilter == null || it.storeId == storeFilter }
+        // A custom estimate without an explicit store offer belongs only to the general catalog.
+        if (offers.isEmpty() && (storeFilter == null || storeFilter.isBlank()) && custom != null &&
+            !custom.deleted && custom.isWeighted == weightedCatalog && custom.updatedAt > 0L) {
+            custom.estimatedPriceKopecks?.takeIf { it >= 0L }?.let { price ->
+                result += ProductPricePoint(custom.updatedAt, price, "", true, "catalog:custom:${custom.id}")
+            }
+        }
+    }
+    val start = when (period) {
+        PricePeriod.MONTH -> today.minusMonths(1).plusDays(1)
+        PricePeriod.HALF_YEAR -> today.minusMonths(6).plusDays(1)
+        PricePeriod.YEAR -> today.minusYears(1).plusDays(1)
+        PricePeriod.ALL -> null
+    }
+    return result.filter { point ->
+        val day = Instant.ofEpochMilli(point.at).atZone(zone).toLocalDate()
+        !day.isAfter(today) && (start == null || !day.isBefore(start))
+    }.sortedWith(compareBy<ProductPricePoint> { it.at }.thenBy { it.catalog }.thenBy { it.id })
+}
+
 @Composable
-internal fun PriceChart(points: List<ExpensePurchase>, zone: ZoneId) {
+internal fun PriceChart(points: List<ProductPricePoint>, zone: ZoneId, storeLabel: (String?) -> String) {
     if (points.isEmpty()) return
     val p = LocalPalette.current
-    val values = points.mapNotNull { it.unitPrice }
+    val values = points.map { it.price }
     val min = values.min()
     val max = values.max()
     val padding = ((max.toDouble() - min) * .12).coerceAtLeast(max.toDouble() * .025).coerceAtLeast(100.0)
@@ -60,8 +108,22 @@ internal fun PriceChart(points: List<ExpensePurchase>, zone: ZoneId) {
     val chartColor = p.text
     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(formatUiMoney(current.unitPrice!!), color = p.text, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
+            Text(formatUiMoney(current.price), color = p.text, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
+            val source = if (current.catalog) "Цена каталога" else "Покупка"
+            Text("$source · ${storeLabel(current.storeId)}", color = p.textSecondary, fontSize = 12.sp)
             Text(date.format(Instant.ofEpochMilli(current.at).atZone(zone)), color = p.textSecondary, fontSize = 12.sp)
+            if (current.catalog) {
+                val previous = points.take(selected).lastOrNull { !it.catalog && it.storeId == current.storeId }
+                if (previous != null) {
+                    val delta = current.price - previous.price
+                    val difference = when {
+                        delta > 0L -> "Дороже на " + formatUiMoney(delta)
+                        delta < 0L -> "Дешевле на " + formatUiMoney(-delta)
+                        else -> "Цена не изменилась"
+                    }
+                    Text(difference, color = p.textSecondary, fontSize = 12.sp)
+                }
+            }
         }
         if (points.size > 1) {
             IconButton(onClick = { selected-- }, enabled = selected > 0) { Text("‹", fontSize = 24.sp, color = p.text) }
@@ -76,18 +138,20 @@ internal fun PriceChart(points: List<ExpensePurchase>, zone: ZoneId) {
             detectTapGestures { tap ->
                 val span = (last - first).coerceAtLeast(1L).toDouble()
                 selected = points.indices.minBy { index ->
-                    val x = if (last == first) size.width / 2f else ((points[index].at-first)/span*size.width).toFloat()
+                    val pad = 7.dp.toPx()
+                    val width = (size.width - pad * 2).coerceAtLeast(1f)
+                    val x = if (last == first) size.width / 2f else pad + ((points[index].at-first)/span*width).toFloat()
                     kotlin.math.abs(tap.x - x)
                 }
             }
-        }.semantics { contentDescription = "График цен. ${points.size} покупок. От ${formatUiMoney(min)} до ${formatUiMoney(max)}" }) {
+        }.semantics { contentDescription = "График цен. Покупок: ${points.count { !it.catalog }}. Цен каталога: ${points.count { it.catalog }}. От ${formatUiMoney(min)} до ${formatUiMoney(max)}" }) {
             val pad = 7.dp.toPx()
             val width = (size.width - pad*2).coerceAtLeast(1f)
             val height = (size.height - pad*2).coerceAtLeast(1f)
             val span = (last-first).coerceAtLeast(1L).toDouble()
             val coords = points.map { point ->
                 val x = if (last == first) .5 else (point.at-first)/span
-                Offset(pad + width*x.toFloat(), pad + height*(1f-((point.unitPrice!!.toDouble()-lo)/(hi-lo)).toFloat()))
+                Offset(pad + width*x.toFloat(), pad + height*(1f-((point.price.toDouble()-lo)/(hi-lo)).toFloat()))
             }
             repeat(3) { index ->
                 val y = pad + height*index/2
@@ -105,14 +169,24 @@ internal fun PriceChart(points: List<ExpensePurchase>, zone: ZoneId) {
             val chosen = coords[selected]
             drawLine(p.textSecondary.copy(alpha=.5f), Offset(chosen.x,pad), Offset(chosen.x,pad+height), strokeWidth=1.dp.toPx())
             coords.forEachIndexed { index, pt ->
-                if (coords.size <= 24 || index == selected) drawCircle(chartColor, if (index==selected) 5.dp.toPx() else 2.5.dp.toPx(), pt)
+                if (points[index].catalog) {
+                    val radius = if (index == selected) 5.dp.toPx() else 4.dp.toPx()
+                    drawCircle(p.card, radius, pt)
+                    drawCircle(chartColor, radius, pt, style = Stroke(width = 1.5.dp.toPx()))
+                } else if (coords.size <= 24 || index == selected) {
+                    drawCircle(chartColor, if (index == selected) 5.dp.toPx() else 2.5.dp.toPx(), pt)
+                }
             }
-            drawCircle(p.card, 2.dp.toPx(), chosen)
+            if (!current.catalog) drawCircle(p.card, 2.dp.toPx(), chosen)
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(shortDate.format(Instant.ofEpochMilli(first).atZone(zone)), color = p.textSecondary, fontSize = 11.sp)
         if (first != last) Text(shortDate.format(Instant.ofEpochMilli(last).atZone(zone)), color = p.textSecondary, fontSize = 11.sp)
+    }
+    if (points.any { it.catalog }) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("● Покупки", color = p.textSecondary, fontSize = 11.sp)
+        Text("○ Каталог", color = p.textSecondary, fontSize = 11.sp)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Минимум" to min, "Максимум" to max).forEach { (label, value) ->

@@ -19,6 +19,45 @@ class ProductStorePriceSummaryTest {
         quantity = 1, unitPrice = price, storeId = shop,
     )
 
+    @Test fun weightedOrangeChartIncludesCurrentCatalogPriceWithoutChangingPurchase() {
+        val lenta = com.mok.buylist.data.lentaStoreId()
+        val zone = java.time.ZoneOffset.UTC
+        val today = java.time.LocalDate.of(2026, 12, 3)
+        val boughtAt = today.minusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
+        val observedAt = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val purchase = receipt("lenta:100", lenta, 11999L, boughtAt).copy(weightGrams = 750)
+        val orange = com.mok.buylist.data.LentaProduct(100L, "Апельсины весовые", "", "",
+            "134.99", "card", "", "address", channel = "locc", fetchedAt = observedAt, isWeighted = true)
+        val offers = productShopPrices("lenta:100", stores, emptyList(), listOf(purchase),
+            catalog = listOf(orange), address = "address")
+        val points = productPriceChartPoints(listOf(purchase), offers, null, true, "kg", lenta,
+            PricePeriod.MONTH, today, zone)
+        assertEquals(listOf(11999L, 13499L), points.map { it.price })
+        assertEquals(listOf(false, true), points.map { it.catalog })
+        assertEquals(listOf(boughtAt, observedAt), points.map { it.at })
+        assertEquals(11999L, purchase.unitPrice)
+        assertEquals(emptyList<ProductPricePoint>(), productPriceChartPoints(listOf(purchase), offers, null,
+            true, "piece", lenta, PricePeriod.MONTH, today, zone))
+        assertEquals(emptyList<ProductPricePoint>(), productPriceChartPoints(listOf(purchase), offers, null,
+            true, "kg", "store-b", PricePeriod.MONTH, today, zone))
+        val historicalOnly = productShopPrices("lenta:100", stores, emptyList(), listOf(purchase),
+            catalog = listOf(orange), address = "another address")
+        assertNull(historicalOnly.single().catalogPriceAt)
+        assertEquals(listOf(11999L), productPriceChartPoints(listOf(purchase), historicalOnly, null,
+            true, "kg", lenta, PricePeriod.MONTH, today, zone).map { it.price })
+    }
+
+    @Test fun storePriceUsesRecordedTimeAndDoesNotInventPurchase() {
+        val zone = java.time.ZoneOffset.UTC
+        val today = java.time.LocalDate.of(2026, 12, 3)
+        val at = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val prices = productShopPrices("custom:milk", stores,
+            listOf(StoreProduct("store-a", "custom:milk", 13500L, updatedAt = at)), emptyList())
+        val points = productPriceChartPoints(emptyList(), prices, null, false, "piece", null,
+            PricePeriod.MONTH, today, zone)
+        assertEquals(listOf(ProductPricePoint(at, 13500L, "store-a", true, "catalog:store-a")), points)
+    }
+
     @Test fun selectedStoreWinsOverLentaIdentityAndUnknownPriceDoesNotBorrowOtherOffer() {
         val lenta = com.mok.buylist.data.lentaStoreId()
         val prices = listOf(ProductShopPrice(lenta, "Лента", 12900L),
