@@ -35,7 +35,7 @@ create table buylist_private.expense_directory (
     detail text not null default '' check (char_length(detail)<=200),
     name_key text generated always as (lower(btrim(name))) stored,
     detail_key text generated always as (lower(btrim(detail))) stored,
-    unique(category_id,field_key,name_key,detail_key)
+    constraint expense_directory_identity_unique unique(category_id,field_key,name_key,detail_key)
 );
 alter table buylist_private.expense_categories enable row level security;
 alter table buylist_private.expense_directory enable row level security;
@@ -183,7 +183,7 @@ begin
         then raise exception 'Invalid directory value' using errcode='22023'; end if;
     insert into buylist_private.expense_directory(category_id,field_key,name,detail)
         values(category,field_key,btrim(title),btrim(description))
-        on conflict(category_id,field_key,name_key,detail_key) do update set name=expense_directory.name
+        on conflict on constraint expense_directory_identity_unique do update set name=expense_directory.name
         returning id into new_id;
     return new_id::text;
 end;

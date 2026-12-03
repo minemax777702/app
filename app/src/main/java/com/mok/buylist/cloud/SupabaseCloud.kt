@@ -207,6 +207,108 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         check(me.admin || result.entries.all { it.userId == me.id })
         return result
     }
+    private val _expenseConfig = MutableStateFlow<ExpenseConfig?>(null)
+    internal val expenseConfig = _expenseConfig.asStateFlow()
+
+    private suspend fun syncExpenseConfig(uid: String) {
+        val me = directory.value.me?.takeIf { it.id == uid && it.active } ?: return
+        try {
+            val config = decodeExpenseConfig(uid, me.admin, sessionRpc("read_expense_config"))
+            if (authenticated(uid) && directory.value.me?.admin == me.admin) _expenseConfig.value = config
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) {
+            if (_expenseConfig.value?.forPerson(directory.value.me) == null) _expenseConfig.value = null
+        }
+    }
+
+    private fun expensePerson(): CloudPerson = requireNotNull(directory.value.me).also {
+        check(it.active && authenticated(it.id))
+    }
+    private fun checkExpensePerson(person: CloudPerson) {
+        check(authenticated(person.id) && directory.value.me?.let { it.id == person.id && it.admin == person.admin && it.active } == true)
+    }
+    internal suspend fun refreshExpenseConfig() {
+        val me = expensePerson()
+        refreshMutex.withLock { checkExpensePerson(me); syncExpenseConfig(me.id) }
+    }
+    internal suspend fun setExpenseAccess(category: String, target: String, enabled: Boolean) {
+        val uid = requireCatalogAdmin()
+        refreshMutex.withLock {
+            check(requireCatalogAdmin() == uid)
+            check(sessionRpc("set_expense_access", buildJsonObject {
+                put("category", category); put("target", target); put("tracking_enabled", enabled)
+            }).trim().toBooleanStrict())
+            check(requireCatalogAdmin() == uid)
+            syncExpenseConfig(uid)
+        }
+        signal()
+    }
+    internal suspend fun createExpenseCategory(name: String, fields: List<ExpenseField>, quantityKey: String?) {
+        val uid = requireCatalogAdmin()
+        refreshMutex.withLock {
+            check(requireCatalogAdmin() == uid)
+            sessionRpc("create_expense_category", buildJsonObject {
+                put("title", name); put("definitions", JsonArray(fields.map { it.json() }))
+                put("quantity_key", quantityKey?.let(::JsonPrimitive) ?: JsonNull)
+            })
+            check(requireCatalogAdmin() == uid)
+            syncExpenseConfig(uid)
+        }
+        signal()
+    }
+    internal suspend fun addExpenseDirectory(category: String, field: String, name: String, detail: String): ExpenseDirectoryEntry {
+        val me = expensePerson()
+        return refreshMutex.withLock {
+            checkExpensePerson(me)
+            val id = Json.parseToJsonElement(sessionRpc("add_expense_directory", buildJsonObject {
+                put("category", category); put("field_key", field); put("title", name); put("description", detail)
+            })).jsonPrimitive.content
+            checkExpensePerson(me)
+            syncExpenseConfig(me.id)
+            _expenseConfig.value?.categories?.firstOrNull { it.id == category }?.directory?.firstOrNull { it.id == id }
+                ?: ExpenseDirectoryEntry(id, field, name, detail)
+        }
+    }
+    internal suspend fun saveExpense(category: String, entryId: String, target: String, date: java.time.LocalDate,
+        amount: Long, attributes: Map<String, String>, original: LedgerExpense?) {
+        val me = expensePerson()
+        check(me.admin || target == me.id && (original == null || original.userId == me.id))
+        require(amount in 1L..100_000_000L && !date.isBefore(java.time.LocalDate.of(1900,1,1)) &&
+            !date.isAfter(java.time.LocalDate.now()))
+        check(sessionRpc("save_expense", buildJsonObject {
+            put("category", category); put("entry_id", entryId); put("target", target)
+            put("spent_on", date.toString()); put("amount", amount)
+            put("values_json", JsonObject(attributes.mapValues { JsonPrimitive(it.value) }))
+            put("expected_revision", original?.revision?.let(::JsonPrimitive) ?: JsonNull)
+        }).trim().toBooleanStrict()) { "Запись изменилась. Обновите журнал." }
+        checkExpensePerson(me)
+        syncExpenseConfig(me.id)
+        signal()
+    }
+    internal suspend fun deleteExpense(category: String, original: LedgerExpense) {
+        val me = expensePerson()
+        check(me.admin || original.userId == me.id)
+        check(sessionRpc("delete_expense", buildJsonObject {
+            put("category", category); put("entry_id", original.id); put("expected_revision", original.revision)
+        }).trim().toBooleanStrict()) { "Запись изменилась. Обновите журнал." }
+        checkExpensePerson(me)
+        syncExpenseConfig(me.id)
+        signal()
+    }
+    internal suspend fun readExpenses(category: String, from: java.time.LocalDate?, through: java.time.LocalDate,
+        target: String?, filters: Map<String, String>, before: LedgerExpense? = null): LedgerPage {
+        val me = expensePerson()
+        check(me.admin || target == null || target == me.id)
+        val page = decodeLedgerPage(sessionRpc("read_expenses", buildJsonObject {
+            put("category", category); put("from_date", from?.toString()?.let(::JsonPrimitive) ?: JsonNull)
+            put("through_date", through.toString()); put("filters", JsonObject(filters.mapValues { JsonPrimitive(it.value) }))
+            if (target != null) put("target", target)
+            if (before != null) { put("before_day", before.date.toString()); put("before_id", before.id) }
+        }))
+        checkExpensePerson(me)
+        check(me.admin || page.entries.all { it.userId == me.id })
+        return page
+    }
     private val familyLock = Any()
     private val _catalogFamilies = MutableStateFlow<CatalogFamilyAccountState?>(null)
     internal data class CardAuthority(val account: String, val revision: Long, val fields: Map<String, Set<String>>)
@@ -812,6 +914,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         synchronized(familyLock) { _catalogFamilies.value = null }
         _catalogCardAuthority.value = null
         _smokingAccess.value = null
+        _expenseConfig.value = null
         publishWorkspace(null)
         caches.values.forEach { closeLater(it) }
         caches.clear()
@@ -1008,7 +1111,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             catch (e: Exception) { reportFailure("sync", e); ok = false }
             catch (e: LinkageError) { reportFailure("sync linkage", e); ok = false }
         }
-        if (authenticated(uid)) syncSmokingAccess(uid)
+        if (authenticated(uid)) { syncSmokingAccess(uid); syncExpenseConfig(uid) }
         if (authenticated(uid)) {
             try {
                 val legacy = _directory.value.accessibleLists.map { it.id }.filter { it in realLists }
