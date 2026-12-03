@@ -123,8 +123,12 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
     var showBackup by rememberSaveable { mutableStateOf(false) }
     var showReceiptApi by remember(receiptViewModel) { mutableStateOf(false) }
     var receiptApiConfigured by remember(receiptViewModel) { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(isAdmin, receiptViewModel) {
-        if (!isAdmin) { showReceiptApi = false; receiptApiConfigured = null; return@LaunchedEffect }
+    LaunchedEffect(isAdmin, page, receiptViewModel) {
+        if (!isAdmin || page != "admin") {
+            showReceiptApi = false
+            receiptApiConfigured = null
+            return@LaunchedEffect
+        }
         receiptApiConfigured = try { app.cloud.receiptApiConfigured() }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { null }
@@ -195,7 +199,9 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (page) {
                 "cloud" -> SupabasePanel(fixedLogout = signedIn && me != null)
-                "admin" -> if (isAdmin) SupabasePanel(adminOnly = true, adminSection = adminSection, onAdminSection = { adminSection = it })
+                "admin" -> if (isAdmin) SupabasePanel(adminOnly = true, adminSection = adminSection, onAdminSection = {
+                    if (it == 5) showReceiptApi = true else adminSection = it
+                })
                 else -> {
                     if (signedIn) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(UiMetrics.cardRadius)).background(p.card)
                         .clickable(role = Role.Button, onClick = { page = "cloud" }).padding(16.dp),
@@ -223,9 +229,6 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
                         searchOptions.defaultSource().label, { showCatalogSearch = true })
                     ProfileMenuRow(R.drawable.ic_download_update, "Обновления приложения",
                         "Версия ${installedVersion.name}", { activity?.openUpdates() })
-                    if (isAdmin) ProfileMenuRow(R.drawable.ic_receipt, "API проверки чека",
-                        if (receiptApiConfigured == true) "Подключено" else if (receiptApiConfigured == false) "Не настроено" else "Настройки подключения",
-                        { showReceiptApi = true })
                     FreshCutSectionTitle("Данные", Modifier.padding(top = 8.dp))
                     if (isAdmin) ProfileMenuRow(R.drawable.ic_shield, "Администрирование", "", { page = "admin" })
                     ProfileMenuRow(R.drawable.ic_archive, "Резервная копия", if (restoreAvailable) "Сохранить или восстановить" else "Экспорт локальных данных", { showBackup = true })
@@ -275,7 +278,7 @@ fun SyncScreen(profile: Profile?, onRename: () -> Unit, addressRequest: Int, onA
         confirmButton = null,
     )
 
-    if (showReceiptApi && isAdmin) ReceiptApiSettingsSheet(receiptApiConfigured == true,
+    if (showReceiptApi && isAdmin && page == "admin") ReceiptApiSettingsSheet(receiptApiConfigured == true,
         onDismiss = { showReceiptApi = false },
         onOpenService = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://proverkacheka.com/"))) } },
         onSave = { token -> app.cloud.setReceiptApiToken(token); receiptApiConfigured = true },

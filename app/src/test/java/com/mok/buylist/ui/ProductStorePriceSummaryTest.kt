@@ -58,6 +58,23 @@ class ProductStorePriceSummaryTest {
         assertEquals(listOf(ProductPricePoint(at, 13500L, "store-a", true, "catalog:store-a")), points)
     }
 
+    @Test fun catalogPriceLabelsDistinguishStoredOfferFromLentaOverrideAndPurchase() {
+        val lentaId = com.mok.buylist.data.lentaStoreId()
+        val magnitId = com.mok.buylist.data.stableStoreId("Магнит")
+        val key = "custom:" + com.mok.buylist.data.magnitCatalogId("123")
+        val shops = stores + ShoppingStore(magnitId, "Магнит", updatedAt = 1L)
+        val rows = productShopPrices(key, shops,
+            listOf(StoreProduct(magnitId, key, 13499L, updatedAt = 200L),
+                StoreProduct(lentaId, key, 13999L, updatedAt = 201L)),
+            listOf(receipt(key, "store-a", 11999L, 100L), receipt(key, "store-b", null, 100L)))
+        assertEquals(ProductShopPriceSource.CATALOG, rows.first { it.storeId == magnitId }.source)
+        assertEquals(false, rows.first { it.storeId == magnitId }.manual)
+        assertEquals(ProductShopPriceSource.LENTA_OVERRIDE, rows.first { it.storeId == lentaId }.source)
+        assertEquals(true, rows.first { it.storeId == lentaId }.manual)
+        assertEquals(ProductShopPriceSource.PURCHASE, rows.first { it.storeId == "store-a" }.source)
+        assertEquals(ProductShopPriceSource.UNKNOWN, rows.first { it.storeId == "store-b" }.source)
+    }
+
     @Test fun selectedStoreWinsOverLentaIdentityAndUnknownPriceDoesNotBorrowOtherOffer() {
         val lenta = com.mok.buylist.data.lentaStoreId()
         val prices = listOf(ProductShopPrice(lenta, "Лента", 12900L),

@@ -118,7 +118,8 @@
       "archive"
     ],
     "ReceiptApiSettingsSheet.kt": [
-      "profile"
+      "profile",
+      "groups"
     ],
     "ArchiveBuyers.kt": [
       "archive",
@@ -601,6 +602,18 @@
       ],
       "ProductPricePoint": [
         "product-detail"
+      ]
+    },
+    "AdminDashboard.kt": {
+      "AdminDashboard": [
+        "administration",
+        "profile-admin-receipt-api"
+      ]
+    },
+    "ReceiptApiSettingsSheet.kt": {
+      "ReceiptApiSettingsSheet": [
+        "profile-admin-receipt-api",
+        "administration"
       ]
     }
   },

@@ -3,6 +3,14 @@ package com.mok.buylist.ui
 import com.mok.buylist.data.ShoppingStore
 import com.mok.buylist.data.StoreProduct
 
+/** Сохранённая цена магазина не означает, что пользователь ввёл её вручную. */
+internal enum class ProductShopPriceSource(val label: String) {
+    CATALOG("Цена каталога"),
+    LENTA_OVERRIDE("Ручная цена"),
+    PURCHASE("Последняя покупка"),
+    UNKNOWN("Цена не указана"),
+}
+
 /** One price per store, with explicit catalog prices preferred over receipts. */
 internal data class ProductShopPrice(
     val storeId: String,
@@ -11,6 +19,7 @@ internal data class ProductShopPrice(
     val manual: Boolean = false,
     // Null means the displayed price is only a historical purchase fallback.
     val catalogPriceAt: Long? = null,
+    val source: ProductShopPriceSource = ProductShopPriceSource.UNKNOWN,
 )
 
 /**
@@ -76,9 +85,18 @@ internal class ProductShopPriceIndex(
                 storefrontPrice != null -> lenta?.fetchedAt?.takeIf { it > 0L }
                 else -> null
             }
+            // Только Лента имеет отдельное ручное переопределение цены витрины.
+            // У остальных магазинов происхождение сохранённой цены пока не записывается.
+            val source = when {
+                explicitPrice != null && storeId == lentaId -> ProductShopPriceSource.LENTA_OVERRIDE
+                explicitPrice != null || storefrontPrice != null -> ProductShopPriceSource.CATALOG
+                paid[storeId] != null -> ProductShopPriceSource.PURCHASE
+                else -> ProductShopPriceSource.UNKNOWN
+            }
             ProductShopPrice(storeId, storesById[storeId]?.name ?: if (storeId == lentaId) "Лента" else "Магазин",
                 explicitPrice ?: storefrontPrice ?: paid[storeId],
-                manual = explicitPrice != null, catalogPriceAt = catalogPriceAt)
+                manual = source == ProductShopPriceSource.LENTA_OVERRIDE, catalogPriceAt = catalogPriceAt,
+                source = source)
         }.sortedWith(compareBy<ProductShopPrice> { it.priceKopecks == null }
             .thenBy { it.priceKopecks ?: Long.MAX_VALUE }
             .thenBy { it.storeName.lowercase() })

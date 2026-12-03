@@ -524,7 +524,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val back: () -> Unit = { if (detailTab != 0) detailTab = 0 else onBack() }
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().background(p.background)) {
-        SubScreenHeader("Информация о товаре", back, titleFontSize = 23.sp) {
+        SubScreenHeader("О товаре", back, titleFontSize = 23.sp) {
             if (product != null) {
                 FreshCutToolbarAction(R.drawable.ic_edit, "Изменить цену Ленты", {
                     linkedStore = stores.firstOrNull { it.id == com.mok.buylist.data.lentaStoreId() }
@@ -675,10 +675,11 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                     val editable = true
                     val attached = storeLinks.any { !it.deleted && it.storeId == shopPrice.storeId &&
                         (identities[it.productKey] ?: it.productKey) == sharedKey }
-                    val updateAt = storeLinks.filter { !it.deleted && it.storeId == shopPrice.storeId &&
-                        (identities[it.productKey] ?: it.productKey) == sharedKey }.maxOfOrNull { it.updatedAt }
                     val purchaseAt = rows.filter { it.storeId == shopPrice.storeId && it.unitPrice != null }.maxOfOrNull { it.at }
-                    val date = (updateAt ?: purchaseAt)?.let { formatter.format(Instant.ofEpochMilli(it).atZone(zone)) }
+                    val date = purchaseAt?.let { formatter.format(Instant.ofEpochMilli(it).atZone(zone)) }
+                    val priceLabel = if (shopPrice.source == ProductShopPriceSource.PURCHASE)
+                        date?.let { "Покупка от $it" } ?: shopPrice.source.label
+                    else shopPrice.source.label
                     var menu by remember { mutableStateOf(false) }
                     fun editPrice() {
                         linkedStore = stores.firstOrNull { it.id == shopPrice.storeId }
@@ -686,7 +687,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                         linkError = null; initialLink = linkedStore?.id to linkedPrice; editingStoreLink = true
                     }
                     FreshCutListRow(R.drawable.ic_store, shopPrice.storeName,
-                        if (shopPrice.manual) "Ручная цена" else date?.let { "Цена от $it" } ?: "Цена магазина",
+                        priceLabel,
                         value = shopPrice.priceKopecks?.let(::historyMoney) ?: "—",
                         onClick = { if (editable) editPrice() },
                         trailing = if (editable) ({

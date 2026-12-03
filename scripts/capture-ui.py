@@ -756,7 +756,7 @@ def capture_authenticated():
     if wants("administration", "admin-user"):
         start()
         tap("Профиль")
-        if route("administration", ("Администрирование",), ("Пользователи","Группы")):
+        if route("administration", ("Администрирование",), ("API проверки чека",)):
             if wants("admin-user") and tap("Пользователи"):
                 child("admin-user", ("Мария",), ("Роль","Доступ","Группы"))
                 back()
@@ -856,11 +856,18 @@ def capture_authenticated():
     capture_receipt_api_scenarios()
     if wants("profile-admin-receipt-api"):
         start()
-        if tap("Профиль") and wait_visible("API проверки чека"):
-            capture("profile-admin-receipt-api", ("API проверки чека",))
+        # Keep the existing capture key for the authenticated administrator's profile.
+        # The receipt API entry now belongs exclusively to the administration dashboard.
+        if tap("Профиль") and wait_visible("Администрирование") and not wait_visible("API проверки чека", attempts=1):
+            if tap_action("Администрирование") and tap_action("API проверки чека") and wait_visible("Открыть сервис"):
+                if not close_sheet():
+                    back()
+                back()
+                capture_exact("profile-admin-receipt-api", ("Профиль", "Администрирование"))
+            else:
+                fixture_failure("profile-admin-receipt-api", "Receipt API editor unavailable in administration")
         else:
-            records.append(dict(theme=theme, screen="profile-admin-receipt-api", status="not_reached",
-                                reason="Admin receipt API settings unavailable"))
+            fixture_failure("profile-admin-receipt-api", "Receipt API must not be exposed on the profile screen")
     if wants("statistics-populated", "stats-stores-populated", "stats-products-populated", "stats-trend-populated"):
         start()
         if route("statistics-populated", ("Статистика",), ("Что купили","Расходы за выбранный период")):

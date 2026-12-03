@@ -34,6 +34,7 @@ internal fun AdminDashboard(people: Int, groups: Int, lists: Int, onSelect: (Int
         AdminDestination("Списки", lists.toString(), R.drawable.ic_list_check),
         AdminDestination("MCP", "MCP", R.drawable.ic_sync, "Диагностика"),
         AdminDestination("Каталог", "Каталог", R.drawable.ic_store, "Магазины и товары"),
+        AdminDestination("API проверки чека", "API", R.drawable.ic_receipt, "Проверка чека"),
     )
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // На узком экране и при крупном шрифте используем одну колонку,
