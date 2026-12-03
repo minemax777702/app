@@ -241,7 +241,11 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     internal fun refreshMagnitProduct(productKey: String) {
         if (magnitPriceRefresh.value?.second == "Загрузка" || batchPriceRefresh.value?.running == true) return
         val target = catalogRedirects.value[productKey] ?: productKey
-        val product = customProducts.value.firstOrNull { com.mok.buylist.data.customKey(it.id) == target && !it.deleted } ?: return
+        val product = customProducts.value.firstOrNull { com.mok.buylist.data.customKey(it.id) == target && !it.deleted }
+        if (product == null) {
+            magnitPriceRefresh.value = target to "Товар Магнита не найден"
+            return
+        }
         magnitPriceRefresh.value = target to "Загрузка"
         viewModelScope.launch {
             val message = try {
@@ -249,7 +253,6 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { "Не удалось обновить цену Магнита" }
             magnitPriceRefresh.value = target to message
-            journal.notice(message)
         }
     }
 

@@ -125,6 +125,14 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
             viewModel.priceRefresh.value = null
         }
     }
+    val magnitRefresh by viewModel.magnitPriceRefresh.collectAsStateWithLifecycle()
+    LaunchedEffect(magnitRefresh) {
+        val result = magnitRefresh?.second
+        if (result != null && result != "Загрузка") {
+            activity?.notifyUser(result)
+            viewModel.magnitPriceRefresh.value = null
+        }
+    }
     val batch by viewModel.batchPriceRefresh.collectAsStateWithLifecycle()
     LaunchedEffect(batch) {
         val result = batch
