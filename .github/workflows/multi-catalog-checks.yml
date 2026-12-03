@@ -1,6 +1,12 @@
 name: Проверки Android и Supabase
 
 on:
+  push:
+    branches: [beta]
+    paths:
+      - 'supabase/migrations/**'
+      - 'scripts/prepare-capture-supabase.sh'
+      - 'scripts/seed-ui-supabase.py'
   pull_request:
     paths:
       - "app/**"
@@ -29,6 +35,7 @@ permissions:
 
 jobs:
   android:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -86,7 +93,7 @@ jobs:
           if-no-files-found: ignore
 
   supabase-capture-smoke:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -101,7 +108,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           required=false
-          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -E '^(scripts/(capture-supabase[^/]*|prepare-capture-supabase\.sh|seed-ui-supabase\.py)|\.github/workflows/figma-redesign-apk\.yml)$' >/dev/null; then
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            required=true
+          elif git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -E '^(supabase/migrations/|scripts/(capture-supabase[^/]*|prepare-capture-supabase\.sh|seed-ui-supabase\.py)|\.github/workflows/figma-redesign-apk\.yml)' >/dev/null; then
             required=true
           fi
           echo "required=$required" >> "$GITHUB_OUTPUT"
@@ -123,7 +132,7 @@ jobs:
             fi
           done < <(awk '$1 == "full" {print $2}' scripts/capture-supabase-images.txt)
       - name: Verify PostgreSQL archive round trip
-        if: steps.scope.outputs.required == 'true'
+        if: steps.scope.outputs.required == 'true' && github.event_name == 'pull_request'
         run: |
           set -euo pipefail
           postgres="$(awk '$1 == "core" && $2 ~ /\/postgres:/ {print $2}' scripts/capture-supabase-images.txt)"
