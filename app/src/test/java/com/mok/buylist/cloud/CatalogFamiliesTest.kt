@@ -13,6 +13,21 @@ class CatalogFamiliesTest {
         assertEquals(server, decodeCatalogFamilies(Json.parseToJsonElement(encodeCatalogFamilies(server)).jsonObject))
     }
 
+    @Test fun legacyGroupsAreQueuedOnceAndNeverOverrideExclusions() {
+        val old = mapOf("family:a" to setOf("a","b"), "family:b" to setOf("c","d"),
+            "family:c" to setOf("e","f"), "family:d" to setOf("g","h"))
+        val available = setOf("a","b","c","d","e","f","g")
+        val server = CatalogFamilyState(12, mapOf("family:server" to setOf("e","f")), setOf("c"))
+        val plan = planLegacyFamilyImport(old, available, emptySet(), server, emptyList(), emptySet())
+        assertEquals(listOf(setOf("a","b")), plan.pending)
+        assertEquals(3, plan.processed.size)
+        val later = planLegacyFamilyImport(old, available, emptySet(), CatalogFamilyState(13),
+            emptyList(), plan.processed)
+        assertTrue(later.pending.isEmpty())
+        val recovered = planLegacyFamilyImport(old, available + "h", emptySet(), server, emptyList(), plan.processed)
+        assertEquals(listOf(setOf("g","h")), recovered.pending)
+    }
+
     @Test fun pendingUnionIsStableAndQueueRoundTrips() {
         val pending = listOf(setOf("a","b"), setOf("b","c"))
         assertEquals(pending, decodePendingFamilies(encodePendingFamilies(pending)))

@@ -147,10 +147,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         return CatalogFamilyAccountState(uid, server, pending)
     }
 
-    private fun publishFamilies(state: CatalogFamilyAccountState) {
+    private fun publishFamilies(state: CatalogFamilyAccountState, imported: Set<String>? = null) {
         if (account != state.account) return
         val editor = prefs.edit().putString("catalog_family_pending:${state.account}", encodePendingFamilies(state.pending))
         state.server?.let { editor.putString("catalog_families:${state.account}", encodeCatalogFamilies(it)) }
+        if (imported != null) editor.putString("legacy_family_owner", state.account)
+            .putStringSet("legacy_family_imported", imported)
         check(editor.commit()) { "Не удалось сохранить варианты товаров" }
         _catalogFamilies.value = state
     }
@@ -190,12 +192,32 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val current = synchronized(familyLock) {
             _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
         }
-        val knownRevision = catalogMemory?.takeIf { it.first == uid }?.second?.revision
-        if (current.pending.isEmpty() && knownRevision != null && current.server?.revision == knownRevision) return
+        val known = catalogMemory?.takeIf { it.first == uid }?.second
+        val knownRevision = known?.revision
+        val owner = prefs.getString("legacy_family_owner", null) ?: prefs.getString("guest_owner", null)
+        val legacy = com.mok.buylist.ui.ProductFamilyPreferences(context)
+        val oldGroups = if (owner == null || owner == uid) legacy.read() else emptyMap()
+        val oldExcluded = legacy.readExcluded()
+        val imported = prefs.getStringSet("legacy_family_imported", emptySet()).orEmpty().toSet()
+        val available = known?.snapshot()?.let { snapshot ->
+            (snapshot.products.filter { it.isWeighted != true }.map { "lenta:${it.id}" } +
+                snapshot.customProducts.filter { !it.deleted && !it.isWeighted }.map { "custom:${it.id}" }).toSet()
+        }.orEmpty()
+        val planned = current.server?.let { planLegacyFamilyImport(oldGroups, available, oldExcluded, it, current.pending, imported) }
+        if (current.pending.isEmpty() && knownRevision != null && current.server?.revision == knownRevision &&
+            planned?.pending == current.pending && planned?.processed == imported) return
         try {
             var server = decodeCatalogFamilies(Json.parseToJsonElement(sessionRpc("read_catalog_families")).jsonObject)
+            check(authenticated(uid))
+            val sending = synchronized(familyLock) {
+                val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+                val plan = planLegacyFamilyImport(oldGroups, available, oldExcluded, server, latest.pending, imported)
+                val next = latest.copy(server = server, pending = plan.pending)
+                publishFamilies(next, plan.processed.takeIf { it != imported })
+                next.pending
+            }
             var issue: String? = null
-            for (members in current.pending) {
+            for (members in sending) {
                 check(authenticated(uid))
                 val reply = familyRpc("confirm", members)
                 server = decodeCatalogFamilies(reply)

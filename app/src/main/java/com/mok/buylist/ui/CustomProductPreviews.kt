@@ -27,12 +27,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayOutputStream
 import java.io.File
 
 /** Local files are independent from purchases; API errors never prevent adding a product. */
 internal object CustomProductPreviews {
     private val revisions = mutableStateMapOf<String, Int>()
+    private val previewLoads = Semaphore(2)
+    private val previewAttempts = LinkedHashMap<String, Long>()
     fun version(id: String): Int = revisions[id] ?: 0
     private fun file(context: Context, id: String,
         namespace: String = (context.applicationContext as com.mok.buylist.ShoppingApp).workspaceNamespace): File {
@@ -98,6 +103,35 @@ internal object CustomProductPreviews {
         }
     }
 
+    /** Fetch a missing catalogue image only for a verified provider article.
+     * User-selected photos are never replaced. Requests are bounded and
+     * independent from prices, and a failed lookup is throttled. */
+    suspend fun ensureMagnitPreview(context: Context, id: String, article: String, name: String, namespace: String) {
+        val app = context.applicationContext as com.mok.buylist.ShoppingApp
+        val attempt = "$namespace:$id:$article"
+        previewLoads.withPermit {
+            if (app.workspaceNamespace != namespace || withContext(Dispatchers.IO) { file(context, id, namespace).exists() })
+                return@withPermit
+            val now = android.os.SystemClock.elapsedRealtime()
+            synchronized(previewAttempts) {
+                val last = previewAttempts[attempt]
+                if (last != null && now - last < 300_000L) return@withPermit
+                previewAttempts[attempt] = now
+                while (previewAttempts.size > 512) previewAttempts.remove(previewAttempts.keys.first())
+            }
+            try {
+                withTimeoutOrNull(30_000L) {
+                    val remote = app.magnitCatalog.preview(article, name)
+                    if (remote != null && remote.externalId == article)
+                        setFromMagnit(context, id, remote.image, namespace)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                synchronized(previewAttempts) { previewAttempts.remove(attempt) }
+                throw e
+            } catch (_: Exception) { /* Keep the placeholder; image failure must not block the card. */ }
+        }
+    }
+
     suspend fun setFromUri(context: Context, id: String, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         val bytes = runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -119,16 +153,34 @@ internal object CustomProductPreviews {
 }
 
 @Composable
-internal fun CustomProductImage(productId: String, modifier: Modifier = Modifier) {
+internal fun CustomProductImage(productId: String, modifier: Modifier = Modifier,
+    magnitArticle: String? = null, productName: String = "") {
     val context = LocalContext.current
     val p = LocalPalette.current
+    val namespace = (context.applicationContext as com.mok.buylist.ShoppingApp).workspaceNamespace
     val version = CustomProductPreviews.version(productId)
-    val bitmap = remember(productId, version) { CustomProductPreviews.image(context, productId) }
+    val bitmap = remember(productId, version, namespace) { CustomProductPreviews.image(context, productId) }
+    LaunchedEffect(productId, namespace, magnitArticle, bitmap == null) {
+        if (bitmap == null && magnitArticle != null &&
+            productId.matches(Regex("[0-9a-fA-F-]{36}"))) {
+            CustomProductPreviews.ensureMagnitPreview(context, productId, magnitArticle, productName, namespace)
+        }
+    }
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(p.field), contentAlignment = Alignment.Center) {
         if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         else Icon(painterResource(R.drawable.ic_product_placeholder), null, tint = p.iconMuted,
             modifier = Modifier.fillMaxSize(0.5f))
     }
+}
+
+/** Shared identity artwork for catalogue cards, administration and family selection. */
+@Composable
+internal fun CatalogIdentityArtwork(key: String, name: String, imageUrl: String, magnitArticle: String?,
+    modifier: Modifier = Modifier) {
+    if (key.startsWith("custom:")) {
+        val id = key.removePrefix("custom:")
+        CustomProductImage(id, modifier, magnitArticle ?: com.mok.buylist.data.magnitExternalId(id), name)
+    } else LentaImage(imageUrl, modifier)
 }
 
 @Composable

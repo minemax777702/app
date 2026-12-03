@@ -20,11 +20,16 @@ internal data class FamilySelectionProduct(
     val barcodes: Set<String> = emptySet(),
     val stores: String = "",
     val price: String? = null,
+    val imageUrl: String = "",
+    val magnitArticle: String? = null,
+    val priceKopecks: Long? = null,
 )
 
 internal data class FamilySelectionEntry(val key: String, val products: List<FamilySelectionProduct>) {
     val members: Set<String> = products.mapTo(HashSet()) { it.key }
-    val title: String = if (products.size > 1) productFamilyDisplayName(products.minBy { it.name.length }.name)
+    val representative = products.minWith(compareBy<FamilySelectionProduct> { it.priceKopecks == null }
+        .thenBy { it.priceKopecks ?: Long.MAX_VALUE }.thenBy { it.key })
+    val title: String = if (products.size > 1) productFamilyDisplayName(representative.name)
         else products.single().name
     val subtitle: String = if (products.size > 1) "Вариантов: ${products.size}"
         else listOf(products.single().pack, products.single().stores).filter { it.isNotBlank() }.distinct().joinToString(" · ")
@@ -72,7 +77,6 @@ internal fun ManualProductFamilySheet(
 ) {
     val p = LocalPalette.current
     val entries = remember(products, groups, excluded) { familySelectionEntries(products, groups, excluded) }
-    val initial = remember(initialMembers, groups) { expandedFamilySelection(groups, initialMembers) }
     var selected by remember(initialMembers) { mutableStateOf(initialMembers) }
     var query by rememberSaveable { mutableStateOf("") }
     var issue by remember { mutableStateOf<String?>(null) }
@@ -103,6 +107,10 @@ internal fun ManualProductFamilySheet(
                 else entry.subtitle
                 FreshCutListRow(R.drawable.ic_package, entry.title, details,
                     value = entry.products.singleOrNull()?.price, selected = checked, showChevron = false,
+                    leading = { entry.representative.let { product ->
+                        CatalogIdentityArtwork(product.key, product.name, product.imageUrl, product.magnitArticle,
+                            Modifier.size(UiMetrics.touchTarget))
+                    } },
                     onClick = {
                         issue = null
                         val next = if (checked) expanded - entry.members else expanded + entry.members

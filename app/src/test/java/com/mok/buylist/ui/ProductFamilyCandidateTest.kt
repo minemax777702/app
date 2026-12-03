@@ -101,6 +101,15 @@ class ProductFamilyCandidateTest {
             productFamilyCandidate("Шоколадный батончик MARS 90г"))
     }
 
+    @Test fun selectionCoverUsesCheapestKnownProductImage() {
+        val expensive = FamilySelectionProduct("lenta:1", "Товар 80г", "80г", false,
+            imageUrl = "https://cdn.api.lenta.com/expensive", priceKopecks = 11999L)
+        val cheap = expensive.copy(key = "lenta:2", imageUrl = "https://cdn.api.lenta.com/cheap", priceKopecks = 8999L)
+        val group = familySelectionEntries(listOf(expensive, cheap), mapOf("family:a" to setOf(expensive.key, cheap.key)), emptySet()).single()
+        assertEquals(cheap.key, group.representative.key)
+        assertEquals(cheap.imageUrl, group.representative.imageUrl)
+    }
+
     @Test fun manualSelectionNeverSplitsExistingGroupsOrIncludesExcludedProducts() {
         fun row(key: String, weighted: Boolean = false) = FamilySelectionProduct(key, key, "", weighted)
         val groups = mapOf("family:1" to setOf("a", "b"), "family:2" to setOf("c", "d"))

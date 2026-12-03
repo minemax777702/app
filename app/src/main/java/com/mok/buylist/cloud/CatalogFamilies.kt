@@ -51,3 +51,33 @@ internal fun encodePendingFamilies(pending: List<Set<String>>): String =
 internal fun decodePendingFamilies(raw: String): List<Set<String>> =
     Json.parseToJsonElement(raw).jsonArray.map { row -> row.jsonArray.map { it.jsonPrimitive.content }.toSet() }
         .filter { it.size in 2..100 }.distinct()
+
+/** Old device-wide groups are considered once, without reapplying local admin
+ * exclusions. Missing products remain in the legacy store until available.
+ * A server exclusion or a previous acknowledgement always wins. */
+internal data class LegacyFamilyImport(val pending: List<Set<String>>, val processed: Set<String>)
+
+internal fun planLegacyFamilyImport(
+    groups: Map<String, Set<String>>,
+    available: Set<String>,
+    localExcluded: Set<String>,
+    server: CatalogFamilyState,
+    pending: List<Set<String>>,
+    processed: Set<String>,
+): LegacyFamilyImport {
+    val next = pending.toMutableList()
+    val done = processed.toMutableSet()
+    for ((key, members) in groups.toSortedMap()) {
+        val fingerprint = catalogPayloadDigest(key + "|" + members.sorted().joinToString("|"))
+        if (fingerprint in done) continue
+        if (members.size !in 2..100 || members.any { it in server.excluded || it in localExcluded } ||
+            server.groups.values.any { it.containsAll(members) } || next.any { it.containsAll(members) }) {
+            done += fingerprint
+            continue
+        }
+        if (!available.containsAll(members) || next.size >= 100) continue
+        next += members
+        done += fingerprint
+    }
+    return LegacyFamilyImport(next, done)
+}

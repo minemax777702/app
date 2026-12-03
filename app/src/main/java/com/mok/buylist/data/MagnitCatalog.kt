@@ -123,6 +123,14 @@ internal class MagnitCatalog {
         val text = query.trim()
         require(text.length in 2..200 && offset >= 0)
         if (isBarcodeSearch(text)) return MagnitSearchPage(emptyList(), false)
+        return cachedPage(text, offset)
+    }
+
+    /** Preview lookup is article-verified, but may reuse recent search pages. */
+    suspend fun preview(externalId: String, name: String): MagnitProduct? =
+        findMagnitRefreshProduct(externalId, name, ::cachedPage)
+
+    private suspend fun cachedPage(text: String, offset: Int): MagnitSearchPage {
         val key = Key(text.lowercase(java.util.Locale.ROOT), offset)
         return mutex.withLock {
             val now = System.nanoTime()

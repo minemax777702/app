@@ -57,12 +57,20 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     }
     val data = directory
     FreshCutTabs(listOf("Продавцы", "Дубликаты", "Товары", "Варианты"), tab, { tab = it; query = "" })
-    ProductSearch(query, { query = it.take(200) }, hint = when (tab) {
-        0 -> "Поиск продавцов"
-        1 -> "Поиск дубликатов"
-        2 -> "Поиск товаров"
-        else -> "Поиск вариантов"
-    })
+    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+        ProductSearch(query, { query = it.take(200) }, Modifier.weight(1f), hint = when (tab) {
+            0 -> "Поиск продавцов"
+            1 -> "Поиск дубликатов"
+            2 -> "Поиск товаров"
+            else -> "Поиск вариантов"
+        })
+        if (tab == 3) FreshCutToolbarAction(R.drawable.ic_plus, "Создать группу",
+            { manualFamilyMembers = emptySet() },
+            enabled = !busy && data?.products.orEmpty().count {
+                it.weighted != true && it.key !in families?.excluded.orEmpty()
+            } >= 2)
+    }
     FreshCutSecondaryButton(if (busy) "Загрузка…" else "Обновить", { perform { reload() } }, enabled = !busy)
     SheetFormError(issue)
     if (data == null) {
@@ -96,23 +104,22 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         rows.take(limit).forEach { product ->
             FreshCutListRow(R.drawable.ic_package, product.name,
                 if (product.lockedFields.isEmpty()) "Редактировать карточку" else "Есть исправления администратора",
-                onClick = { if (!busy) { issue = null; cardEditor = product } })
+                onClick = { if (!busy) { issue = null; cardEditor = product } },
+                leading = { AdminCatalogArtwork(product) })
         }
         if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_package, "Товары не найдены", fillAvailable = false, compact = true)
         if (rows.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
     } else if (tab == 3) {
-        FreshCutCreateAction("Создать группу", { manualFamilyMembers = emptySet() },
-            enabled = !busy && data.products.count { it.weighted != true && it.key !in families?.excluded.orEmpty() } >= 2)
         val names = data.products.associateBy { it.key }
         val groups = families?.groups.orEmpty().entries.filter { (_, members) ->
             members.any { names[it]?.name?.contains(query.trim(), true) == true }
         }
         groups.take(limit).forEach { (key, members) ->
-            val title = members.mapNotNull { names[it]?.name }.sorted().firstOrNull()
-                ?.let(::productFamilyDisplayName) ?: "Варианты товара"
+            val representative = adminFamilyRepresentative(members.mapNotNull(names::get))
+            val title = representative?.name?.let(::productFamilyDisplayName) ?: "Варианты товара"
             FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${members.size}", onClick = {
                 if (!busy) selectedFamily = key
-            })
+            }, leading = { representative?.let { AdminCatalogArtwork(it) } ?: LentaImage("", Modifier.size(UiMetrics.touchTarget)) })
         }
         if (groups.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
         val suggested = remember(data.products, families, query) {
@@ -126,10 +133,11 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         if (suggested.isNotEmpty()) {
             FreshCutSectionTitle("Предложения")
             suggested.take(limit).forEach { variants ->
-                val title = productFamilyDisplayName(variants.minBy { it.name.length }.name)
+                val representative = adminFamilyRepresentative(variants) ?: return@forEach
+                val title = productFamilyDisplayName(representative.name)
                 FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${variants.size}", onClick = {
                     if (!busy) manualFamilyMembers = variants.mapTo(HashSet()) { it.key }
-                })
+                }, leading = { AdminCatalogArtwork(representative) })
             }
             if (suggested.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
         }
@@ -140,7 +148,8 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         if (excluded.isNotEmpty()) {
             FreshCutSectionTitle("Исключённые варианты")
             excluded.take(limit).forEach { row ->
-                FreshCutListRow(R.drawable.ic_package, row.name, "Исключён из группировки", showChevron = false)
+                FreshCutListRow(R.drawable.ic_package, row.name, "Исключён из группировки", showChevron = false,
+                    leading = { AdminCatalogArtwork(row) })
             }
             FreshCutSecondaryButton("Вернуть исключённые варианты", {
                 perform { cloud.adminMutateFamily("restore"); reload() }
@@ -162,7 +171,9 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     }
     manualFamilyMembers?.let { initial ->
         val manualProducts = remember(data.products) {
-            data.products.map { row -> FamilySelectionProduct(row.key, row.name, row.pack, row.weighted == true, row.barcodes) }
+            data.products.map { row -> FamilySelectionProduct(row.key, row.name, row.pack, row.weighted == true,
+                row.barcodes, row.storeNames.joinToString(" · "), row.priceKopecks?.let(::formatUiMoney),
+                row.imageUrl, row.magnitArticle, row.priceKopecks) }
         }
         androidx.compose.runtime.key(uid, initial) {
             ManualProductFamilySheet(manualProducts, families?.groups.orEmpty(), families?.excluded.orEmpty(), initial,
@@ -187,6 +198,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                         }, enabled = !busy)
                         members.mapNotNull { key -> data.products.firstOrNull { it.key == key } }.sortedBy { it.name }.forEach { row ->
                             FreshCutListRow(R.drawable.ic_package, row.name, row.pack, showChevron = false,
+                                leading = { AdminCatalogArtwork(row) },
                                 trailing = {
                                     if (familyKey in familyState?.server?.groups.orEmpty()) FreshCutToolbarAction(R.drawable.ic_trash, "Исключить из группы", {
                                         perform { cloud.adminMutateFamily("exclude", setOf(row.key)); reload(); selectedFamily = null }
@@ -366,4 +378,10 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                 })
             })
     }
+}
+
+@Composable
+private fun AdminCatalogArtwork(product: CatalogAdminProduct) {
+    CatalogIdentityArtwork(product.key, product.name, product.imageUrl, product.magnitArticle,
+        Modifier.size(UiMetrics.touchTarget))
 }

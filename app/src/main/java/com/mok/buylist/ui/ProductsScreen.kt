@@ -161,11 +161,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             cloud.signal()
         }
     }
-    // Keep old local groups visible until the first server family snapshot.
-    val confirmedFamilies = if (!cloudEnabled) localFamilies else if (cloudFamilies?.server == null)
-        localFamilies + cloudFamilies?.visible?.groups.orEmpty() else cloudFamilies.visible.groups
-    val excludedFamilyMembers = if (!cloudEnabled || cloudFamilies?.server == null) localExcluded
-        else cloudFamilies.visible.excluded
+    // Guest families are imported by the account sync, not by opening this screen.
+    val confirmedFamilies = if (!signedIn) localFamilies else cloudFamilies?.visible?.groups.orEmpty()
+    val excludedFamilyMembers = if (!signedIn) localExcluded else cloudFamilies?.visible?.excluded.orEmpty()
     var familyBusy by remember { mutableStateOf(false) }
     fun performFamilyAdmin(action: String, members: Set<String> = emptySet(), family: String? = null, onSuccess: () -> Unit = {}) {
         if (familyBusy || !canExcludeNow()) return
@@ -180,12 +178,6 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             finally { familyBusy = false }
         }
     }
-    val legacyImportGroups = if (cloudEnabled) localFamilies.values.filter { members ->
-        members.none(excludedFamilyMembers::contains) &&
-            cloudFamilies?.visible?.groups.orEmpty().values.none { it.containsAll(members) }
-    } else emptyList()
-    val legacyExclusions = if (canExclude && cloudFamilies?.server != null)
-        localExcluded - cloudFamilies.visible.excluded else emptySet()
     // Поиск во вкладке вариантов фильтрует целые семейства, а не их отдельные SKU.
     // Это сохраняет все фасовки даже при запросе по одному названию или штрихкоду.
     val familyCatalogRows = remember(products, customProducts, priceIndex, address) {
@@ -230,7 +222,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         }
         return null
     }
-    val manualProducts = remember(familyCatalogRows, priceIndex, barcodeRows, customBarcodeRows) {
+    val manualProducts = remember(familyCatalogRows, priceIndex, barcodeRows, customBarcodeRows, catalogRedirects) {
         familyCatalogRows.mapNotNull { row ->
             val custom = row.custom
             val lenta = row.lenta
@@ -242,7 +234,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 custom?.isWeighted == true || lenta?.isWeighted == true,
                 codes.filter { it.isNotBlank() }.toSet(),
                 priceIndex.prices(row.key).map { it.storeName }.distinct().joinToString(" · "),
-                row.price?.let(::formatUiMoney))
+                row.price?.let(::formatUiMoney), lenta?.image.orEmpty(),
+                com.mok.buylist.data.magnitArticleForProduct(row.key, catalogRedirects), row.price)
         }
     }
     val familyRows = selectedFamily?.let { confirmedRows[it] ?: familyCandidates[it] }.orEmpty()
@@ -252,8 +245,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         performFamilyAdmin("exclude", setOf(row.key)) { selectedFamily = null }
     }
     Column(Modifier.fillMaxSize().background(p.background)) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = UiMetrics.screenInset, end = UiMetrics.screenInset, top = UiMetrics.gap),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
             ProductSearch(query, {
                 if (query.trim() != it.trim()) scope.launch { catalogListState.scrollToItem(0) }
                 query = it
@@ -276,6 +269,10 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     }
                 }
             })
+            if (variantsOnly) FreshCutToolbarAction(R.drawable.ic_plus, "Создать группу",
+                { manualFamilyMembers = emptySet() },
+                enabled = !familyBusy && (!signedIn || uid != null) &&
+                    manualProducts.count { !it.weighted && it.key !in excludedFamilyMembers } >= 2)
         }
         if (!variantsOnly && (products.isNotEmpty() || customProducts.any { !it.deleted && com.mok.buylist.data.magnitArticleForProduct("custom:" + it.id, catalogRedirects) != null })) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -297,38 +294,12 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         }
         if (variantsOnly) {
-            FreshCutCreateAction("Создать группу", { manualFamilyMembers = emptySet() },
-                modifier = Modifier.padding(horizontal = 20.dp),
-                enabled = !familyBusy && manualProducts.count { !it.weighted && it.key !in excludedFamilyMembers } >= 2)
             if (cloudEnabled) {
                 cloudFamilies?.issue?.let {
                     Text(it, color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
                 }
                 if ((cloudFamilies?.pending?.size ?: 0) > 0) Text("Ожидают синхронизации: ${cloudFamilies?.pending?.size ?: 0}",
                     color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
-                if (legacyExclusions.isNotEmpty()) TextButton(enabled = !familyBusy, onClick = {
-                    familyBusy = true
-                    scope.launch {
-                        var count = 0
-                        try {
-                            for (member in legacyExclusions) {
-                                if (!canExcludeNow()) break
-                                cloud.adminMutateFamily("exclude", setOf(member))
-                                count++
-                            }
-                            activity?.notifyUser("Перенесено исключений: $count")
-                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (_: Exception) { activity?.notifyUser("Перенесено исключений: $count. Проверьте подключение и наличие товаров.") }
-                        finally { familyBusy = false }
-                    }
-                }, modifier = Modifier.padding(horizontal = 20.dp)) { Text("Перенести локальные исключения") }
-                if (legacyImportGroups.isNotEmpty()) TextButton(
-                    onClick = {
-                        var accepted = 0
-                        legacyImportGroups.forEach { members -> if (cloud.queueCatalogFamily(members) == null) accepted++ }
-                        activity?.notifyUser("Отправлено групп: $accepted")
-                    }, modifier = Modifier.padding(horizontal = 20.dp)
-                ) { Text("Перенести локальные группы") }
             }
             when {
                 !catalogReady && catalogRows.isEmpty() -> FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
@@ -543,13 +514,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
 
 @Composable
 private fun CatalogProductArtwork(row: ProductSearchRow) {
-    val custom = row.custom
-    val lenta = row.lenta
-    when {
-        custom != null -> CustomProductImage(custom.id, Modifier.size(44.dp))
-        lenta != null -> LentaImage(lenta.image, Modifier.size(44.dp))
-        else -> Icon(painterResource(R.drawable.ic_package), null, Modifier.size(24.dp), tint = LocalPalette.current.text)
-    }
+    CatalogIdentityArtwork(row.key, row.custom?.name ?: row.lenta?.name.orEmpty(),
+        row.lenta?.image.orEmpty(), row.custom?.id?.let { com.mok.buylist.data.magnitExternalId(it) },
+        Modifier.size(44.dp))
 }
 
 @Composable

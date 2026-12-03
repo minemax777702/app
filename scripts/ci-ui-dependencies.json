@@ -58,7 +58,8 @@
       "catalog",
       "stores",
       "archive",
-      "stats"
+      "stats",
+      "groups"
     ],
     "ProductsScreen.kt": [
       "catalog",
@@ -319,6 +320,10 @@
     "ManualProductFamilySheet.kt": [
       "catalog",
       "groups"
+    ],
+    "CatalogAdminDirectory.kt": [
+      "catalog",
+      "groups"
     ]
   },
   "files": {
@@ -368,6 +373,36 @@
       "product-detail"
     ],
     "ManualProductFamilySheet.kt": [
+      "catalog",
+      "catalog-populated",
+      "admin-catalog-empty",
+      "admin-catalog-duplicates",
+      "admin-alias-create",
+      "admin-catalog",
+      "admin-catalog-duplicates-found",
+      "admin-alias-edit",
+      "admin-merge-stores",
+      "admin-merge-stores-conflict",
+      "admin-merge-products",
+      "admin-merge-products-preview",
+      "admin-merge-stores-preview",
+      "admin-merge-products-conflict"
+    ],
+    "CatalogAdminDirectory.kt": [
+      "admin-catalog-empty",
+      "admin-catalog-duplicates",
+      "admin-alias-create",
+      "admin-catalog",
+      "admin-catalog-duplicates-found",
+      "admin-alias-edit",
+      "admin-merge-stores",
+      "admin-merge-stores-conflict",
+      "admin-merge-products",
+      "admin-merge-products-preview",
+      "admin-merge-stores-preview",
+      "admin-merge-products-conflict"
+    ],
+    "CustomProductPreviews.kt": [
       "catalog",
       "catalog-populated",
       "admin-catalog-empty",
