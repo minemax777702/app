@@ -2,7 +2,6 @@ package com.mok.buylist.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -26,8 +25,8 @@ internal enum class ProductSort(val label: String) {
     DEFAULT("По умолчанию"),
     PRICE_ASC("Сначала дешевле"),
     PRICE_DESC("Сначала дороже"),
-    UNIT_ASC("Выгоднее за кг / л"),
-    UNIT_DESC("Дороже за кг / л"),
+    UNIT_ASC("За кг/л: дешевле"),
+    UNIT_DESC("За кг/л: дороже"),
 }
 
 internal enum class MeasureUnit(val label: String) { MASS("кг"), VOLUME("л") }
@@ -148,14 +147,7 @@ internal fun ProductSortMenu(sort: ProductSort, onSort: (ProductSort) -> Unit, m
         }
         AppDropdownMenu(expanded, { expanded = false }) {
             ProductSort.entries.forEach { option ->
-                AppDropdownMenuItem(text = {
-                    Column {
-                        Text(option.label, color = p.text)
-                        if (option == ProductSort.UNIT_ASC || option == ProductSort.UNIT_DESC) {
-                            Text("Сравнение: 1 л ≈ 1 кг", color = p.textSecondary, fontSize = 11.sp)
-                        }
-                    }
-                },
+                AppDropdownMenuItem(text = { Text(option.label, color = p.text) },
                     onClick = { expanded = false; onSort(option) },
                     trailingIcon = if (option == sort) { { Icon(painterResource(R.drawable.ic_check), "Выбрано", Modifier.size(20.dp)) } } else null)
             }
