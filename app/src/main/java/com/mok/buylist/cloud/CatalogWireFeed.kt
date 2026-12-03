@@ -13,6 +13,15 @@ internal data class CatalogRemote(val revision: Long, val rowsText: String) {
     val digest: String by lazy { catalogPayloadDigest(rowsText) }
     private val decoded: Snapshot by lazy { decodeRelationalCatalog(Json.parseToJsonElement(rowsText).jsonObject) }
     val manifest: JsonObject? by lazy { catalogRowsManifest(this) }
+    val cardProtection: com.mok.buylist.sync.CatalogCardProtection by lazy {
+        val fields = Json.parseToJsonElement(rowsText).jsonObject.getValue("products").jsonArray.mapNotNull { element ->
+            val row = element.jsonObject
+            val locked = row["admin_card_fields"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet().orEmpty()
+            if (locked.isEmpty() || row["deleted"]?.jsonPrimitive?.booleanOrNull == true) null
+            else row.getValue("product_key").jsonPrimitive.content to locked
+        }.toMap()
+        com.mok.buylist.sync.CatalogCardProtection(snapshot(), fields)
+    }
     fun snapshot(): Snapshot = decoded
 }
 

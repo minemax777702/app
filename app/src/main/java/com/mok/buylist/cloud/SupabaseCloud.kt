@@ -418,7 +418,23 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             com.mok.buylist.data.ShoppingStore(com.mok.buylist.data.lentaStoreId(), "Лента", updatedAt = 0))
             .sortedBy { it.name.lowercase() }
         return com.mok.buylist.data.CatalogAdminDirectory(stores, aliases.sortedBy { it.key },
-            com.mok.buylist.data.catalogDuplicateCandidates(snapshot))
+            com.mok.buylist.data.catalogDuplicateCandidates(snapshot),
+            com.mok.buylist.data.catalogAdminProducts(snapshot, remote.cardProtection.fields), remote.revision)
+    }
+
+    internal suspend fun adminSaveCatalogCard(expectedRevision: Long, productKey: String, patch: JsonObject) {
+        val uid = requireCatalogAdmin()
+        refreshMutex.withLock {
+            check(requireCatalogAdmin() == uid) { "Аккаунт изменился" }
+            val saved = sessionRpc("admin_save_catalog_card", buildJsonObject {
+                put("expected_revision", expectedRevision)
+                put("target_key", productKey)
+                put("patch", patch)
+            }).trim().toBooleanStrict()
+            check(saved) { "Каталог изменился. Обновите список товаров." }
+            check(requireCatalogAdmin() == uid)
+            signal()
+        }
     }
 
     suspend fun adminSaveStoreAlias(key: String, storeId: String, deleted: Boolean, expectedAt: String?) {
@@ -957,6 +973,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val revision = baseline.revision
             val rawRemote = baseline.snapshot()
             val serverRedirects = readCatalogRedirects(uid)
+            var cardProtection = baseline.cardProtection
             fun protect(snapshot: Snapshot) = com.mok.buylist.data.withServerCatalogRedirects(snapshot, serverRedirects)
             val remote = SharedCatalog.merge(Snapshot(), protect(rawRemote))
             var merged = SharedCatalog.merge(remote, protect(legacy))
@@ -965,7 +982,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 if (cache.userId == uid && cache.job.isActive)
                     merged = SharedCatalog.merge(merged, protect(cache.repository.exportSharedCatalog()))
             }
-            merged = SharedCatalog.merge(Snapshot(), protect(merged))
+            merged = protect(cardProtection.apply(SharedCatalog.merge(Snapshot(), protect(merged))))
             if (merged != rawRemote) {
                 markSyncChanges()
                 check(authenticated(uid))
@@ -981,7 +998,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                         val committed = readCatalogRemote(uid)
                         check(committed.revision > revision)
                         // A concurrent administrator merge may have updated the protected ledger.
-                        merged = SharedCatalog.merge(Snapshot(), protectedCatalog(committed, uid))
+                        cardProtection = committed.cardProtection
+                        merged = cardProtection.apply(SharedCatalog.merge(Snapshot(), protectedCatalog(committed, uid)))
                     }
                     else -> error("Unknown catalog commit response")
                 }
@@ -989,7 +1007,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             for (cache in replicas) {
                 check(authenticated(uid))
                 if (cache.userId == uid && cache.job.isActive)
-                    cache.repository.applySharedCatalog(merged, ::markSyncChanges)
+                    cache.repository.applyProtectedSharedCatalog(merged, cardProtection, ::markSyncChanges)
             }
             check(authenticated(uid))
             if (completed.isNotEmpty())

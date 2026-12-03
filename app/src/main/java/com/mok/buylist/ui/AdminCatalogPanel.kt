@@ -11,6 +11,7 @@ import com.mok.buylist.ui.theme.LocalPalette
 import com.mok.buylist.ui.theme.UiTextStyles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.*
 
 @Composable
 internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
@@ -26,6 +27,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     var editing by remember { mutableStateOf<StoreAliasEntry?>(null) }
     var merge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
     var productMerge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
+    var cardEditor by remember { mutableStateOf<CatalogAdminProduct?>(null) }
     suspend fun reload() {
         directory = cloud.adminCatalogDirectory()
     }
@@ -43,8 +45,12 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         perform { reload() }
     }
     val data = directory
-    FreshCutTabs(listOf("Продавцы", "Дубликаты"), tab, { tab = it; query = "" })
-    ProductSearch(query, { query = it.take(200) }, hint = if (tab == 0) "Поиск продавцов" else "Поиск дубликатов")
+    FreshCutTabs(listOf("Продавцы", "Дубликаты", "Товары"), tab, { tab = it; query = "" })
+    ProductSearch(query, { query = it.take(200) }, hint = when (tab) {
+        0 -> "Поиск продавцов"
+        1 -> "Поиск дубликатов"
+        else -> "Поиск товаров"
+    })
     FreshCutSecondaryButton(if (busy) "Загрузка…" else "Обновить", { perform { reload() } }, enabled = !busy)
     SheetFormError(issue)
     if (data == null) {
@@ -71,6 +77,17 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         }
         if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_store, "Соответствия не найдены", fillAvailable = false, compact = true)
         if (rows.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
+    } else if (tab == 2) {
+        val rows = data.products.filter { product ->
+            product.name.contains(query.trim(), true) || product.barcodes.any { it.contains(query.trim()) }
+        }
+        rows.take(limit).forEach { product ->
+            FreshCutListRow(R.drawable.ic_package, product.name,
+                if (product.lockedFields.isEmpty()) "Редактировать карточку" else "Есть исправления администратора",
+                onClick = { if (!busy) { issue = null; cardEditor = product } })
+        }
+        if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_package, "Товары не найдены", fillAvailable = false, compact = true)
+        if (rows.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
     } else {
         val rows = data.duplicates.filter { it.names.any { name -> name.contains(query.trim(), true) } }
         rows.take(limit).forEach { candidate ->
@@ -84,6 +101,56 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         }
         if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_package, "Дубликаты не найдены", fillAvailable = false, compact = true)
         if (rows.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
+    }
+    cardEditor?.let { product ->
+        var name by remember(product) { mutableStateOf(product.name) }
+        var pack by remember(product) { mutableStateOf(product.pack) }
+        var weighted by remember(product) { mutableStateOf(product.weighted) }
+        var barcodeText by remember(product) { mutableStateOf(product.barcodes.sorted().joinToString(" ")) }
+        val codes = barcodeText.split(Regex("[,;\\s]+")).filter { it.isNotBlank() }.toSet()
+        val valid = name.trim().isNotBlank() && (name == product.name || name.trim().length <= 200) &&
+            pack.length <= 200 && codes.size <= 100 && codes.all(::validProductBarcode)
+        val patch = buildJsonObject {
+            if (name.trim() != product.name) put("name", name.trim())
+            if (product.key.startsWith("lenta:") && pack.trim() != product.pack) put("pack", pack.trim())
+            if (weighted != product.weighted && weighted != null) put("weighted", weighted!!)
+            if (codes != product.barcodes) put("barcodes", JsonArray(codes.sorted().map(::JsonPrimitive)))
+        }
+        AppSheet(onDismissRequest = { cardEditor = null }, containerColor = p.sheet, required = busy,
+            hasUnsavedChanges = patch.isNotEmpty(), title = { SheetHeader("Редактировать товар") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                    SheetTextField(name, { name = it; issue = null }, "Название товара")
+                    if (product.key.startsWith("lenta:")) SheetTextField(pack, { pack = it; issue = null }, "Фасовка")
+                    FilterSelect("Тип товара", when (weighted) {
+                        true -> "Весовой"; false -> "Штучный"; null -> "Не указан"
+                    }, listOf("Штучный", "Весовой")) { weighted = it == 1 }
+                    SheetTextField(barcodeText, { barcodeText = it.take(1600); issue = null }, "Штрихкоды через пробел")
+                    if (weighted != product.weighted) Text("Проверьте единицы текущих цен после изменения типа продажи. История покупок не изменится.",
+                        color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    Text("Только изменённые поля получат приоритет администратора. Цены не блокируются.",
+                        color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    if (product.lockedFields.isNotEmpty() && patch.isEmpty()) {
+                        FreshCutSecondaryButton("Снять приоритет карточки", {
+                            perform {
+                                cloud.adminSaveCatalogCard(data.revision, product.key, buildJsonObject {
+                                    put("release_fields", JsonArray(product.lockedFields.sorted().map(::JsonPrimitive)))
+                                })
+                                reload(); cardEditor = null
+                            }
+                        }, enabled = !busy)
+                    }
+                    SheetFormError(issue)
+                }
+            },
+            confirmButton = {
+                SheetSaveAction(valid = valid && patch.isNotEmpty(), busy = busy, onSave = {
+                    perform {
+                        cloud.adminSaveCatalogCard(data.revision, product.key, patch)
+                        reload(); cardEditor = null
+                    }
+                })
+            })
     }
     merge?.let { candidate ->
         val choices = activeStores.filter { it.id in candidate.keys && it.id != lentaStoreId() }
