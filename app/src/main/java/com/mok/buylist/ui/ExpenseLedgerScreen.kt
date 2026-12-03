@@ -153,7 +153,7 @@ private fun ExpenseJournal(cloud: SupabaseCloud, config: ExpenseConfig, category
                 item(key = "directory:${field.key}") {
                     FreshCutListRow(R.drawable.ic_store,
                         if (category.id == "fuel" && field.key == "station") "Заправки" else field.label,
-                        "Сохранённых карточек: ${category.directory.count { it.key == field.key }}",
+                        "Сохранённых карточек: ${category.directory.count { it.key == field.key && it.active }}",
                         onClick = { directoryField = field })
                 }
             }
@@ -245,18 +245,9 @@ private fun ExpenseJournal(cloud: SupabaseCloud, config: ExpenseConfig, category
         }
     }
     directoryField?.let { field ->
-        AppSheet(onDismissRequest = { directoryField = null }, containerColor = p.sheet,
-            title = { SheetHeader(if (category.id == "fuel") "Заправки" else field.label) }, text = {
-                Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
-                    val rows = category.directory.filter { it.key == field.key }
-                    if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_store, "Карточек пока нет", compact = true, fillAvailable = false)
-                    rows.forEach { row ->
-                        FreshCutListRow(R.drawable.ic_store, row.name, row.detail, onClick = {
-                            filters = filters + (field.key to row.id); directoryField = null
-                        })
-                    }
-                }
-            })
+        ExpenseDirectorySheet(cloud, config, category, field,
+            onDismiss = { directoryField = null },
+            onSelect = { row -> filters = filters + (field.key to row.id); directoryField = null })
     }
 }
 
@@ -328,7 +319,7 @@ private fun ExpenseEntrySheet(cloud: SupabaseCloud, config: ExpenseConfig, categ
                             }
                         }
                         "directory" -> {
-                            val rows = directories.filter { it.key == field.key }
+                            val rows = directories.filter { it.key == field.key && (it.active || it.id == value) }
                             val label = rows.firstOrNull { it.id == value }?.label ?: "Выберите"
                             if (locked) SheetTextField(label, {}, field.label, readOnly = true)
                             else {
@@ -403,5 +394,120 @@ private fun ExpenseEntrySheet(cloud: SupabaseCloud, config: ExpenseConfig, categ
                         finally { busy = false }
                     }
                 })
+        })
+}
+
+
+@Composable
+private fun ExpenseDirectorySheet(
+    cloud: SupabaseCloud,
+    config: ExpenseConfig,
+    category: ExpenseCategory,
+    field: ExpenseField,
+    onDismiss: () -> Unit,
+    onSelect: (ExpenseDirectoryEntry) -> Unit,
+) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val canAdd = category.active && (config.administrator || category.writableUsers(config.account, false).isNotEmpty())
+    val canManage = category.active && config.administrator
+    var creating by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ExpenseDirectoryEntry?>(null) }
+    var archiving by remember { mutableStateOf<ExpenseDirectoryEntry?>(null) }
+    var name by remember { mutableStateOf("") }
+    var detail by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val formOpen = creating || editing != null
+    fun reset() {
+        creating = false
+        editing = null
+        archiving = null
+        name = ""
+        detail = ""
+        error = null
+    }
+    fun submit(action: suspend () -> Unit) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                action()
+                reset()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = "Не удалось сохранить изменения. Проверьте подключение и отсутствие дубликатов."
+            } finally {
+                busy = false
+            }
+        }
+    }
+    AppSheet(
+        onDismissRequest = { if (!busy) { if (formOpen || archiving != null) reset() else onDismiss() } },
+        required = busy,
+        hasUnsavedChanges = formOpen && (name != (editing?.name ?: "") || detail != (editing?.detail ?: "")),
+        containerColor = p.sheet,
+        title = { SheetHeader(if (category.id == "fuel") "Заправки" else field.label) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                if (formOpen) {
+                    SheetTextField(name, { name = it.take(120) }, "Название", readOnly = busy)
+                    SheetTextField(detail, { detail = it.take(200) }, "Адрес / описание", readOnly = busy)
+                    SheetSaveAction(valid = name.isNotBlank(), busy = busy, onSave = {
+                        val row = editing
+                        submit {
+                            if (row == null) cloud.addExpenseDirectory(category.id, field.key, name.trim(), detail.trim())
+                            else cloud.manageExpenseDirectory(category.id, row, name.trim(), detail.trim(), row.active)
+                        }
+                    })
+                    FreshCutSecondaryButton("Отмена", { reset() }, enabled = !busy)
+                } else if (archiving != null) {
+                    val row = archiving
+                    if (row != null) {
+                        Text(if (row.active) "Убрать «${row.name}» из списка? История расходов сохранится."
+                            else "Вернуть «${row.name}» в список?", color = p.text)
+                        SheetActionButton(destructive = row.active, enabled = !busy, onClick = {
+                            submit { cloud.manageExpenseDirectory(category.id, row, row.name, row.detail, !row.active) }
+                        }) { Text(if (row.active) "Удалить" else "Восстановить") }
+                        FreshCutSecondaryButton("Отмена", { reset() }, enabled = !busy)
+                    }
+                } else {
+                    if (canAdd) FreshCutSecondaryButton("Добавить карточку", {
+                        reset()
+                        creating = true
+                    }, enabled = !busy)
+                    val rows = category.directory.filter { it.key == field.key && (it.active || canManage) }
+                    if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_store, "Карточек пока нет", compact = true, fillAvailable = false)
+                    rows.forEach { row ->
+                        var menu by remember(row.id) { mutableStateOf(false) }
+                        FreshCutListRow(R.drawable.ic_store, row.name,
+                            listOf(row.detail, if (row.active) "" else "В архиве").filter { it.isNotBlank() }.joinToString(" · "),
+                            onClick = { if (row.active) onSelect(row) },
+                            showChevron = row.active,
+                            trailing = {
+                                if (canManage) Box {
+                                    FreshCutToolbarAction(R.drawable.ic_more, "Действия с карточкой", { menu = true },
+                                        enabled = !busy, quiet = true, tint = p.textSecondary, iconSize = 20.dp)
+                                    AppDropdownMenu(menu, { menu = false }) {
+                                        AppDropdownMenuItem(text = { Text("Редактировать") }, onClick = {
+                                            menu = false
+                                            reset()
+                                            editing = row
+                                            name = row.name
+                                            detail = row.detail
+                                        })
+                                        AppDropdownMenuItem(text = { Text(if (row.active) "Удалить" else "Восстановить") }, onClick = {
+                                            menu = false
+                                            reset()
+                                            archiving = row
+                                        })
+                                    }
+                                }
+                            })
+                    }
+                }
+                SheetFormError(error)
+            }
         })
 }

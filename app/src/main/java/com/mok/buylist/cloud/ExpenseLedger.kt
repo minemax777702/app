@@ -17,7 +17,7 @@ internal data class ExpenseField(val key: String, val label: String, val kind: S
     }
 }
 internal data class ExpensePermission(val userId: String, val enabled: Boolean, val active: Boolean, val hasHistory: Boolean)
-internal data class ExpenseDirectoryEntry(val id: String, val key: String, val name: String, val detail: String) {
+internal data class ExpenseDirectoryEntry(val id: String, val key: String, val name: String, val detail: String, val active: Boolean = true) {
     val label get() = listOf(name, detail).filter { it.isNotBlank() }.joinToString(" · ")
 }
 internal data class ExpenseCategory(val id: String, val name: String, val fields: List<ExpenseField>,
@@ -164,7 +164,7 @@ internal fun decodeExpenseConfig(account: String, admin: Boolean, raw: String): 
             }.filter { admin || it.userId == account },
             c.getValue("directory").jsonArray.map {
                 val d = it.jsonObject
-                ExpenseDirectoryEntry(d.string("id"), d.string("key"), d.string("name"), d.string("detail"))
+                ExpenseDirectoryEntry(d.string("id"), d.string("key"), d.string("name"), d.string("detail"), d["active"]?.jsonPrimitive?.booleanOrNull ?: true)
             })
     })
 

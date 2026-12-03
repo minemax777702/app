@@ -269,6 +269,19 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 ?: ExpenseDirectoryEntry(id, field, name, detail)
         }
     }
+    internal suspend fun manageExpenseDirectory(category: String, row: ExpenseDirectoryEntry, name: String, detail: String, active: Boolean) {
+        val uid = requireCatalogAdmin()
+        refreshMutex.withLock {
+            check(requireCatalogAdmin() == uid)
+            check(sessionRpc("manage_expense_directory", buildJsonObject {
+                put("category", category); put("entry_id", row.id); put("title", name)
+                put("description", detail); put("available", active)
+            }).trim().toBooleanStrict())
+            check(requireCatalogAdmin() == uid)
+            syncExpenseConfig(uid)
+        }
+        signal()
+    }
     internal suspend fun saveExpense(category: String, entryId: String, target: String, date: java.time.LocalDate,
         amount: Long, attributes: Map<String, String>, original: LedgerExpense?) {
         val me = expensePerson()
