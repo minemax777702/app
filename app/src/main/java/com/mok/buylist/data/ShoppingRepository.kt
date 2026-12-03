@@ -1095,6 +1095,35 @@ class ShoppingRepository(
         return ReceiptArchiveResult(uid)
     }
 
+    /** Перенос покупок между известными профилями только внутри выбранных архивов текущего списка. */
+    internal suspend fun replaceArchiveBuyer(expected: List<ArchivedList>, sourceId: String, targetId: String): String? =
+        db.withTransaction {
+            if (sourceId == targetId || targetId.isBlank() || expected.isEmpty())
+                return@withTransaction "Выберите разных покупателей"
+            if (targetId != profile.id && dao.getUsers().none { it.id == targetId })
+                return@withTransaction "Профиль не найден"
+            val current = dao.getArchives().associateBy { it.uid }
+            val selected = expected.distinctBy { it.uid }.map { previous ->
+                val latest = current[previous.uid] ?: return@withTransaction "Архив не найден"
+                if (latest.items != previous.items || latest.buyers != previous.buyers ||
+                    latest.purchaseEvents != previous.purchaseEvents || latest.quantities != previous.quantities)
+                    return@withTransaction "Архив изменился. Откройте редактор заново"
+                latest
+            }
+            if (selected.none { sourceId in archivePurchaseBuyerIds(it) })
+                return@withTransaction "Покупки пользователя не найдены"
+            selected.flatMap { it.events }.mapNotNull(::decodePurchaseEvent)
+                .maxOfOrNull { it.revisedAt }?.let(com.mok.buylist.sync.MutationClock::observe)
+            val revisedAt = com.mok.buylist.sync.MutationClock.next()
+            // Сначала проверяем весь набор, чтобы не сохранить частичную замену.
+            val updated = selected.map { archive ->
+                reassignArchiveBuyer(archive, sourceId, targetId, revisedAt)
+                    ?: return@withTransaction "В выбранных архивах есть старые покупки без идентификатора. Изменения не сохранены."
+            }
+            updated.zip(selected).filter { (new, old) -> new != old }.forEach { (new, _) -> dao.updateArchived(new) }
+            null
+        }
+
     internal suspend fun editArchivePurchase(expected: ArchivedList, eventId: String?, name: String, barcode: String,
         storeName: String, price: Long?, quantity: Int, grams: Int?, selectedLentaId: Long? = null, selectedCustomId: String? = null): String? = db.withTransaction {
         if (quantity !in 1..999 || (grams != null && (grams !in 1..999000 || quantity != 1)) || (price != null && price < 0))

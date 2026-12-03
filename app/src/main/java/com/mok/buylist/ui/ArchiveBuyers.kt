@@ -14,7 +14,7 @@ internal sealed interface ListBuyers {
 }
 
 internal fun listBuyers(list: ArchivedList): ListBuyers {
-    val ids = list.buyerIds
+    val ids = com.mok.buylist.data.archivePurchaseBuyerIds(list)
     val known = ids.filter { it.isNotEmpty() }.toSet()
     return when {
         known.isEmpty() -> ListBuyers.Unknown

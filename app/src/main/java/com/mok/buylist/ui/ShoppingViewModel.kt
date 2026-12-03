@@ -608,6 +608,11 @@ class ShoppingViewModel internal constructor(application: Application, workspace
 
     internal suspend fun createArchiveFromReceipt(receipt: com.mok.buylist.data.ReceiptDocument, store: String, units: Map<Int, Int>) =
         actionMutex.withLock { repository.createArchiveFromReceipt(receipt, store, units).also { app.cloud.signal() } }
+    internal suspend fun replaceArchiveBuyer(archives: List<ArchivedList>, sourceId: String, targetId: String): String? =
+        actionMutex.withLock {
+            repository.replaceArchiveBuyer(archives, sourceId, targetId).also { if (it == null) app.cloud.signal() }
+        }
+
     internal suspend fun editArchivePurchase(list: ArchivedList, eventId: String?, name: String, barcode: String, store: String, price: Long?, quantity: Int, grams: Int?, product: com.mok.buylist.data.LentaProduct? = null, customId: String? = null) =
         actionMutex.withLock {
             if (eventId == null && product != null) lenta.save(product)

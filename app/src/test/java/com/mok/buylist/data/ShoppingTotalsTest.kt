@@ -11,6 +11,26 @@ import com.mok.buylist.sync.SyncItem
 import com.mok.buylist.sync.SyncMerge
 
 class ShoppingTotalsTest {
+    @org.junit.Test fun archiveBuyerReplacementPreservesPurchaseIdentityMoneyAndOtherBuyers() {
+        val original = PurchaseEvent("event-1", 1L, "Квас", 12999L, "card", 2, 100L, "old", "address", "locc", 50L,
+            storeId = "store", revisedAt = 200L)
+        val other = original.copy(id = "event-2", buyer = "other", name = "Молоко")
+        val archive = ArchivedList(completedAt = 150L, itemCount = 2, items = "Квас\nМолоко",
+            buyers = "old\nother", quantities = "2\n2", purchaseEvents = listOf(original, other).joinToString("\n", transform = ::encodePurchaseEvent))
+        val changed = requireNotNull(reassignArchiveBuyer(archive, "old", "me", 300L))
+        org.junit.Assert.assertEquals(listOf("me", "other"), changed.buyerIds)
+        org.junit.Assert.assertEquals(original.copy(buyer = "me", revisedAt = 300L), decodePurchaseEvent(changed.events[0]))
+        org.junit.Assert.assertEquals(archive.events[1], changed.events[1])
+        org.junit.Assert.assertEquals(archivedPurchaseTotal(archive), archivedPurchaseTotal(changed))
+        org.junit.Assert.assertEquals(archive, changed.copy(buyers = archive.buyers, purchaseEvents = archive.purchaseEvents))
+    }
+
+    @org.junit.Test fun legacyArchiveWithoutEventIdCannotCreateDuplicatePurchases() {
+        val archive = ArchivedList(completedAt = 100L, itemCount = 1, items = "Квас", buyers = "old")
+        org.junit.Assert.assertNull(reassignArchiveBuyer(archive, "old", "me", 200L))
+        org.junit.Assert.assertEquals(archive, reassignArchiveBuyer(archive, "other", "me", 200L))
+    }
+
     @Test fun weightedPriceAndSnapshotPreserveWeight() {
         assertEquals(1000, parseWeightGrams(""))
         assertEquals(2540, parseWeightGrams("2,54"))

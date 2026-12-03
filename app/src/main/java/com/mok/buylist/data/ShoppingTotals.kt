@@ -142,6 +142,32 @@ internal fun reassignPurchaseEvent(encoded: String, old: String, new: String): S
     return if (event.buyer == old) encodePurchaseEvent(event.copy(buyer = new)) else encoded
 }
 
+/** Покупатель события первичен; для старых записей используется параллельный список покупателей. */
+internal fun archivePurchaseBuyerIds(archive: ArchivedList): List<String> =
+    archive.events.mapIndexed { index, encoded ->
+        decodePurchaseEvent(encoded)?.buyer?.takeIf { it.isNotBlank() } ?: archive.buyerIds[index]
+    }
+
+/** Меняем только покупателя и ревизию покупки, сохраняя её идентификатор и все остальные поля.
+ * Без устойчивого идентификатора события заменять покупателя небезопасно: старый снимок
+ * может вернуть исходную строку как отдельную покупку при слиянии.
+ */
+internal fun reassignArchiveBuyer(archive: ArchivedList, sourceId: String, targetId: String, revisedAt: Long): ArchivedList? {
+    require(sourceId != targetId && targetId.isNotBlank())
+    val buyers = archivePurchaseBuyerIds(archive)
+    val affected = buyers.indices.filter { buyers[it] == sourceId }
+    if (affected.isEmpty()) return archive
+    val events = archive.events.toMutableList()
+    val updatedBuyers = archive.buyerIds.toMutableList()
+    for (index in affected) {
+        val event = decodePurchaseEvent(events[index])?.takeIf { it.id.isNotBlank() } ?: return null
+        require(revisedAt > event.revisedAt)
+        events[index] = encodePurchaseEvent(event.copy(buyer = targetId, revisedAt = revisedAt))
+        updatedBuyers[index] = targetId
+    }
+    return archive.copy(buyers = updatedBuyers.joinToString("\n"), purchaseEvents = events.joinToString("\n"))
+}
+
 /** Переполнение учитывается как неизвестная цена, а не как отрицательная сумма. */
 internal fun calculateShoppingTotals(lines: List<PricedLine>): ShoppingTotals {
     fun amount(selected: List<PricedLine>): PartialAmount {

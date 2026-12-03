@@ -574,6 +574,20 @@
         "archive-product-picker",
         "receipt-missing"
       ]
+    },
+    "ArchiveEditScreen.kt": {
+      "ArchiveEditScreen": [
+        "archive-edit",
+        "archive-barcodes"
+      ],
+      "ArchiveBuyerEditor": [
+        "archive-edit",
+        "archive-barcodes"
+      ],
+      "ArchiveBuyerField": [
+        "archive-edit",
+        "archive-barcodes"
+      ]
     }
   },
   "domains": {

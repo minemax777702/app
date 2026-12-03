@@ -2,15 +2,18 @@ package com.mok.buylist.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import com.mok.buylist.R
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,6 +32,13 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val archive = archives.firstOrNull { it.uid == initial.uid } ?: initial
     val events = archive.events.mapNotNull(::decodePurchaseEvent)
+    val users by viewModel.users.collectAsStateWithLifecycle()
+    val profile by viewModel.profile.collectAsStateWithLifecycle()
+    val buyerNames = remember(users, profile) {
+        users.associate { it.id to it.name } + listOfNotNull(profile?.let { it.id to it.name }).toMap()
+    }
+    val buyerIds = remember(archive) { archivePurchaseBuyerIds(archive) }
+    var buyerEditor by rememberSaveable(initial.uid) { mutableStateOf(false) }
     val own by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val lenta by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
     fun hasProduct(event: PurchaseEvent) = event.customProductId.isNotBlank() || event.productId != null
@@ -60,6 +70,11 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { FreshCutDetailLine("Итого", receiptMoney(archivedPurchaseTotal(archive).kopecks)) }
+            item(key = "archive-buyers") {
+                FreshCutListRow(R.drawable.ic_user_round, "Покупатели",
+                    buyerIds.distinct().joinToString(" + ") { archiveBuyerName(it, buyerNames, profile?.id.orEmpty()) },
+                    onClick = if (!busy && buyerIds.isNotEmpty()) ({ buyerEditor = true }) else null)
+            }
             items(if (onlyMissing && hasMissingBarcodes) missingProducts else events, key = { it.id }) { event ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(event.name, color = p.text, fontWeight = FontWeight.SemiBold)
@@ -87,6 +102,8 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
             SheetActionButton(enabled = !busy, onClick = { adding = true }) { Text("Добавить покупку") }
         }
     }
+    if (buyerEditor) ArchiveBuyerEditor(archive, archives, buyerNames, profile?.id.orEmpty(), viewModel,
+        onDismiss = { buyerEditor = false }, onSaved = { buyerEditor = false; error = null; message = "Покупатели обновлены" })
     scanEvent?.let { event ->
         BarcodeScannerSheet(onDismiss = { scanEvent = null }, onCode = { code ->
             scanEvent = null; pendingBarcode = event to code
@@ -131,6 +148,90 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
                 finally { busy = false }
             }
         }) { Text("Удалить") } }) }
+}
+
+/** Имена разных профилей не считаются тождественными без выбора пользователя. */
+private fun archiveBuyerName(id: String, names: Map<String, String>, meId: String): String {
+    if (id.isBlank()) return "Не указан"
+    val name = names[id]?.takeIf { it.isNotBlank() } ?: "Неизвестный профиль"
+    if (id == meId) return "$name (Вы)"
+    val duplicate = names.any { (otherId, otherName) -> otherId != id && otherId != meId && otherName == name }
+    return if (duplicate || id !in names) "$name · ${id.takeLast(6)}" else name
+}
+
+@Composable
+private fun ArchiveBuyerField(label: String, selectedId: String?, options: List<String>,
+    names: Map<String, String>, meId: String, enabled: Boolean, onSelect: (String) -> Unit) {
+    val p = LocalPalette.current
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        AppFieldFrame(label, rowModifier = Modifier.clickable(enabled = enabled && options.isNotEmpty()) { expanded = true }) {
+            Text(selectedId?.let { archiveBuyerName(it, names, meId) } ?: "Выберите покупателя",
+                Modifier.weight(1f), color = p.text)
+            Icon(painterResource(R.drawable.ic_chevron_down), "Выбрать покупателя", Modifier.size(20.dp), tint = p.textSecondary)
+        }
+        AppDropdownMenu(expanded, { expanded = false }) {
+            options.forEach { id ->
+                AppDropdownMenuItem(text = { Text(archiveBuyerName(id, names, meId)) },
+                    onClick = { expanded = false; onSelect(id) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchiveBuyerEditor(archive: ArchivedList, archives: List<ArchivedList>, names: Map<String, String>,
+    meId: String, viewModel: ShoppingViewModel, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var allArchives by rememberSaveable { mutableStateOf(false) }
+    val available = remember(archive, archives, allArchives) {
+        if (allArchives) (archives + archive).distinctBy { it.uid } else listOf(archive)
+    }
+    val sourceOptions = remember(available) { available.flatMap(::archivePurchaseBuyerIds).distinct() }
+    var sourceId by rememberSaveable { mutableStateOf<String?>(null) }
+    var targetId by rememberSaveable { mutableStateOf(meId.takeIf { it.isNotBlank() }) }
+    var busy by remember { mutableStateOf(false) }
+    var issue by remember { mutableStateOf<String?>(null) }
+    val destinations = names.keys.filter { it.isNotBlank() && it != sourceId }.sortedBy { archiveBuyerName(it, names, meId) }
+    val selectedArchives = available.filter { sourceId in archivePurchaseBuyerIds(it) }
+    val count = selectedArchives.sumOf { list -> archivePurchaseBuyerIds(list).count { it == sourceId } }
+    val valid = sourceId != null && sourceId in sourceOptions && targetId in destinations && count > 0
+    AppSheet(onDismissRequest = { if (!busy) onDismiss() }, required = busy, containerColor = p.sheet,
+        title = { SheetHeader("Редактировать покупателей") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                FreshCutSegments(listOf("Этот архив", "Все архивы"), if (allArchives) 1 else 0,
+                    { index -> if (!busy) { allArchives = index == 1; issue = null } })
+                ArchiveBuyerField("Заменить покупателя", sourceId, sourceOptions, names, meId, !busy) {
+                    sourceId = it
+                    if (targetId == it) targetId = null
+                    issue = null
+                }
+                ArchiveBuyerField("На покупателя", targetId, destinations, names, meId, !busy) {
+                    targetId = it; issue = null
+                }
+                if (count > 0) Text("Покупок: $count · Архивов: ${selectedArchives.size}", color = p.textSecondary, fontSize = 13.sp)
+                Text("Изменятся только покупатели в выбранных архивах текущего списка. Товары, цены, чеки и профили останутся без изменений.",
+                    color = p.textSecondary, fontSize = 13.sp)
+                SheetFormError(issue)
+            }
+        },
+        confirmButton = {
+            SheetSaveAction(valid = valid, busy = busy, label = "Сохранить", onSave = {
+                val source = sourceId ?: return@SheetSaveAction
+                val target = targetId ?: return@SheetSaveAction
+                busy = true; issue = null
+                scope.launch {
+                    try {
+                        issue = viewModel.replaceArchiveBuyer(selectedArchives, source, target)
+                        if (issue == null) onSaved()
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { issue = "Не удалось изменить покупателей" }
+                    finally { busy = false }
+                }
+            })
+        })
 }
 
 @Composable
