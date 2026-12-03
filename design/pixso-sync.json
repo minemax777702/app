@@ -7192,10 +7192,10 @@
         "y": 92
       },
       "status": "draft",
-      "capture_pending": false,
+      "capture_pending": true,
       "review": {
-        "date": "2026-12-02",
-        "source": "Compose and live Pixso structural readback",
+        "date": "2026-12-03",
+        "source": "Live Pixso component variants and Compose code",
         "visual_parity_verified": false,
         "android_capture_pending": true
       },
@@ -7206,7 +7206,9 @@
           "Продавцы",
           "Дубликаты",
           "Дубликаты с результатами",
-          "Продавцы без результатов"
+          "Продавцы без результатов",
+          "Товары",
+          "Варианты"
         ]
       },
       "light_capture_available": true,

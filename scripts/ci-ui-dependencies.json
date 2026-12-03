@@ -623,6 +623,22 @@
         "profile-admin-receipt-api",
         "administration"
       ]
+    },
+    "AdminCatalogPanel.kt": {
+      "AdminCatalogPanel": [
+        "admin-catalog-empty",
+        "admin-catalog-duplicates",
+        "admin-alias-create",
+        "admin-catalog",
+        "admin-catalog-duplicates-found",
+        "admin-alias-edit",
+        "admin-merge-stores",
+        "admin-merge-stores-conflict",
+        "admin-merge-products",
+        "admin-merge-products-preview",
+        "admin-merge-stores-preview",
+        "admin-merge-products-conflict"
+      ]
     }
   },
   "domains": {

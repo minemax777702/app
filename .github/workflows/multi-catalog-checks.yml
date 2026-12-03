@@ -89,8 +89,8 @@ jobs:
         if: always() && steps.android_scope.outputs.required == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: room-schema-v24
-          path: app/schemas/com.mok.buylist.data.AppDatabase/24.json
+          name: room-schemas-generated
+          path: app/schemas/com.mok.buylist.data.AppDatabase/*.json
           if-no-files-found: ignore
 
   supabase-capture-smoke:
