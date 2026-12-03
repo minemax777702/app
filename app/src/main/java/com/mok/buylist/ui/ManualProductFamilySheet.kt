@@ -25,6 +25,9 @@ internal data class FamilySelectionProduct(
     val priceKopecks: Long? = null,
 )
 
+internal fun familySelectionPriceLabel(price: Long?, weighted: Boolean): String? =
+    price?.let { formatUiMoney(it) + if (weighted) "/кг" else "" }
+
 internal data class FamilySelectionEntry(
     val key: String,
     val products: List<FamilySelectionProduct>,
@@ -36,6 +39,18 @@ internal data class FamilySelectionEntry(
         else products.single().name
     val subtitle: String = if (members.size > 1) "Вариантов: ${members.size}"
         else listOf(products.single().pack.ifBlank { if (products.single().weighted) "Весовой товар" else "" }, products.single().stores).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    val priceLabel: String? = if (members.size == 1) {
+        familySelectionPriceLabel(representative.priceKopecks, representative.weighted) ?: representative.price
+    } else if (products.map { it.weighted }.distinct().size == 1 && products.all { it.priceKopecks != null }) {
+        familySelectionPriceLabel(representative.priceKopecks, representative.weighted)?.let { "от $it" }
+    } else null
+    val details: String = if (members.size > 1) {
+        subtitle + " · " + products.joinToString("; ") { product ->
+            product.name + " — " + (familySelectionPriceLabel(product.priceKopecks, product.weighted)
+                ?: product.price ?: "цена не указана")
+        }
+    } else if (priceLabel == null) listOf(subtitle, "Цена не указана").filter { it.isNotBlank() }.joinToString(" · ")
+    else subtitle
     fun matches(query: String): Boolean = query.isBlank() || products.any { row ->
         matchesProductSearch(row.name, row.pack, query) ||
             row.stores.contains(query.trim(), true) ||
@@ -106,11 +121,8 @@ internal fun ManualProductFamilySheet(
         } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
             items(visible, key = { it.key }) { entry ->
                 val checked = expanded.containsAll(entry.members)
-                val details = if (entry.products.size > 1)
-                    entry.subtitle + " · " + entry.products.joinToString("; ") { it.name }
-                else entry.subtitle
-                FreshCutListRow(R.drawable.ic_package, entry.title, details,
-                    value = entry.products.singleOrNull()?.price, selected = checked, showChevron = false,
+                FreshCutListRow(R.drawable.ic_package, entry.title, entry.details,
+                    value = entry.priceLabel, selected = checked, showChevron = false,
                     leading = { entry.representative.let { product ->
                         CatalogIdentityArtwork(product.key, product.name, product.imageUrl, product.magnitArticle,
                             Modifier.size(UiMetrics.touchTarget))

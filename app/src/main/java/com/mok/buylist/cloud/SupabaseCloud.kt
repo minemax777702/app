@@ -759,6 +759,14 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val uid = requireCatalogAdmin()
         val remote = readCatalogRemote(uid)
         val snapshot = protectedCatalog(remote, uid)
+        // The shared catalog deliberately omits address-specific offers and private purchases.
+        // Read only the administrator's active, accessible workspace for display fallbacks.
+        val local = mutex.withLock {
+            _workspace.value?.takeIf { it.userId == uid && it.job.isActive &&
+                directory.value.accessibleLists.any { list -> list.id == it.listId } }
+                ?.repository?.exportSnapshot() ?: Snapshot()
+        }
+        val address = lentaSettings.read(uid)?.address.orEmpty()
         val aliases = api().from("store_aliases").select().rows().map { it.storeAliasRow() }
         check(requireCatalogAdmin() == uid) { "Аккаунт изменился" }
         val stores = (snapshot.stores.filterNot { it.id == com.mok.buylist.data.lentaStoreId() } +
@@ -766,7 +774,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             .sortedBy { it.name.lowercase() }
         return com.mok.buylist.data.CatalogAdminDirectory(stores, aliases.sortedBy { it.key },
             com.mok.buylist.data.catalogDuplicateCandidates(snapshot),
-            com.mok.buylist.data.catalogAdminProducts(snapshot, remote.cardProtection.fields), remote.revision)
+            com.mok.buylist.data.catalogAdminProducts(snapshot, remote.cardProtection.fields, local, address), remote.revision)
     }
 
     internal suspend fun adminSaveCatalogCard(expectedRevision: Long, productKey: String, patch: JsonObject) {

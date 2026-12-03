@@ -25,19 +25,71 @@ internal fun adminFamilyRepresentative(products: List<CatalogAdminProduct>): Cat
     products.minWithOrNull(compareBy<CatalogAdminProduct> { it.priceKopecks == null }
         .thenBy { it.priceKopecks ?: Long.MAX_VALUE }.thenBy { it.key })
 
-internal fun catalogAdminProducts(snapshot: Snapshot, locked: Map<String, Set<String>>): List<CatalogAdminProduct> {
+internal fun catalogAdminProducts(
+    snapshot: Snapshot,
+    locked: Map<String, Set<String>>,
+    local: Snapshot = Snapshot(),
+    address: String = "",
+): List<CatalogAdminProduct> {
     val redirects = catalogRedirects(snapshot.tombs)
     val stores = snapshot.stores.filterNot { it.deleted }.associate { it.id to it.name } + (lentaStoreId() to "Лента")
-    val links = snapshot.storeProducts.filter { !it.deleted && it.storeId in stores }.groupBy { it.productKey }
-    fun prices(key: String) = links[key].orEmpty().mapNotNull { it.priceKopecks?.takeIf { price -> price >= 0L } }.minOrNull()
-    fun names(key: String) = links[key].orEmpty().mapNotNull { stores[it.storeId] }.distinct().sorted()
+    val identities = sharedCatalogIdentities(snapshot.products.map { it.toProduct() }, snapshot.customProducts,
+        snapshot.productBarcodes, snapshot.customProductBarcodes, redirects)
+    fun canonical(key: String) = identities[key] ?: key
+    fun canonicalStore(id: String) = redirects["store:$id"]?.removePrefix("store:") ?: id
+    val links = snapshot.storeProducts.filter { !it.deleted && it.storeId in stores }
+        .groupBy { canonical(it.productKey) }
+    val localOffers = local.products.filter {
+        address.isNotBlank() && it.address == address && it.channel == "locc"
+    }.associateBy { it.id }
+    val offers = snapshot.products.mapNotNull { product ->
+        val cached = localOffers[product.id] ?: return@mapNotNull null
+        if (cached.isWeighted != product.isWeighted) return@mapNotNull null
+        val price = parsePriceKopecks(cached.toProduct().price)?.takeIf { it >= 0L } ?: return@mapNotNull null
+        canonical("lenta:${product.id}") to price
+    }.toMap()
+    val events = (local.items.filter { it.bought }.map { it.purchaseEvent } +
+        local.archives.flatMap { it.purchaseEvents }).mapNotNull(::decodePurchaseEvent)
+    val purchases = events.mapNotNull { event ->
+        val key = when {
+            event.customProductId.isNotBlank() -> customKey(event.customProductId)
+            event.productId != null -> "lenta:${event.productId}"
+            else -> return@mapNotNull null
+        }
+        val store = canonicalStore(event.storeId.ifBlank {
+            if (event.productId != null && event.customProductId.isBlank()) lentaStoreId() else ""
+        })
+        if (store !in stores || event.unitPrice == null || event.unitPrice < 0L) return@mapNotNull null
+        Triple(canonical(key), store, event)
+    }.groupBy { it.first }
+    fun history(key: String, weighted: Boolean?) = purchases[canonical(key)].orEmpty()
+        .filter { weighted == null || (it.third.weightGrams != null) == weighted }
+        .groupBy { it.second }.mapValues { (_, rows) ->
+            rows.maxWith(compareBy<Triple<String, String, PurchaseEvent>> { it.third.boughtAt }
+                .thenBy { it.third.revisedAt }.thenBy { it.third.id }).third.unitPrice
+        }
+    fun prices(key: String, weighted: Boolean?): Long? {
+        val linked = links[canonical(key)].orEmpty().groupBy { it.storeId }.mapValues { (_, rows) ->
+            rows.maxWith(compareBy<StoreProduct> { it.updatedAt }.thenBy { it.productKey }).priceKopecks
+        }
+        val paid = history(key, weighted)
+        val offer = offers[canonical(key)]
+        val storeIds = linked.keys + paid.keys + if (offer != null) setOf(lentaStoreId()) else emptySet()
+        return storeIds.mapNotNull { store ->
+            linked[store]?.takeIf { it >= 0L } ?: offer.takeIf { store == lentaStoreId() } ?: paid[store]
+        }.minOrNull()
+    }
+    fun names(key: String, weighted: Boolean?) =
+        (links[canonical(key)].orEmpty().map { it.storeId } + history(key, weighted).keys +
+            if (offers.containsKey(canonical(key))) listOf(lentaStoreId()) else emptyList())
+            .mapNotNull(stores::get).distinct().sorted()
     val result = snapshot.products.map { p ->
         val key = "lenta:${p.id}"
         val claims = snapshot.productBarcodes.filter { it.productId == p.id }
         val codes = (claims.filterNot { it.deleted }.map { it.code } +
             listOf(p.ean).filter { code -> claims.none { it.code == code && it.deleted } }).filter(::validProductBarcode).toSet()
         CatalogAdminProduct(key, p.name, p.pack, p.isWeighted, codes, locked[key].orEmpty(),
-            imageUrl = p.image, priceKopecks = prices(key), storeNames = (names(key) + "Лента").distinct())
+            imageUrl = p.image, priceKopecks = prices(key, p.isWeighted), storeNames = (names(key, p.isWeighted) + "Лента").distinct())
     } + snapshot.customProducts.filterNot { it.deleted }.map { p ->
         val key = customKey(p.id)
         val claims = snapshot.customProductBarcodes.filter { it.productId == p.id }
@@ -45,7 +97,7 @@ internal fun catalogAdminProducts(snapshot: Snapshot, locked: Map<String, Set<St
             listOf(p.barcode).filter { code -> claims.none { it.code == code && it.deleted } }).filter(::validProductBarcode).toSet()
         CatalogAdminProduct(key, p.name, "", p.isWeighted, codes, locked[key].orEmpty(),
             magnitArticle = magnitArticleForProduct(key, redirects),
-            priceKopecks = prices(key) ?: p.estimatedPriceKopecks, storeNames = names(key))
+            priceKopecks = prices(key, p.isWeighted) ?: p.estimatedPriceKopecks?.takeIf { it >= 0L }, storeNames = names(key, p.isWeighted))
     }
     return result.sortedWith(compareBy<CatalogAdminProduct> { nameKeyOf(it.name) }.thenBy { it.key })
 }

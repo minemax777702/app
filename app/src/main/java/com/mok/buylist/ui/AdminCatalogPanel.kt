@@ -68,7 +68,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         if (tab == 3) FreshCutToolbarAction(R.drawable.ic_plus, "Создать группу",
             { manualFamilyMembers = emptySet() },
             enabled = !busy && data?.products.orEmpty().count {
-                it.weighted != true && it.key !in families?.excluded.orEmpty()
+                it.key !in families?.excluded.orEmpty()
             } >= 2)
     }
     FreshCutSecondaryButton(if (busy) "Загрузка…" else "Обновить", { perform { reload() } }, enabled = !busy)
@@ -103,7 +103,9 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         }
         rows.take(limit).forEach { product ->
             FreshCutListRow(R.drawable.ic_package, product.name,
-                if (product.lockedFields.isEmpty()) "Редактировать карточку" else "Есть исправления администратора",
+                listOf(if (product.lockedFields.isEmpty()) "Редактировать карточку" else "Есть исправления администратора",
+                    if (product.priceKopecks == null) "Цена не указана" else "").filter { it.isNotBlank() }.joinToString(" · "),
+                value = familySelectionPriceLabel(product.priceKopecks, product.weighted == true),
                 onClick = { if (!busy) { issue = null; cardEditor = product } },
                 leading = { AdminCatalogArtwork(product) })
         }
@@ -197,7 +199,9 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                             manualFamilyMembers = members
                         }, enabled = !busy)
                         members.mapNotNull { key -> data.products.firstOrNull { it.key == key } }.sortedBy { it.name }.forEach { row ->
-                            FreshCutListRow(R.drawable.ic_package, row.name, row.pack, showChevron = false,
+                            FreshCutListRow(R.drawable.ic_package, row.name,
+                                listOf(row.pack, if (row.priceKopecks == null) "Цена не указана" else "").filter { it.isNotBlank() }.joinToString(" · "),
+                                value = familySelectionPriceLabel(row.priceKopecks, row.weighted == true), showChevron = false,
                                 leading = { AdminCatalogArtwork(row) },
                                 trailing = {
                                     if (familyKey in familyState?.server?.groups.orEmpty()) FreshCutToolbarAction(R.drawable.ic_trash, "Исключить из группы", {
