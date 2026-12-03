@@ -10,6 +10,29 @@ class ProductFamilyCandidateTest {
         assertEquals("Молоко Бренд 3,2%", productFamilyDisplayName("Молоко Бренд 3,2% 1л"))
     }
 
+    @Test fun familyNamesAreShortAndIndependentOfVariantOrder() {
+        val sheba = listOf("Корм влажный для взрослых кошек SHEBA Ломтики в желе с телятиной, 75г",
+            "Sheba влажный корм с курицей 85г", "Корм SHEBA с индейкой 75г")
+        assertEquals("Влажный корм Sheba", productFamilyDisplayName(sheba))
+        assertEquals(productFamilyDisplayName(sheba), productFamilyDisplayName(sheba.reversed()))
+        assertNotEquals("Влажный корм Sheba", productFamilyDisplayName(sheba + "Корм сухой Sheba"))
+        assertNotEquals("Влажный корм Sheba", productFamilyDisplayName(sheba + "Влажный корм другой марки"))
+        assertEquals("Квас Очаковский", productFamilyDisplayName(listOf("Квас ОЧАКОВО Очаковский, 2л",
+            "Квас Очаковский двойного брожения 2л")))
+        assertEquals("Апельсины", productFamilyDisplayName(listOf("Апельсины, весовые", "Апельсины")))
+        assertEquals("Квас Очаковский мятный", productFamilyDisplayName("Квас Очаковский мятный 2л"))
+    }
+
+    @Test fun groupSearchMatchesShortTitleAndOriginalVariantNames() {
+        val first = FamilySelectionProduct("a", "Корм влажный для кошек SHEBA с телятиной", "", false)
+        val second = first.copy(key = "b", name = "Корм влажный SHEBA с индейкой")
+        val group = familySelectionEntries(listOf(first, second), mapOf("family:a" to setOf("a", "b")), emptySet()).single()
+        assertEquals("Влажный корм Sheba", group.title)
+        assertTrue(group.matches("Влажный корм Sheba"))
+        assertTrue(group.matches("индейкой"))
+        assertEquals(first.name, familySelectionEntries(listOf(first), emptyMap(), emptySet()).single().title)
+    }
+
     @Test fun removingOneMemberPreservesOtherMembersAndDissolvesPairs() {
         val groups = mapOf("family:1" to setOf("a", "b", "c"), "family:2" to setOf("d", "e"))
         val remaining = removeProductFamilyMember(groups, "family:1", "a")

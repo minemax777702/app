@@ -114,11 +114,13 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     } else if (tab == 3) {
         val names = data.products.associateBy { it.key }
         val groups = families?.groups.orEmpty().entries.filter { (_, members) ->
-            members.any { names[it]?.name?.contains(query.trim(), true) == true }
+            val variants = members.mapNotNull(names::get)
+            matchesProductSearch(productFamilyDisplayName(variants.map { it.name }), "", query) ||
+                variants.any { matchesProductSearch(it.name, it.pack, query) || it.barcodes.any { code -> code.contains(query.trim()) } }
         }
         groups.take(limit).forEach { (key, members) ->
             val representative = adminFamilyRepresentative(members.mapNotNull(names::get))
-            val title = representative?.name?.let(::productFamilyDisplayName) ?: "Варианты товара"
+            val title = productFamilyDisplayName(members.mapNotNull { names[it]?.name })
             FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${members.size}", onClick = {
                 if (!busy) selectedFamily = key
             }, leading = { representative?.let { AdminCatalogArtwork(it) } ?: LentaImage("", Modifier.size(UiMetrics.touchTarget)) })
@@ -128,7 +130,8 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
             data.products.filter { it.key !in families?.excluded.orEmpty() }
                 .mapNotNull { row -> productFamilyCandidateKey(row.name, row.pack, row.weighted)?.let { it to row } }
                 .groupBy({ it.first }, { it.second }).values.filter { variants ->
-                    variants.size >= 2 && variants.any { it.name.contains(query.trim(), true) || it.barcodes.any { code -> code.contains(query.trim()) } } &&
+                    variants.size >= 2 && (matchesProductSearch(productFamilyDisplayName(variants.map { it.name }), "", query) ||
+                        variants.any { matchesProductSearch(it.name, it.pack, query) || it.barcodes.any { code -> code.contains(query.trim()) } }) &&
                         families?.groups.orEmpty().values.none { members -> variants.all { it.key in members } }
                 }
         }
@@ -136,7 +139,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
             FreshCutSectionTitle("Предложения")
             suggested.take(limit).forEach { variants ->
                 val representative = adminFamilyRepresentative(variants) ?: return@forEach
-                val title = productFamilyDisplayName(representative.name)
+                val title = productFamilyDisplayName(variants.map { it.name })
                 FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${variants.size}", onClick = {
                     if (!busy) manualFamilyMembers = variants.mapTo(HashSet()) { it.key }
                 }, leading = { AdminCatalogArtwork(representative) })

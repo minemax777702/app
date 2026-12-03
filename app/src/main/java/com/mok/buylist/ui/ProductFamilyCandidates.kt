@@ -4,11 +4,34 @@ package com.mok.buylist.ui
 private val familyPackagePattern = Regex("""(?<![\p{L}\p{N}.,])\d+(?:[.,]\d+)?\s*(?:кг|мл|kg|ml|гр\.?|г|g|л|l)(?![\p{L}\p{N}])""")
 
 internal fun productFamilyDisplayName(name: String): String {
-    val matches = familyPackagePattern.findAll(name.lowercase(java.util.Locale.ROOT)).toList()
+    val lower = name.lowercase(java.util.Locale.ROOT).replace('ё', 'е')
+    val matches = familyPackagePattern.findAll(lower).toList()
+    val withoutWeight = name.trim().replace(looseWeightDescriptor, "")
+    val title = if (matches.size == 1 && productFamilyCandidate(name) != null)
+        withoutWeight.replace(familyPackagePattern, " ") else withoutWeight
+    val tokens = canonicalFamilyTokens(familyTokens(title.lowercase(java.util.Locale.ROOT).replace('ё', 'е')))
     if (productFamilyCandidate(name) == "MASS:snickers super") return "SNICKERS Super"
-    if (matches.size != 1 || productFamilyCandidate(name) == null) return name
-    return name.replaceRange(matches.single().range, " ").trim().trimEnd(',', ';', '-', '·').trim()
-        .replace(Regex("""\s+"""), " ")
+    if (tokens.toSet() == setOf("квас", "очаковский")) return "Квас Очаковский"
+    return title.trim().trimEnd(',', ';', '-', '·').trim().replace(Regex("""\s+"""), " ")
+}
+
+/** The family title is independent of the cheapest variant and its artwork.
+ * Category-level names are only applied to the family, not to individual cards.
+ */
+internal fun productFamilyDisplayName(names: Collection<String>): String {
+    val titles = names.filter { it.isNotBlank() }.distinct()
+    if (titles.isEmpty()) return "Варианты товара"
+    val tokens = titles.map { familyTokens(it.lowercase(java.util.Locale.ROOT).replace('ё', 'е')).toSet() }
+    val shebaBrands = setOf("sheba", "шеба", "шиба")
+    val wetWords = setOf("влажный", "влажного", "влажная", "влажное", "влажные")
+    val dryWords = setOf("сухой", "сухого", "сухая", "сухое", "сухие")
+    if (tokens.all { words -> words.any { it in shebaBrands } && words.none { it in dryWords } } &&
+        tokens.any { words -> "корм" in words && words.any { it in wetWords } }) {
+        return "Влажный корм Sheba"
+    }
+    val normalized = titles.map { productFamilyDisplayName(it) }.distinct()
+    return normalized.minWith(compareBy<String> { it.length }
+        .thenBy { it.lowercase(java.util.Locale.ROOT) }.thenBy { it })
 }
 
 internal fun cheapestFamilyVariant(rows: List<ProductSearchRow>): ProductSearchRow? =

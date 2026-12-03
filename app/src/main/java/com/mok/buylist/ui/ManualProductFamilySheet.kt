@@ -35,7 +35,7 @@ internal data class FamilySelectionEntry(
 ) {
     val representative = products.minWith(compareBy<FamilySelectionProduct> { it.priceKopecks == null }
         .thenBy { it.priceKopecks ?: Long.MAX_VALUE }.thenBy { it.key })
-    val title: String = if (products.size > 1) productFamilyDisplayName(representative.name)
+    val title: String = if (members.size > 1) productFamilyDisplayName(products.map { it.name })
         else products.single().name
     val subtitle: String = if (members.size > 1) "Вариантов: ${members.size}"
         else listOf(products.single().pack.ifBlank { if (products.single().weighted) "Весовой товар" else "" }, products.single().stores).filter { it.isNotBlank() }.distinct().joinToString(" · ")
@@ -51,7 +51,7 @@ internal data class FamilySelectionEntry(
         }
     } else if (priceLabel == null) listOf(subtitle, "Цена не указана").filter { it.isNotBlank() }.joinToString(" · ")
     else subtitle
-    fun matches(query: String): Boolean = query.isBlank() || products.any { row ->
+    fun matches(query: String): Boolean = query.isBlank() || matchesProductSearch(title, "", query) || products.any { row ->
         matchesProductSearch(row.name, row.pack, query) ||
             row.stores.contains(query.trim(), true) ||
             row.barcodes.any { it.contains(query.trim()) }
