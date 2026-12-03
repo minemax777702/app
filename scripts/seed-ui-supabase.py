@@ -247,6 +247,48 @@ rollback;""")
 denied(lambda: catalog_rpc(inactive_token,"read_smoking_access",{}))
 denied(lambda: catalog_rpc(anon,"read_smoking_access",{}))
 print("Smoking expenses: admin/self settings, role isolation, idempotency, exact totals, retained disabled history, edit/delete revisions and tombstones verified")
+# Configurable categories, station identity and exact fuel statistics.
+fuel_one=uid()
+fuel_two=uid()
+sql(f"""begin;
+set local role authenticated;
+do $expense_check$
+declare station text; custom_category text; result jsonb; attrs jsonb;
+begin
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    perform public.set_expense_access('fuel',{quote(member)},true);
+    custom_category:=public.create_expense_category('Тест расходов','[{{"key":"units","kind":"decimal","label":"Количество","required":true,"unit":"шт"}}]'::jsonb,'units');
+    perform public.set_expense_access(custom_category,{quote(member)},true);
+    station:=public.add_expense_directory('fuel','station','АЗС CI','Адрес');
+    if public.add_expense_directory('fuel','station','азс ci','Адрес')<>station then raise exception 'Duplicate station'; end if;
+    perform set_config('request.jwt.claims',{member_claims},true);
+    attrs:=jsonb_build_object('fuel','АИ-95','station',station,'litres','10.000');
+    perform public.save_expense('fuel',{quote(fuel_one)},{quote(member)},current_date,60000,attrs);
+    perform public.save_expense('fuel',{quote(fuel_two)},{quote(member)},current_date,132000,attrs||jsonb_build_object('litres','20'));
+    result:=public.read_expenses('fuel',null,current_date);
+    if (result->>'count')::int<>2 or (result->>'quantity')::numeric<>30 or (result->>'average_price')::bigint<>6400
+        or (result->>'total_kopecks')::bigint<>192000 then raise exception 'Incorrect fuel totals'; end if;
+    if (public.read_smoking_expenses(null,current_date)->>'count')::int<>0 then raise exception 'Legacy category leak'; end if;
+    begin
+        perform public.delete_smoking_expense({quote(fuel_one)},0);
+        raise exception 'Legacy RPC deleted fuel';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+        perform public.save_expense('fuel',{quote(uid())},{quote(member)},current_date,100,attrs||jsonb_build_object('litres','0'));
+        raise exception 'Zero quantity accepted';
+    exception when invalid_parameter_value then null;
+    end;
+    begin
+        perform public.create_expense_category('Unauthorized','[]'::jsonb);
+        raise exception 'Member created category';
+    exception when insufficient_privilege then null;
+    end;
+    perform public.save_expense(custom_category,{quote(uid())},{quote(member)},current_date,2000,jsonb_build_object('units','2'));
+    if (public.read_expenses(custom_category,null,current_date)->>'average_price')::bigint<>1000 then raise exception 'Dynamic schema failed'; end if;
+end $expense_check$;
+rollback;""")
+print("Configurable expense categories, station reuse, fuel totals and legacy compatibility verified")
 catalog_path="/rest/v1/shared_catalog?select=id,revision,payload&id=eq.1"
 assert read(catalog_path,token)==read(catalog_path,member_token)==[{"id":1,"revision":0,"payload":""}]
 assert read(catalog_path,inactive_token)==[]
