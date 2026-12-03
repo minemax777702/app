@@ -411,7 +411,9 @@
     },
     "ProductsScreen.kt": {
       "ProductsScreen": [
-        "catalog-populated"
+        "catalog",
+        "catalog-populated",
+        "stores"
       ]
     },
     "ShoppingScreen.kt": {
@@ -497,6 +499,20 @@
         "archive-product-picker"
       ],
       "LentaResult": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker"
+      ],
+      "MagnitResult": [
+        "add",
+        "catalog-populated",
+        "store-product-picker",
+        "store-product-picker-no-results",
+        "archive-product-picker"
+      ],
+      "CatalogResultCard": [
         "add",
         "catalog-populated",
         "store-product-picker",

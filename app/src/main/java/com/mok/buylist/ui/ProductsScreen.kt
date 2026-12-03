@@ -128,8 +128,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         (ownRows.map { product ->
             ProductSearchRow.custom(product, cheapestShopPrice(shopPrices["custom:" + product.id].orEmpty())?.priceKopecks ?: product.estimatedPriceKopecks)
         } + rows.map { product ->
-            ProductSearchRow.lenta(product, searchCatalogPrice(product, address)
-                ?: displayShopPrice("lenta:" + product.id, shopPrices["lenta:" + product.id].orEmpty(), com.mok.buylist.data.lentaStoreId())?.priceKopecks)
+            ProductSearchRow.lenta(product, displayShopPrice("lenta:" + product.id, shopPrices["lenta:" + product.id].orEmpty())?.priceKopecks
+                ?: searchCatalogPrice(product, address))
         }).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
     val familyPreferences = remember(catalog) { ProductFamilyPreferences(context) }
