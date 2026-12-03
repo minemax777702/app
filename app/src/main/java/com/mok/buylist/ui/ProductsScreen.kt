@@ -71,6 +71,11 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     onProductClick: (String) -> Unit, variantsOnly: Boolean = false) {
     val p = LocalPalette.current
     val context = LocalContext.current
+    val cloud = (context.applicationContext as com.mok.buylist.ShoppingApp).cloud
+    val directory by cloud.directory.collectAsStateWithLifecycle()
+    val signedIn by cloud.signedIn.collectAsStateWithLifecycle()
+    val canExclude = signedIn && directory.me?.let { it.admin && it.active } == true
+    fun canExcludeNow(): Boolean = cloud.signedIn.value && cloud.directory.value.me?.let { it.admin && it.active } == true
     val catalog = context.lentaCatalog
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     val scope = rememberCoroutineScope()
@@ -175,6 +180,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     var selectedFamily by remember { mutableStateOf<String?>(null) }
     val familyRows = selectedFamily?.let { confirmedRows[it] ?: familyCandidates[it] }.orEmpty()
     fun excludeVariant(row: ProductSearchRow) {
+        if (!canExcludeNow()) return
         val familyKey = selectedFamily ?: return
         confirmedFamilies = removeProductFamilyMember(confirmedFamilies, familyKey, row.key)
         excludedFamilyMembers = excludedFamilyMembers + row.key
@@ -229,7 +235,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         if (variantsOnly) {
             when {
                 !catalogReady && catalogRows.isEmpty() -> FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
-                familyCandidates.isEmpty() && confirmedRows.isEmpty() && excludedFamilyMembers.isEmpty() -> FreshCutEmptyState(
+                familyCandidates.isEmpty() && confirmedRows.isEmpty() && (!canExclude || excludedFamilyMembers.isEmpty()) -> FreshCutEmptyState(
                     icon = if (query.isBlank()) R.drawable.ic_package else R.drawable.ic_search,
                     title = if (query.isBlank()) "Нет возможных вариантов" else stringResource(R.string.empty_search_title),
                     description = if (query.isBlank()) "Здесь появятся товары с похожими названиями и разными фасовками." else stringResource(R.string.empty_search_description),
@@ -241,8 +247,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     items((confirmedRows + familyCandidates).entries.toList(), key = { it.key }) { (key, variants) ->
                         ProductFamilyRow(variants, onClick = { selectedFamily = key })
                     }
-                    if (excludedFamilyMembers.isNotEmpty()) item(key = "restore-family-exclusions") {
+                    if (canExclude && excludedFamilyMembers.isNotEmpty()) item(key = "restore-family-exclusions") {
                         TextButton(onClick = {
+                            if (!canExcludeNow()) return@TextButton
                             excludedFamilyMembers = emptySet()
                             familyPreferences.save(confirmedFamilies, excludedFamilyMembers)
                         }) { Text("Вернуть исключённые варианты") }
@@ -363,7 +370,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                                 } ?: row.lenta?.let(onAdd)
                             },
                             onRefresh = refreshAction(row),
-                            onExclude = { excludeVariant(row) },
+                            onExclude = if (canExclude) ({ excludeVariant(row) }) else null,
                             onDelete = {
                                 selectedFamily = null
                                 pendingCustomDelete = row.custom
@@ -377,7 +384,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         confirmButton = {
             val key = selectedFamily
             if (key != null && key in confirmedFamilies) {
-                SheetActionButton(onClick = {
+                if (canExclude) SheetActionButton(onClick = {
+                    if (!canExcludeNow()) return@SheetActionButton
                     confirmedFamilies = confirmedFamilies - key
                     familyPreferences.save(confirmedFamilies)
                     selectedFamily = null
