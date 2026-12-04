@@ -19,6 +19,9 @@ internal object SharedCatalog {
         tombs = source.tombs.filter { it.kind == TombKind.PRODUCT },
     )
 
+    /** Cloud list payloads retain legacy catalog metadata but no branch-specific quotes or addresses. */
+    fun withoutOutletPrices(source: Snapshot): Snapshot = source.copy(products = only(source).products)
+
     fun merge(first: Snapshot, second: Snapshot): Snapshot =
         sanitizeLegacyResidue(SyncMerge.merge(only(first), only(second)))
 
@@ -52,6 +55,7 @@ internal object SharedCatalog {
         return only(shared).let { catalog ->
             catalog.copy(products = catalog.products.map { product ->
                 val old = known[product.id] ?: return@map product
+                if (old.isWeighted != product.isWeighted) return@map product
                 product.copy(priceKopecks = old.priceKopecks, priceType = old.priceType,
                     address = old.address, storeId = old.storeId, channel = old.channel,
                     fetchedAt = old.fetchedAt)

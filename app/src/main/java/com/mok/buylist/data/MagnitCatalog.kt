@@ -51,6 +51,8 @@ internal data class MagnitProduct(
     val isWeighted: Boolean,
     val image: String,
     val stock: Int?,
+    val outletId: String = "",
+    val observedAt: Long = 0L,
 ) {
     val catalogId: String get() = magnitCatalogId(externalId)
 }
@@ -220,7 +222,9 @@ internal class MagnitCatalog(private val currentStoreCode: () -> String = { MAGN
             put("storeType", MAGNIT_STORE_TYPE)
             put("catalogType", "1")
         }
-        return parseMagnitSearch(post("v2/goods/search", payload), storeCode)
+        val parsed = parseMagnitSearch(post("v2/goods/search", payload), storeCode)
+        val at = System.currentTimeMillis()
+        return parsed.copy(products = parsed.products.map { it.copy(outletId = storeCode, observedAt = at) })
     }
 
     private suspend fun post(path: String, body: JsonObject): String = withContext(Dispatchers.IO) {

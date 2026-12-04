@@ -52,6 +52,27 @@ class ShoppingRepository(
     private val profile: UserProfile,
 ) {
     private val dao = db.shoppingDao()
+    internal fun observeOutletPrices(): Flow<List<OutletPriceObservation>> = dao.observeOutletPrices()
+    private fun selectedMagnitOutlet(): String {
+        val app = context.applicationContext as com.mok.buylist.ShoppingApp
+        return app.catalogSearchSettings.forAccount(app.lentaAddressSettings.current.value.account).value.magnitStoreCode
+    }
+    internal suspend fun pendingOutletPrices(limit: Int = 200): List<OutletPriceObservation> = dao.pendingOutletPrices(limit)
+    internal suspend fun applyOutletPrices(sent: List<OutletPriceObservation>, remote: List<OutletPriceObservation>, address: String) = db.withTransaction {
+        val rows = (sent + remote).distinctBy { listOf(it.provider, it.outletId, it.productKey, it.observedAt) }
+        if (rows.isNotEmpty()) dao.upsertOutletPrices(rows.map { it.copy(synced = true) })
+        val latest = remote.filter { it.provider == "lenta" }.associateBy { it.outletId to it.productKey }
+        for (product in dao.getLentaProducts()) {
+            if (address.isBlank() || product.address != address || product.channel != "locc" || product.storeId <= 0) continue
+            val offer = latest[product.storeId.toString() to ("lenta:" + product.id)] ?: continue
+            if (offer.weighted == product.isWeighted && offer.observedAt > product.fetchedAt) {
+                dao.upsertLentaProduct(product.copy(priceKopecks = offer.priceKopecks, priceType = offer.priceType, fetchedAt = offer.observedAt))
+            }
+        }
+    }
+    internal suspend fun outletScopes(address: String, magnitOutlet: String): Set<Pair<String, String>> =
+        dao.getLentaProducts().filter { address.isNotBlank() && it.address == address && it.channel == "locc" && it.storeId > 0L }
+            .mapTo(hashSetOf()) { "lenta" to it.storeId.toString() } + ("magnit" to magnitOutlet)
     fun observeItems(): Flow<List<ShoppingItem>> = dao.observeItems()
     fun observeCustomProducts(): Flow<List<CustomProduct>> = dao.observeCustomProducts()
     fun observeStores(): Flow<List<ShoppingStore>> = combine(dao.observeStores(), dao.observeStoreProducts(), ::standardStoreDirectory)
@@ -154,6 +175,12 @@ class ShoppingRepository(
         val configured = dao.getPricedStoreProducts(storeId).filter {
             (aliases[it.productKey] ?: it.productKey) == canonical }
             .maxByOrNull { it.updatedAt }?.priceKopecks
+        val magnitStore = dao.getStores().any { it.id == storeId && !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
+        if (magnitStore) {
+            val live = latestOutletObservations(dao.getOutletPrices("magnit", selectedMagnitOutlet()), "magnit", selectedMagnitOutlet())
+                .filter { (aliases[it.productKey] ?: it.productKey) == canonical }.maxByOrNull { it.observedAt }
+            if (live != null) return live.priceKopecks
+        }
         if (configured != null) return configured
         if (storeId == lentaStoreId()) {
             lentaProducts.firstOrNull {
@@ -242,10 +269,8 @@ class ShoppingRepository(
         // A missing price is unknown; do not overwrite a known explicit price with it.
         val existingLink = dao.getStoreProducts().firstOrNull { it.storeId == store.id &&
             it.productKey == saved.key && !it.deleted }
-        val price = remote.priceKopecks ?: existingLink?.priceKopecks
-        if (existingLink == null || existingLink.priceKopecks != price) {
-            saveStoreProduct(store.id, saved.key, price)?.let { error(it) }
-        }
+        if (existingLink == null) saveStoreProduct(store.id, saved.key, null)?.let { error(it) }
+        magnitOutletObservation(remote)?.let { dao.insertOutletPrice(it) }
         saved
     }
 
@@ -267,7 +292,9 @@ class ShoppingRepository(
             .mapTo(HashSet()) { it.storeId }
         val store = stores.filter { it.id in linkedStores }.singleOrNull()
             ?: return@withTransaction "Товар не связан с одним магазином Магнит"
-        saveStoreProduct(store.id, key, price)
+        val observation = magnitOutletObservation(remote) ?: return@withTransaction "Не удалось определить филиал и время цены"
+        dao.insertOutletPrice(observation)
+        null
     }
 
     suspend fun saveStoreProduct(storeId: String, productKey: String, price: Long?): String? =
@@ -1091,8 +1118,11 @@ class ShoppingRepository(
         val identities = sharedCatalogIdentities(lenta, own, lentaCodes, ownCodes, redirects)
         val links = dao.getStoreProducts().filter { it.storeId in storeIds && !it.deleted }
             .groupBy { identities[it.productKey] ?: it.productKey }
-        fun price(key: String) = links[identities[key] ?: key].orEmpty().filter { it.priceKopecks != null }
-            .maxByOrNull { it.updatedAt }?.priceKopecks
+        val magnitSelected = dao.getStores().any { it.id in storeIds && !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
+        val live = if (magnitSelected) latestOutletObservations(dao.getOutletPrices("magnit", selectedMagnitOutlet()), "magnit", selectedMagnitOutlet())
+            .groupBy { identities[it.productKey] ?: it.productKey } else emptyMap()
+        fun price(key: String) = live[identities[key] ?: key]?.maxByOrNull { it.observedAt }?.priceKopecks
+            ?: links[identities[key] ?: key].orEmpty().filter { it.priceKopecks != null }.maxByOrNull { it.updatedAt }?.priceKopecks
         fun linked(key: String) = (identities[key] ?: key) in links
         val rows = own.map { product ->
             val key = customKey(product.id)
@@ -1640,14 +1670,15 @@ class ShoppingRepository(
      * Сливает данные второго телефона с локальными и записывает результат. Слияние делается над свежим снимком
      * внутри транзакции, поэтому правки, сделанные пока шёл обмен, не теряются.
      */
-    suspend fun applyRemote(remote: Snapshot): SyncSummary {
+    suspend fun applyRemote(remote: Snapshot, preserveLocalOutletPrices: Boolean = false): SyncSummary {
         val summary = db.withTransaction {
             val local = buildSnapshot()
             com.mok.buylist.sync.MutationClock.observe(local)
             com.mok.buylist.sync.MutationClock.observe(remote)
             val merged = SyncMerge.merge(local, remote)
-            write(merged)
-            summarize(local, merged)
+            val prepared = if (preserveLocalOutletPrices) merged.copy(products = SharedCatalog.withLocalPrices(SharedCatalog.only(merged), local).products) else merged
+            write(prepared)
+            summarize(local, prepared)
         }
         // НЕ завершаем поход автоматически во время сетевого обмена.
         // Второе устройство может ещё передавать незавершённые позиции;

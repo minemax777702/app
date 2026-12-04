@@ -14,12 +14,13 @@ internal class CloudSyncObservation {
     /** Принимать только реально подтверждённый сервером снимок. */
     @Synchronized
     fun acknowledge(snapshot: Snapshot) {
-        acknowledged = snapshot
+        acknowledged = com.mok.buylist.sync.SharedCatalog.withoutOutletPrices(snapshot)
     }
 
     @Synchronized
     fun shouldSignal(snapshot: Snapshot): Boolean {
-        val canonical = SyncMerge.merge(snapshot, snapshot)
+        val clean = com.mok.buylist.sync.SharedCatalog.withoutOutletPrices(snapshot)
+        val canonical = SyncMerge.merge(clean, clean)
         val changed = canonical != observed
         observed = canonical
         return changed && canonical != acknowledged

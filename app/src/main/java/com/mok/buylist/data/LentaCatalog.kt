@@ -150,6 +150,8 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
             } else enriched
             val saved = resolved.copy(ean = catalogBarcode(resolved.ean) ?: catalogBarcode(old?.ean).orEmpty(), stock = null)
             val deletedAt = dao.getTombstones().firstOrNull { it.kind == TombKind.PRODUCT.code && it.target == product.id.toString() }?.deletedAt ?: 0
+            old?.let(::lentaOutletObservation)?.let { dao.insertOutletPrice(it) }
+            lentaOutletObservation(saved)?.let { dao.insertOutletPrice(it) }
             dao.upsertLentaProduct(saved.toStored().copy(updatedAt = maxOf(com.mok.buylist.sync.MutationClock.next(), deletedAt + 1)))
             ensureWeightedItems(saved)
             // Если Лента заменила EAN у того же ID, старый код остаётся доступным.
@@ -242,8 +244,11 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
                 ?: error("Товар удалён из базы")
             val manual = hasManualPrice(id)
             val priceAvailable = parsePriceKopecks(fresh.price) != null
-            val saved = mergeLentaDetails(existing, fresh, updatePrice = !manual && priceAvailable)
-            dao.upsertLentaProduct(saved.toStored())
+            // A manual override controls presentation only; keep observing the actual storefront.
+            val saved = mergeLentaDetails(existing, fresh, updatePrice = priceAvailable)
+            lentaOutletObservation(existing)?.let { dao.insertOutletPrice(it) }
+            lentaOutletObservation(saved)?.let { dao.insertOutletPrice(it) }
+            dao.upsertLentaProduct(saved.toStored().copy(updatedAt = dao.findLentaProduct(id)?.updatedAt ?: 0L))
             ensureWeightedItems(saved)
             rememberBarcode(id, existing.ean)
             rememberBarcode(id, fresh.ean)

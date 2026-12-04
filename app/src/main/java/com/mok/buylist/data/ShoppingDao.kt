@@ -9,6 +9,17 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShoppingDao {
+    @Query("SELECT * FROM outlet_price_observations")
+    fun observeOutletPrices(): Flow<List<OutletPriceObservation>>
+    @Query("SELECT * FROM outlet_price_observations WHERE synced=0 ORDER BY observedAt LIMIT :limit")
+    suspend fun pendingOutletPrices(limit: Int): List<OutletPriceObservation>
+    @Query("SELECT * FROM outlet_price_observations WHERE provider=:provider AND outletId=:outletId")
+    suspend fun getOutletPrices(provider: String, outletId: String): List<OutletPriceObservation>
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertOutletPrice(row: OutletPriceObservation)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOutletPrices(rows: List<OutletPriceObservation>)
+
     @Query("SELECT * FROM archive_receipts")
     suspend fun getReceipts(): List<StoredReceipt>
     @Query("SELECT * FROM archive_receipts")

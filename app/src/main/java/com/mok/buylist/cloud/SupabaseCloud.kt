@@ -1226,6 +1226,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 val legacy = _directory.value.accessibleLists.map { it.id }.filter { it in realLists }
                 syncSharedCatalog(uid, currentCaches, legacy)
                 syncCatalogFamilies(uid)
+                try { syncOutletPrices(uid, currentCaches) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { reportFailure("outlet prices", e) }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { reportFailure("shared catalog", e); ok = false }
             catch (e: LinkageError) { reportFailure("shared catalog linkage", e); ok = false }
@@ -1467,24 +1470,62 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         error("Concurrent shared catalog update")
     }
 
+    /** Separate catalog price exchange; never include private fiscal receipts or addresses. */
+    private suspend fun syncOutletPrices(uid: String, replicas: List<CloudWorkspace>) {
+        val active = replicas.filter { it.userId == uid && it.job.isActive }
+        if (active.isEmpty()) return
+        val address = lentaSettings.read(uid)?.address.orEmpty()
+        val app = context.applicationContext as com.mok.buylist.ShoppingApp
+        val magnitOutlet = app.catalogSearchSettings.forAccount(uid).value.magnitStoreCode
+        val scopes = active.flatMap { it.repository.outletScopes(address, magnitOutlet) }.distinct().take(20)
+        val pending = active.flatMap { it.repository.pendingOutletPrices() }
+            .distinctBy { listOf(it.provider, it.outletId, it.productKey, it.observedAt) }.take(200)
+        check(authenticated(uid))
+        val response = Json.parseToJsonElement(sessionRpc("sync_catalog_outlet_prices", buildJsonObject {
+            put("p_observations", JsonArray(pending.map { row -> buildJsonObject {
+                put("provider", row.provider); put("outlet_id", row.outletId); put("product_key", row.productKey)
+                put("observed_at_ms", row.observedAt); put("price_kopecks", row.priceKopecks)
+                put("weighted", row.weighted); put("price_type", row.priceType)
+            } }))
+            put("p_scopes", JsonArray(scopes.map { (provider, id) -> buildJsonObject {
+                put("provider", provider); put("outlet_id", id)
+            } }))
+        })).jsonArray.map { element ->
+            val row = element.jsonObject
+            com.mok.buylist.data.OutletPriceObservation(
+                row.getValue("provider").jsonPrimitive.content, row.getValue("outlet_id").jsonPrimitive.content,
+                row.getValue("product_key").jsonPrimitive.content, row.getValue("observed_at_ms").jsonPrimitive.long,
+                row.getValue("price_kopecks").jsonPrimitive.long, row.getValue("weighted").jsonPrimitive.boolean,
+                row.getValue("price_type").jsonPrimitive.content, synced = true)
+        }
+        check(authenticated(uid))
+        if (lentaSettings.read(uid)?.address.orEmpty() != address || app.catalogSearchSettings.forAccount(uid).value.magnitStoreCode != magnitOutlet) return
+        for (cache in active) {
+            check(authenticated(uid) && cache.job.isActive)
+            cache.repository.applyOutletPrices(pending, response, address)
+        }
+        if (pending.size >= 200) signal()
+    }
+
     private suspend fun sync(cache: CloudWorkspace) {
         repeat(4) {
             check(authenticated(cache.userId) && cache.job.isActive)
             val row = api().from("list_states").select { filter { eq("list_id",cache.listId) } }.rows().single()
             val revision = row.getValue("revision").jsonPrimitive.long
             val encoded = row.string("payload").orEmpty()
-            val remote = if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP))
-            val local = cache.repository.exportSnapshot()
+            val rawRemote = if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP))
+            val remote = SharedCatalog.withoutOutletPrices(rawRemote)
+            val local = SharedCatalog.withoutOutletPrices(cache.repository.exportSnapshot())
             val merged = SyncMerge.merge(local, remote)
             if (merged != SyncMerge.merge(local, local)) {
                 check(authenticated(cache.userId) && cache.job.isActive)
                 markSyncChanges()
-                cache.repository.applyRemote(remote)
+                cache.repository.applyRemote(remote, preserveLocalOutletPrices = true)
             }
             // Applying remote changes is transactional, but local edits may have
             // arrived since the first export. Publish the latest durable snapshot.
-            val outgoing = SyncMerge.merge(cache.repository.exportSnapshot(), remote)
-            if (outgoing == SyncMerge.merge(remote, remote)) {
+            val outgoing = SyncMerge.merge(SharedCatalog.withoutOutletPrices(cache.repository.exportSnapshot()), remote)
+            if (outgoing == SyncMerge.merge(rawRemote, rawRemote)) {
                 cache.syncObservation.acknowledge(outgoing)
                 return
             }
