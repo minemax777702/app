@@ -116,8 +116,9 @@ internal fun StoresScreen(
     var linkPrice by remember { mutableStateOf("") }
     var linkError by remember { mutableStateOf<String?>(null) }
     var removingLink by remember { mutableStateOf<String?>(null) }
-    val priceIndex = remember(stores, storeLinks, products, identities, lenta, address) {
-        ProductShopPriceIndex(stores, storeLinks, products, identities, lenta, address)
+    val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
+    val priceIndex = remember(stores, storeLinks, products, identities, lenta, address, magnitOffers) {
+        ProductShopPriceIndex(stores, storeLinks, products, identities, lenta, address, magnitOffers)
     }
     val active = remember(stores) { stores.filterNot { it.deleted }.distinctBy { it.id }.sortedBy { it.nameKey } }
     val store = active.firstOrNull { it.id == openedStore }

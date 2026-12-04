@@ -275,9 +275,14 @@ private fun searchPriceIndex(saved: List<LentaProduct>, barcodeRows: List<Stored
     val stores by remember(repository) { repository.observeStores() }.collectAsStateWithLifecycle(emptyList())
     val links by remember(repository) { repository.observeStoreProducts() }.collectAsStateWithLifecycle(emptyList())
     val redirects by remember(repository) { repository.observeCatalogRedirects() }.collectAsStateWithLifecycle(emptyMap())
-    return remember(saved, barcodeRows, custom, customCodes, stores, links, redirects, address) {
+    val app = LocalContext.current.applicationContext as com.mok.buylist.ShoppingApp
+    val selection by app.lentaAddressSettings.current.collectAsStateWithLifecycle()
+    val settings by remember(app, selection.account) { app.catalogSearchSettings.forAccount(selection.account) }.collectAsStateWithLifecycle()
+    val observations by remember(repository) { repository.observeOutletPrices() }.collectAsStateWithLifecycle(emptyList())
+    val magnitOffers = remember(observations, settings.magnitStoreCode) { com.mok.buylist.data.latestOutletObservations(observations, "magnit", settings.magnitStoreCode) }
+    return remember(saved, barcodeRows, custom, customCodes, stores, links, redirects, address, magnitOffers) {
         val aliases = sharedCatalogIdentities(saved, custom, barcodeRows, customCodes, redirects)
-        ProductShopPriceIndex(stores, links, emptyList(), aliases, saved, address)
+        ProductShopPriceIndex(stores, links, emptyList(), aliases, saved, address, magnitOffers)
     }
 }
 

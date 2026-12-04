@@ -132,11 +132,14 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                         if (line.computedTotal() != line.sum) Text("Уточните единицу продажи или исходные данные", color = p.error, style = UiTextStyles.caption)
                         plan?.lines?.getOrNull(index)?.let { match ->
                             val choices = match.options.map { it.name + (it.price?.let { price -> " · " + formatUiMoney(price) } ?: "") + if (it.official) " · Каталог" else "" }
-                            val ids = match.options.map { it.key } + RECEIPT_NEW_PRODUCT
-                            val labels = choices + "Создать свой товар"
+                            val ids = if (match.options.isEmpty()) listOf(RECEIPT_NEW_PRODUCT) else match.options.map { it.key }
+                            val labels = if (match.options.isEmpty()) listOf("Создать свой товар") else choices
                             val selected = selections[index]
-                            if (match.lookupFailed) Text("Каталог магазина недоступен. Выберите, создавать ли свой товар.", color = p.error, style = UiTextStyles.caption)
-                            FilterSelect("Привязка товара", ids.indexOf(selected).let { labels.getOrNull(it) } ?: "Выберите товар", labels) { option ->
+                            if (match.lookupFailed) Text("Каталог магазина недоступен. Подтвердите создание своего товара.", color = p.error, style = UiTextStyles.caption)
+                            if (ids.size == 1 && selected == null) FreshCutSecondaryButton(labels.single(), {
+                                selections[index] = ids.single()
+                            }, enabled = !busy)
+                            else FilterSelect("Привязка товара", ids.indexOf(selected).let { labels.getOrNull(it) } ?: "Выберите товар", labels) { option ->
                                 if (!busy) ids.getOrNull(option)?.let { selections[index] = it }
                             }
                         }

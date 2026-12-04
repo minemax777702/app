@@ -30,6 +30,7 @@ internal fun catalogAdminProducts(
     locked: Map<String, Set<String>>,
     local: Snapshot = Snapshot(),
     address: String = "",
+    magnitOffers: List<OutletPriceObservation> = emptyList(),
 ): List<CatalogAdminProduct> {
     val redirects = catalogRedirects(snapshot.tombs)
     val stores = snapshot.stores.filterNot { it.deleted }.associate { it.id to it.name } + (lentaStoreId() to "Лента")
@@ -48,6 +49,8 @@ internal fun catalogAdminProducts(
         val price = parsePriceKopecks(cached.toProduct().price)?.takeIf { it >= 0L } ?: return@mapNotNull null
         canonical("lenta:${product.id}") to price
     }.toMap()
+    val magnitByKey = magnitOffers.filter { it.provider == "magnit" }.groupBy { canonical(it.productKey) }
+        .mapValues { (_, rows) -> rows.maxBy { it.observedAt } }
     val events = (local.items.filter { it.bought }.map { it.purchaseEvent } +
         local.archives.flatMap { it.purchaseEvents }).mapNotNull(::decodePurchaseEvent)
     val purchases = events.mapNotNull { event ->
@@ -76,7 +79,9 @@ internal fun catalogAdminProducts(
         val offer = offers[canonical(key)]
         val storeIds = linked.keys + paid.keys + if (offer != null) setOf(lentaStoreId()) else emptySet()
         return storeIds.mapNotNull { store ->
-            linked[store]?.takeIf { it >= 0L } ?: offer.takeIf { store == lentaStoreId() } ?: paid[store]
+            val magnit = magnitByKey[canonical(key)]?.takeIf { weighted == null || it.weighted == weighted }
+                ?.takeIf { stores[store]?.let(::nameKeyOf) == nameKeyOf("Магнит") && store in linked }
+            magnit?.priceKopecks ?: linked[store]?.takeIf { it >= 0L } ?: offer.takeIf { store == lentaStoreId() } ?: paid[store]
         }.minOrNull()
     }
     fun names(key: String, weighted: Boolean?) =
@@ -110,10 +115,16 @@ internal fun catalogDuplicateCandidates(snapshot: Snapshot): List<CatalogDuplica
         CatalogDuplicateCandidate("store", receiptStoreBrand(group.first().name) ?: group.first().name,
             group.map { it.id }, group.map { it.name })
     }
-    val products = snapshot.customProducts.filterNot { it.deleted }.groupBy {
-        receiptNameKey(it.name) to it.isWeighted
-    }.values.filter { it.size > 1 }.map { group ->
-        CatalogDuplicateCandidate("product", group.first().name, group.map { customKey(it.id) }, group.map { it.name })
-    }
+    val activeStores = snapshot.stores.filterNot { it.deleted }.associateBy { it.id }
+    val byKey = snapshot.customProducts.filterNot { it.deleted }.associateBy { customKey(it.id) }
+    val products = snapshot.storeProducts.filter { !it.deleted && it.storeId in activeStores }
+        .mapNotNull { link -> byKey[link.productKey]?.let { product -> link.storeId to product } }
+        .groupBy { (store, product) -> Triple(store, receiptCatalogName(product.name, product.isWeighted), product.isWeighted) }
+        .mapNotNull { (key, rows) ->
+            val group = rows.map { it.second }.distinctBy { it.id }
+            if (group.size < 2) null else CatalogDuplicateCandidate("product",
+                group.first().name + " · " + activeStores.getValue(key.first).name,
+                group.map { customKey(it.id) }, group.map { it.name })
+        }.distinctBy { it.keys.toSet() }
     return (stores + products).sortedWith(compareBy<CatalogDuplicateCandidate> { it.kind }.thenBy { it.label })
 }

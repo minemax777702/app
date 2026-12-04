@@ -116,9 +116,10 @@ internal fun rememberShoppingFamilies(viewModel: ShoppingViewModel): ShoppingFam
     val archive by viewModel.archive.collectAsStateWithLifecycle()
     val bought by viewModel.bought.collectAsStateWithLifecycle()
     val redirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
-    return remember(groups, titles, covers, variantTitles, custom, lenta, address, customCodes, lentaCodes, links, stores, archive, bought, redirects) {
+    val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
+    return remember(groups, titles, covers, variantTitles, custom, lenta, address, customCodes, lentaCodes, links, stores, archive, bought, redirects, magnitOffers) {
         val identities = sharedCatalogIdentities(lenta, custom, lentaCodes, customCodes, redirects)
-        val prices = ProductShopPriceIndex(stores, links, expensePurchases(archive, bought), identities, lenta, address)
+        val prices = ProductShopPriceIndex(stores, links, expensePurchases(archive, bought), identities, lenta, address, magnitOffers)
         val memberKeys = groups.values.flatten().toSet()
         val offers = memberKeys.associateWith { prices.prices(it) }
         val rows = custom.filter { !it.deleted && "custom:" + it.id in memberKeys }.map {

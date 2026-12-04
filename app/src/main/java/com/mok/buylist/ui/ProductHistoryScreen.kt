@@ -167,8 +167,9 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         purchases.filter { (identities[it.productKey] ?: it.productKey) == sharedKey }
             .sortedByDescending { it.at }
     }
-    val shopPrices = remember(sharedKey, stores, storeLinks, rows, identities, products, address) {
-        productShopPrices(productKey, stores, storeLinks, rows, identities, products, address)
+    val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
+    val shopPrices = remember(sharedKey, stores, storeLinks, rows, identities, products, address, magnitOffers) {
+        productShopPrices(productKey, stores, storeLinks, rows, identities, products, address, magnitOffers)
     }
     val barcodes = remember(product?.id, ownProduct?.id, barcodeRows, customBarcodeRows) {
         if (product != null) barcodeRows.filter { it.productId == product.id && !it.deleted }.map { it.code }.sorted()

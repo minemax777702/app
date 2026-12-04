@@ -58,6 +58,8 @@ class ShoppingRepository(
         return app.catalogSearchSettings.forAccount(app.lentaAddressSettings.current.value.account).value.magnitStoreCode
     }
     internal suspend fun pendingOutletPrices(limit: Int = 200): List<OutletPriceObservation> = dao.pendingOutletPrices(limit)
+    internal suspend fun outletPrices(provider: String, outletId: String): List<OutletPriceObservation> =
+        latestOutletObservations(dao.getOutletPrices(provider, outletId), provider, outletId)
     internal suspend fun applyOutletPrices(sent: List<OutletPriceObservation>, remote: List<OutletPriceObservation>, address: String) = db.withTransaction {
         val rows = (sent + remote).distinctBy { listOf(it.provider, it.outletId, it.productKey, it.observedAt) }
         if (rows.isNotEmpty()) dao.upsertOutletPrices(rows.map { it.copy(synced = true) })

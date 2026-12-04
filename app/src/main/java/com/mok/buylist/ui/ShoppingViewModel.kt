@@ -143,6 +143,10 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     val customBarcodes: StateFlow<List<CustomProductBarcode>> = repository.observeCustomBarcodes()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    internal val magnitOffers = combine(repository.observeOutletPrices(), app.catalogSearchSettings.forAccount(workspace?.userId)) { rows, settings ->
+        com.mok.buylist.data.latestOutletObservations(rows, "magnit", settings.magnitStoreCode)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val storeProducts: StateFlow<List<com.mok.buylist.data.StoreProduct>> =
         repository.observeStoreProducts()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -161,8 +165,8 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     private val catalogIdentityInputs = combine(lenta.products, customProducts, customBarcodes, lenta.barcodeRows, catalogRedirects) { products, custom, customCodes, lentaCodes, redirects ->
         products to com.mok.buylist.data.sharedCatalogIdentities(products, custom, lentaCodes, customCodes, redirects)
     }
-    private val priceInputs = combine(catalogIdentityInputs, lenta.address) { input, address ->
-        Triple(input.first, address, input.second)
+    private val priceInputs = combine(catalogIdentityInputs, lenta.address, magnitOffers) { input, address, offers ->
+        Triple(input.first, address, input.second) to offers
     }
     // Re-evaluate undo availability on journal, item, tombstone or catalog identity changes.
     internal val availableUndoIds: StateFlow<Set<String>> =
@@ -174,9 +178,10 @@ class ShoppingViewModel internal constructor(application: Application, workspace
 
     internal val totals: StateFlow<ShoppingTotals> = combine(repository.observeAllItems(), combine(priceInputs, plannedStores, stores) { input, planned, shops -> Triple(input, planned, shops) }, storeProducts, archive, customProducts) { items, inputAndPlan, links, history, custom ->
         val (input, planned, shops) = inputAndPlan
-        val (products, address, aliases) = input
+        val (catalogInput, offers) = input
+        val (products, address, aliases) = catalogInput
         val purchases = expensePurchases(history, items.filter { it.deleted })
-        val index = ProductShopPriceIndex(shops, links, purchases, aliases, products, address)
+        val index = ProductShopPriceIndex(shops, links, purchases, aliases, products, address, offers)
         val lines = items.map { item ->
             val key = if (item.customProductId.isNotBlank()) "custom:${item.customProductId}" else "lenta:${item.productId}"
             val selected = planned[item.id]?.let { aliases["store:$it"]?.removePrefix("store:") ?: it }
@@ -282,6 +287,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                 try {
                     check(address.isNotBlank())
                     val result = lenta.refreshProduct(id)
+                    app.cloud.signal()
                     if (!result.hasBarcode) missingBarcodes++
                     if (!result.manualPrice && !result.priceAvailable) missingPrices++
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -319,6 +325,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         viewModelScope.launch {
             priceRefresh.value = try {
                 val result = lenta.refreshProduct(id)
+                app.cloud.signal()
                 val message = buildList {
                     add("Данные товара обновлены")
                     if (!result.hasBarcode) add("штрихкод отсутствует")
@@ -404,6 +411,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                 actionMutex.withLock {
                     val saved = repository.saveMagnitProduct(product)
                         ?: return@withLock Triple(null, false, "Не удалось сохранить товар Магнита")
+                    app.cloud.signal()
                     val added = if (!addToList) true else {
                         val ok = saved.custom?.let { repository.addCustomToList(it, plannedStoreId = saved.storeId) }
                             ?: saved.lenta?.let { repository.addProduct(it, plannedStoreId = saved.storeId) } ?: false
@@ -485,7 +493,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value)
         val available = stores.value.filterNot { it.deleted }
         val prices = productShopPrices(key, stores.value, storeProducts.value,
-            expensePurchases(archive.value, bought.value), aliases, catalog, lenta.address.value)
+            expensePurchases(archive.value, bought.value), aliases, catalog, lenta.address.value, magnitOffers.value)
             .filter { price -> price.storeId == com.mok.buylist.data.lentaStoreId() || available.any { it.id == price.storeId } }
         if (prices.size > 1) customStoreRequest.value = ProductStoreRequest(name, prices, add)
         else add(prices.singleOrNull()?.storeId)

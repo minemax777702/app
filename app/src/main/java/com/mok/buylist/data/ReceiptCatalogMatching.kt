@@ -64,11 +64,10 @@ internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCata
     val barcodeMatches = code?.let { value -> compatible.filter { row -> row.codes.any { barcodeMatches(it, value) } } }.orEmpty()
     val matches = if (barcodeMatches.isNotEmpty()) barcodeMatches else compatible.filter { row ->
         row.storeLinked && (code == null || row.codes.isEmpty()) &&
-            receiptCatalogName(row.name, line.weighted) == name &&
-            // The provider may put pack information in a separate field.
-            (line.weighted || row.pack.isBlank() || !packMeasure.containsMatchIn(row.pack) ||
-                receiptCatalogName(row.name + " " + row.pack, false) == name ||
-                receiptCatalogName(row.name, false).contains(receiptCatalogName(row.pack, false)))
+            (receiptCatalogName(row.name, line.weighted) == name &&
+                (line.weighted || row.pack.isBlank() || !packMeasure.containsMatchIn(row.pack) ||
+                    receiptCatalogName(row.name, false).contains(receiptCatalogName(row.pack, false))) ||
+                (!line.weighted && row.pack.isNotBlank() && receiptCatalogName(row.name + " " + row.pack, false) == name))
     }
     if (matches.isEmpty()) return ReceiptCatalogMatch(emptyList())
     val ordered = matches.sortedWith(compareByDescending<ReceiptCatalogOption> { it.official }

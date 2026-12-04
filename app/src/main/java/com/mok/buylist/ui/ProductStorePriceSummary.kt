@@ -8,6 +8,7 @@ internal enum class ProductShopPriceSource(val label: String) {
     CATALOG("Цена каталога"),
     LENTA_OVERRIDE("Ручная цена"),
     PURCHASE("Последняя покупка"),
+    SAVED("Сохранённая цена"),
     UNKNOWN("Цена не указана"),
 }
 
@@ -37,8 +38,9 @@ internal fun productShopPrices(
     aliases: Map<String, String> = emptyMap(),
     catalog: List<com.mok.buylist.data.LentaProduct> = emptyList(),
     address: String = "",
+    magnitOffers: List<com.mok.buylist.data.OutletPriceObservation> = emptyList(),
 ): List<ProductShopPrice> {
-    return ProductShopPriceIndex(stores, links, purchases, aliases, catalog, address).prices(productKey)
+    return ProductShopPriceIndex(stores, links, purchases, aliases, catalog, address, magnitOffers).prices(productKey)
 }
 
 /** Index the same price projection once per catalog snapshot, not once per product. */
@@ -49,6 +51,7 @@ internal class ProductShopPriceIndex(
     private val aliases: Map<String, String> = emptyMap(),
     catalog: List<com.mok.buylist.data.LentaProduct> = emptyList(),
     private val address: String = "",
+    magnitOffers: List<com.mok.buylist.data.OutletPriceObservation> = emptyList(),
 ) {
     private fun canonical(key: String) = aliases[key] ?: key
     private fun canonicalStore(id: String) = aliases["store:$id"]?.removePrefix("store:") ?: id
@@ -58,6 +61,8 @@ internal class ProductShopPriceIndex(
     private val purchasesByKey = purchases.asSequence()
         .filter { it.storeId.isNotBlank() && isAvailable(canonicalStore(it.storeId)) }.groupBy { canonical(it.productKey) }
     private val lentaByKey = catalog.distinctBy { canonical("lenta:${it.id}") }.associateBy { canonical("lenta:${it.id}") }
+    private val magnitByKey = magnitOffers.filter { it.provider == "magnit" }.groupBy { canonical(it.productKey) }
+        .mapValues { (_, rows) -> rows.maxBy { it.observedAt } }
 
     fun prices(productKey: String, preferredStoreId: String? = null): List<ProductShopPrice> {
         val key = canonical(productKey)
@@ -79,8 +84,11 @@ internal class ProductShopPriceIndex(
         return (linked.keys + paid.keys + catalogStore + planned).distinct().map { storeId ->
             val link = linked[storeId]
             val explicitPrice = link?.priceKopecks
+            val isMagnit = storesById[storeId]?.nameKey == com.mok.buylist.data.nameKeyOf("Магнит")
+            val magnit = magnitByKey[key]?.takeIf { isMagnit && link != null }
             val storefrontPrice = currentPrice.takeIf { storeId == lentaId }
             val catalogPriceAt = when {
+                magnit != null -> magnit.observedAt
                 explicitPrice != null -> link?.updatedAt?.takeIf { it > 0L }
                 storefrontPrice != null -> lenta?.fetchedAt?.takeIf { it > 0L }
                 else -> null
@@ -89,12 +97,14 @@ internal class ProductShopPriceIndex(
             // У остальных магазинов происхождение сохранённой цены пока не записывается.
             val source = when {
                 explicitPrice != null && storeId == lentaId -> ProductShopPriceSource.LENTA_OVERRIDE
-                explicitPrice != null || storefrontPrice != null -> ProductShopPriceSource.CATALOG
+                magnit != null || storefrontPrice != null -> ProductShopPriceSource.CATALOG
+                explicitPrice != null && isMagnit -> ProductShopPriceSource.SAVED
+                explicitPrice != null -> ProductShopPriceSource.CATALOG
                 paid[storeId] != null -> ProductShopPriceSource.PURCHASE
                 else -> ProductShopPriceSource.UNKNOWN
             }
             ProductShopPrice(storeId, storesById[storeId]?.name ?: if (storeId == lentaId) "Лента" else "Магазин",
-                explicitPrice ?: storefrontPrice ?: paid[storeId],
+                magnit?.priceKopecks ?: explicitPrice ?: storefrontPrice ?: paid[storeId],
                 manual = source == ProductShopPriceSource.LENTA_OVERRIDE, catalogPriceAt = catalogPriceAt,
                 source = source)
         }.sortedWith(compareBy<ProductShopPrice> { it.priceKopecks == null }
