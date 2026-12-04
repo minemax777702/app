@@ -36,7 +36,7 @@ private fun money(value: Long): String = NumberFormat.getNumberInstance(Locale.f
     .apply { minimumFractionDigits = 2; maximumFractionDigits = 2 }.format(BigDecimal.valueOf(value, 2)) + " ₽"
 
 @Composable
-internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, period: ExpensePeriod, closedTrips: List<com.mok.buylist.data.ArchivedList>, stores: List<ShoppingStore> = emptyList(), onProductClick: (String) -> Unit, section: Int = 0, onPeriodChange: (ExpensePeriod) -> Unit) {
+internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, period: ExpensePeriod, closedTrips: List<com.mok.buylist.data.ArchivedList>, stores: List<ShoppingStore> = emptyList(), onProductClick: (String) -> Unit, section: Int = 0, familyIndex: ShoppingFamilyIndex? = null, onPeriodChange: (ExpensePeriod) -> Unit) {
     val p = LocalPalette.current
     val zone = ZoneId.systemDefault()
     val today = remember { LocalDate.now(zone) }
@@ -49,7 +49,7 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
     val closedIds = remember(closedTrips) { closedTrips.map { it.uid }.toSet() }
     val closedPurchases = remember(mine, closedIds) { mine.filter { it.trip in closedIds } }
     val closedByStore = remember(closedPurchases) { expenseByStore(closedPurchases).associateBy { it.id } }
-    val closedByProduct = remember(closedPurchases) { frequentProducts(closedPurchases).associateBy { it.key } }
+    val closedByProduct = remember(closedPurchases, familyIndex) { frequentProducts(familyIndex?.groupedPurchases(closedPurchases) ?: closedPurchases).associateBy { it.key } }
     val pricedClosed = remember(closedPurchases) { closedPurchases.filter { it.total != null } }
     val pricedTrips = closedTripCount(pricedClosed)
     var storeLimit by rememberSaveable { mutableIntStateOf(5) }
@@ -139,15 +139,16 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
         if (pricedTrips > 0) FreshCutDetailLine("Средний чек", money(expenseSum(pricedClosed) / pricedTrips))
     }
 
-    val topProducts = remember(selected, closedByProduct) {
-        frequentProducts(selected).sortedWith(compareByDescending<FrequentProductSummary> { closedByProduct[it.key]?.trips ?: 0 }
+    val familyPurchases = remember(selected, familyIndex) { familyIndex?.groupedPurchases(selected) ?: selected }
+    val topProducts = remember(familyPurchases, closedByProduct) {
+        frequentProducts(familyPurchases).sortedWith(compareByDescending<FrequentProductSummary> { closedByProduct[it.key]?.trips ?: 0 }
             .thenByDescending { it.units }.thenBy { it.name })
     }
     if (section == 2) {
         FreshCutSectionTitle("Чаще всего покупаю")
         if (topProducts.isEmpty()) FreshCutEmptyState(R.drawable.ic_chart, stringResource(R.string.empty_statistics_title),
             description = stringResource(R.string.empty_period_description), fillAvailable = false)
-        val pricedProductKeys = remember(selected) { selected.filter { it.total != null }.mapTo(HashSet()) { it.productKey } }
+        val pricedProductKeys = remember(familyPurchases) { familyPurchases.filter { it.total != null }.mapTo(HashSet()) { it.productKey } }
         topProducts.take(productLimit).forEach { product ->
             FreshCutListRow(R.drawable.ic_package, product.name,
                 "${tripCountLabel(closedByProduct[product.key]?.trips ?: 0)} · ${product.units} ед.",

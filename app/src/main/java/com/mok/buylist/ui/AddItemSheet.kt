@@ -74,6 +74,7 @@ private val Recording = Color(0xFFD93A3A)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddItemSheet(
+    viewModel: ShoppingViewModel,
     onQueryChange: (String) -> Unit,
     onAdd: (LentaProduct, (Boolean) -> Unit) -> Unit,
     onAddMagnit: (com.mok.buylist.data.MagnitProduct, (Boolean, String?) -> Unit) -> Unit,
@@ -85,6 +86,8 @@ internal fun AddItemSheet(
 ) {
     val p = LocalPalette.current
     val catalogSearch = rememberCatalogSearchSession()
+    val familyIndex = rememberShoppingFamilies(viewModel)
+    var selectedFamily by rememberSaveable { mutableStateOf<String?>(null) }
     var text by rememberSaveable { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     var addressOpen by rememberSaveable { mutableStateOf(false) }
@@ -123,6 +126,7 @@ internal fun AddItemSheet(
                 value = text,
                 onValueChange = {
                     text = it
+                    selectedFamily = null
                     scannedCode = null
                     onQueryChange(it)
                 },
@@ -159,7 +163,26 @@ internal fun AddItemSheet(
                     Text("Введите название или штрихкод", color = p.textSecondary, fontSize = 13.sp)
                     CatalogSearchSourceMenu(catalogSearch)
                     Spacer(Modifier.weight(1f))
-                } else LentaSuggestions(
+                } else if (familyIndex.family(selectedFamily.orEmpty()) != null) {
+                    val family = familyIndex.family(selectedFamily.orEmpty())!!
+                    FreshCutListRow(R.drawable.ic_package, family.title, "Вернуться к результатам", onClick = { selectedFamily = null })
+                    FamilyVariantList(family, Modifier.weight(1f)) { row ->
+                        dismissKeyboard()
+                        row.custom?.let { product ->
+                            onAddCustom(product) { added ->
+                                activity?.notifyUser(if (added) "Добавлено в список" else "Уже в списке")
+                                if (added) { selectedFamily = null; text = ""; onQueryChange(""); scannedCode = null }
+                            }
+                        } ?: row.lenta?.let { product ->
+                            onAdd(product) { added ->
+                                activity?.notifyUser(if (added) "Добавлено в список" else "Уже в списке")
+                                if (added) { selectedFamily = null; text = ""; onQueryChange(""); scannedCode = null }
+                            }
+                        }
+                    }
+                } else {
+                    FamilySearchResults(familyIndex, text) { family -> dismissKeyboard(); selectedFamily = family.key }
+                    LentaSuggestions(
                     query = text,
                     modifier = Modifier.weight(1f),
                     hasOtherResults = matches.isNotEmpty(),
@@ -201,6 +224,7 @@ internal fun AddItemSheet(
                         }
                     },
                 )
+                }
                 TextButton(onClick = {
                     dismissKeyboard()
                     newName = if (scannedCode == text) "" else text
@@ -235,6 +259,7 @@ internal fun AddItemSheet(
     }
     if (scanning) BarcodeScannerSheet(onDismiss = { scanning = false }, onCode = { code ->
         scanning = false
+        selectedFamily = null
         text = code
         scannedCode = code
         onQueryChange(code)

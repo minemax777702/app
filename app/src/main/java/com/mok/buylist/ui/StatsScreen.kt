@@ -82,6 +82,8 @@ fun StatsScreen(
     listPicker: @Composable () -> Unit = {},
 ) {
     val p = LocalPalette.current
+    val familyIndex = rememberShoppingFamilies(viewModel)
+    var selectedFamily by rememberSaveable { mutableStateOf<String?>(null) }
     val buyers = remember(archive, bought, users) {
         val ids = bought.filter { it.deleted }.map { it.authorId }.toSet()
         (buyersIn(archive, users) + users.filter { it.id in ids }).distinctBy { it.id }
@@ -128,10 +130,26 @@ fun StatsScreen(
         ProductDetailsScreen(selectedProduct!!, purchases.filter { userId == null || it.buyer == userId }, users, viewModel, onBack = { selectedProduct = null }, navigation = navigation)
         return
     }
+    val openedFamily = selectedFamily?.let(familyIndex::family)
+    if (openedFamily != null) {
+        val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
+        FamilyHistoryScreen(openedFamily, familyIndex.purchasesForFamily(openedFamily.key, historyPurchases),
+            onVariant = { selectedProduct = it }, onBuy = { row ->
+                row.custom?.let { product -> viewModel.addCustomProduct(product) { added ->
+                    activity?.notifyUser(if (added) "Добавлено в список" else "Уже в списке")
+                } } ?: row.lenta?.let { product -> viewModel.addProduct(product) { added ->
+                    activity?.notifyUser(if (added) "Добавлено в список" else "Уже в списке")
+                } }
+            }, onBack = { selectedFamily = null }, navigation = navigation)
+        return
+    }
+    fun openProductOrFamily(key: String) {
+        if (familyIndex.family(key) != null) selectedFamily = key else selectedProduct = key
+    }
     if (showHistory) {
         BackHandler { showHistory = false }
-        ProductHistoryScreen(historyPurchases, onProductClick = { selectedProduct = it }, onBack = { showHistory = false },
-            navigation = navigation, images = lentaProducts.associate { "lenta:${it.id}" to it.image }, redirects = catalogRedirects)
+        ProductHistoryScreen(historyPurchases, onProductClick = ::openProductOrFamily, onBack = { showHistory = false },
+            navigation = navigation, images = lentaProducts.associate { "lenta:${it.id}" to it.image }, redirects = catalogRedirects, familyIndex = familyIndex)
         return
     }
 
@@ -175,7 +193,7 @@ fun StatsScreen(
             ) {
                 item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ExpenseStatsPanel(purchases, userId, period, closedTrips = shownArchive, stores = stores,
-                        onProductClick = { selectedProduct = it }, section = section) { period = it }
+                        onProductClick = ::openProductOrFamily, section = section, familyIndex = familyIndex) { period = it }
                 } }
                 if (section == 0 && stats.lists > 0) item { Card {
                     Text(stringResource(R.string.stats_overview), color = p.textSecondary, style = UiTextStyles.bodySmall, fontWeight = FontWeight.Bold)

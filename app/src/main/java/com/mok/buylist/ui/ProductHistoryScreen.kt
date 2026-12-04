@@ -80,16 +80,17 @@ internal fun priceSummaries(rows: List<ExpensePurchase>): List<PriceSummary> =
 @Composable
 internal fun ProductHistoryScreen(purchases: List<ExpensePurchase>, onProductClick: (String) -> Unit, onBack: () -> Unit,
     navigation: @Composable () -> Unit = {}, images: Map<String, String> = emptyMap(),
-    redirects: Map<String, String> = emptyMap()) {
+    redirects: Map<String, String> = emptyMap(), familyIndex: ShoppingFamilyIndex? = null) {
     val p = LocalPalette.current
     val zone = ZoneId.systemDefault()
     val formatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy") }
     var query by rememberSaveable { mutableStateOf("") }
     var shownCount by rememberSaveable(query) { mutableIntStateOf(5) }
-    val products = remember(purchases, query) {
-        purchases.filter { it.productKey.startsWith("lenta:") || it.productKey.startsWith("custom:") }
+    val products = remember(purchases, query, familyIndex) {
+        val visible = purchases.filter { it.productKey.startsWith("lenta:") || it.productKey.startsWith("custom:") }
+        (familyIndex?.groupedPurchases(visible) ?: visible)
             .groupBy { it.productKey }.map { (_, rows) -> rows.maxBy { it.at } }
-            .filter { nameKeyOf(it.name).contains(nameKeyOf(query)) }
+            .filter { row -> nameKeyOf(row.name).contains(nameKeyOf(query)) || familyIndex?.family(row.productKey)?.rows?.any { nameKeyOf(familyRowName(it)).contains(nameKeyOf(query)) } == true }
             .sortedBy { nameKeyOf(it.name) }
     }
     BackHandler(onBack = onBack)
@@ -109,7 +110,9 @@ internal fun ProductHistoryScreen(purchases: List<ExpensePurchase>, onProductCli
                     "Последняя покупка: ${formatter.format(expenseDate(product, zone))}",
                     onClick = { onProductClick(product.productKey) },
                     leading = {
-                        val key = redirects[product.productKey] ?: product.productKey
+                        val representative = familyIndex?.family(product.productKey)?.rows?.let(::cheapestFamilyVariant)
+                        val identity = representative?.key ?: product.productKey
+                        val key = redirects[identity] ?: identity
                         CatalogIdentityArtwork(key, product.name, images[key].orEmpty(),
                             com.mok.buylist.data.magnitArticleForProduct(key, redirects), Modifier.size(UiMetrics.touchTarget))
                     })

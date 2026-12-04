@@ -429,6 +429,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
 
     if (showAdd) {
         AddItemSheet(
+            viewModel = viewModel,
             onQueryChange = {},
             onAdd = viewModel::addProduct,
             onAddMagnit = { product, result -> viewModel.importMagnitProduct(product, true) { _, added, issue -> result(added, issue) } },
