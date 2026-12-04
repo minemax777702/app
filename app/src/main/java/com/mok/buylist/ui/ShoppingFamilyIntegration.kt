@@ -38,6 +38,12 @@ internal class ShoppingFamilyIndex(
         }.toMap()
     fun family(key: String) = byFamily[key]
     fun familyForProduct(key: String) = membership[identities[key] ?: key]?.let(byFamily::get)
+    fun alternatives(key: String): ShoppingFamily? {
+        val family = familyForProduct(key) ?: return null
+        val canonical = identities[key] ?: key
+        return family.copy(rows = family.rows.filter { (identities[it.key] ?: it.key) != canonical })
+            .takeIf { it.rows.isNotEmpty() }
+    }
     fun matches(query: String): List<ShoppingFamily> {
         if (query.isBlank() || isBarcodeSearch(query)) return emptyList()
         return families.filter { family ->

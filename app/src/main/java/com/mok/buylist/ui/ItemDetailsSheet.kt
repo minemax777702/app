@@ -64,6 +64,7 @@ internal fun ItemDetailsSheet(
     prices: List<ProductShopPrice>,
     lentaCodes: List<String>,
     onSaveManualPrice: (Long?, (String?) -> Unit) -> Unit,
+    onReplace: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -138,6 +139,7 @@ internal fun ItemDetailsSheet(
                     if (own != null) CustomProductImageActions(own.id)
                 }
             }
+            if (onReplace != null && !editPrice && !saving) FreshCutSecondaryButton("Заменить товар", onReplace)
             if (shopPrices.isNotEmpty()) {
                 Text("Магазины и цены", color = p.text,
                     fontWeight = FontWeight.Bold, fontSize = 16.sp)

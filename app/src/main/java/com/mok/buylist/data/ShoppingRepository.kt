@@ -902,6 +902,35 @@ class ShoppingRepository(
         refreshWidget()
     }
 
+    /** Replace a planned card atomically. A purchased card is never reused or modified. */
+    internal suspend fun replacePlannedProduct(original: ShoppingItem, targetKey: String): String? {
+        val issue = db.withTransaction {
+            val current = dao.findById(original.id)
+            if (current == null || current.deleted || current != original)
+                return@withTransaction "Позиция изменилась. Откройте её снова."
+            if (targetKey == current.nameKey || hasActiveIdentity(targetKey))
+                return@withTransaction "Этот вариант уже в списке"
+            if (dao.findByKey(targetKey) != null)
+                return@withTransaction "Этот вариант уже куплен в текущем походе"
+            val custom = if (targetKey.startsWith("custom:"))
+                dao.getCustomProducts().firstOrNull { customKey(it.id) == targetKey && !it.deleted } else null
+            val lenta = targetKey.removePrefix("lenta:").toLongOrNull()?.takeIf { targetKey.startsWith("lenta:") }
+                ?.let { dao.findLentaProduct(it) }
+            val name = custom?.name ?: lenta?.name ?: return@withTransaction "Вариант больше недоступен"
+            val weighted = custom?.isWeighted ?: (lenta?.isWeighted == true)
+            val store = current.plannedStoreId.takeIf { validPlannedStore(it) }.orEmpty()
+            com.mok.buylist.sync.MutationClock.observe(current.updatedAt)
+            val at = com.mok.buylist.sync.MutationClock.next()
+            val replacement = plannedReplacement(current, targetKey, name, weighted, store, at, profile.id)
+            dao.deleteById(current.id)
+            dao.upsertTombstone(tomb(TombKind.ITEM, current.nameKey, at))
+            dao.insertItem(replacement)
+            null
+        }
+        if (issue == null) refreshWidget()
+        return issue
+    }
+
     /** Удаление из списка без покупки: строка стирается, в историю подсказок товар остаётся. */
     suspend fun remove(id: String): Pair<ShoppingItem, Long>? {
         val removed = db.withTransaction {

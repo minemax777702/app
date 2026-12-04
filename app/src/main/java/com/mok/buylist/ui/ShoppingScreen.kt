@@ -188,6 +188,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     var addressRequest by rememberSaveable { mutableIntStateOf(0) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var detailsRow by remember { mutableStateOf<ListRow?>(null) }
+    var replacementItem by remember { mutableStateOf<com.mok.buylist.data.ShoppingItem?>(null) }
     var weightItem by remember { mutableStateOf<com.mok.buylist.data.ShoppingItem?>(null) }
     var pendingPurchase by remember { mutableStateOf<com.mok.buylist.data.ShoppingItem?>(null) }
     var scannedCustom by remember { mutableStateOf<com.mok.buylist.data.CustomProduct?>(null) }
@@ -718,6 +719,8 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
             })
     }
     detailsRow?.let { selected ->
+        val families = rememberShoppingFamilies(viewModel)
+        val alternatives = families.alternatives(selected.item.nameKey)
         ItemDetailsSheet(selected.item, lentaById[selected.item.productId], lentaAddress,
             refresh?.takeIf { it.first == selected.item.productId }?.second,
             onRefresh = { viewModel.refreshPrice(selected.item.productId) },
@@ -729,11 +732,51 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
             bought = bought,
             prices = shopPricesByKey[selected.item.id].orEmpty(),
             lentaCodes = lentaBarcodes.filter { it.productId == selected.item.productId && !it.deleted }.map { it.code },
+            onReplace = if (!selected.item.deleted && alternatives != null) ({
+                replacementItem = selected.item
+                detailsRow = null
+            }) else null,
             onSaveManualPrice = { amount, done ->
                 val key = if (selected.item.productId > 0) "lenta:${selected.item.productId}" else "custom:${selected.item.customProductId}"
                 viewModel.saveStoreProduct(com.mok.buylist.data.lentaStoreId(), key, amount, done)
             },
         ) { detailsRow = null }
+    }
+    replacementItem?.let { original ->
+        val families = rememberShoppingFamilies(viewModel)
+        val alternatives = families.alternatives(original.nameKey)
+        if (alternatives == null) {
+            LaunchedEffect(original.id) { replacementItem = null }
+        } else {
+            var busy by remember(original.id) { mutableStateOf(false) }
+            var choice by remember(original.id) { mutableStateOf<String?>(null) }
+            var issue by remember(original.id) { mutableStateOf<String?>(null) }
+            ProductPickerSheet(onDismiss = { if (!busy) replacementItem = null }, title = "Заменить товар") { hideKeyboard ->
+                val row = alternatives.rows.firstOrNull { it.key == choice }
+                if (row == null) {
+                    Text(original.name, color = p.textSecondary)
+                    FamilyVariantList(alternatives, Modifier.weight(1f)) { selected ->
+                        if (!busy) { hideKeyboard(); choice = selected.key; issue = null }
+                    }
+                } else {
+                    val weighted = row.custom?.isWeighted == true || row.lenta?.isWeighted == true
+                    Text(familyRowName(row), color = p.text)
+                    Text(if (weighted == (original.weightGrams != null)) "Количество будет сохранено."
+                        else "Единица продажи изменится: будет установлено 1 кг или 1 упаковка.", color = p.textSecondary)
+                    Text("Выбранный магазин сохраняется, если он ещё доступен.", color = p.textSecondary)
+                    SheetFormError(issue)
+                    FreshCutSecondaryButton("Выбрать другой вариант", { choice = null; issue = null }, enabled = !busy)
+                    SheetActionButton(enabled = !busy, onClick = {
+                        busy = true
+                        viewModel.replacePlannedProduct(original, row.key) { error ->
+                            busy = false
+                            issue = error
+                            if (error == null) { replacementItem = null; activity?.notifyUser("Товар заменён") }
+                        }
+                    }) { Text("Заменить") }
+                }
+            }
+        }
     }
     if (showTheme) {
         ThemeSheet(

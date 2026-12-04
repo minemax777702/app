@@ -581,6 +581,14 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         } }
     }
 
+    internal fun replacePlannedProduct(item: ShoppingItem, key: String, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            val issue = actionMutex.withLock { repository.replacePlannedProduct(item, key) }
+            if (issue == null) app.cloud.signal()
+            onResult(issue)
+        }
+    }
+
     fun remove(item: ShoppingItem) {
         viewModelScope.launch { actionMutex.withLock {
             val (before, at) = repository.remove(item.id) ?: return@withLock
