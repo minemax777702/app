@@ -457,7 +457,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
 
     internal suspend fun adminMutateFamily(action: String, members: Set<String> = emptySet(), family: String? = null) {
         val uid = requireCatalogAdmin()
-        require(action in setOf("exclude", "ungroup", "restore", "reject", "detach", "rename", "move"))
+        require(action in setOf("exclude", "ungroup", "restore", "reject", "detach", "rename", "move", "confirm_override"))
         refreshMutex.withLock {
             check(requireCatalogAdmin() == uid)
             val reply = familyRpc(action, members, family)

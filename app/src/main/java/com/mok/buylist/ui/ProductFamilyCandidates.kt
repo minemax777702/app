@@ -185,6 +185,7 @@ private data class FamilySignature(val category: String?, val context: String?, 
 private fun familySignature(item: FamilyCandidateItem): FamilySignature? {
     val lower = item.name.lowercase(java.util.Locale.ROOT).replace('ё', 'е')
     val text = familyCount.replace(lower, " ").trim().replace(looseWeightDescriptor, "")
+    val explicitFlavor = Regex("""(?:\s|,)(?:со?\s+вкусом|с\s+ароматом)\s+.+$""")
     val tokens = canonicalFamilyTokens(familyTokens(text)).map {
         when (it) {
             "шеба", "шиба" -> "sheba"
@@ -201,7 +202,12 @@ private fun familySignature(item: FamilyCandidateItem): FamilySignature? {
         else -> null
     } else category
     val words = tokens.toSet()
-    val core = tokens.filterNot { token ->
+    val coreTokens = if (category in familyFoodVariants && explicitFlavor.containsMatchIn(text)) {
+        val prefix = canonicalFamilyTokens(familyTokens(explicitFlavor.replace(text, ""))).toSet()
+        tokens.filter { it in prefix || (it == "sheba" && prefix.any { word -> word in setOf("шеба", "шиба") }) ||
+            (it == "влажный" && prefix.any { word -> word in familyWet }) || (it == "сухой" && prefix.any { word -> word in familyDry }) }
+    } else tokens
+    val core = coreTokens.filterNot { token ->
         (category in familyDairy && token.endsWith("%")) ||
             (category in familyFoodVariants && token != category && familyFlavor.matches(token)) ||
             (category in familyFoodVariants && token in familyVariantWords) ||

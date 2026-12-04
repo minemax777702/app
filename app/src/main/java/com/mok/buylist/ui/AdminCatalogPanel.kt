@@ -182,9 +182,11 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                 titles = families?.titles.orEmpty(),
                 onDismiss = { manualFamilyMembers = null },
                 onConfirm = { members ->
-                    val error = cloud.queueCatalogFamily(members)
-                    if (error == null) manualFamilyMembers = null
-                    error
+                    perform {
+                        cloud.adminMutateFamily("confirm_override", members)
+                        manualFamilyMembers = null
+                    }
+                    null
                 })
         }
     }
