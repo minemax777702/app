@@ -231,6 +231,24 @@ class ProductFamilyCandidateTest {
         assertEquals("romashka", familyComparableWord("Ромашка"))
     }
 
+    @Test fun multiwordBrandsAndFlavorPhrasesDoNotCollapseDistinctLines() {
+        val items = listOf(
+            FamilyCandidateItem("a", "Корм влажный Royal Canin с курицей 85г"),
+            FamilyCandidateItem("b", "Корм консервированный ROYAL CANIN с индейкой 75г"),
+            FamilyCandidateItem("c", "Корм влажный Royal Farm с курицей 85г"),
+            FamilyCandidateItem("d", "Чипсы Lay's Зеленый лук 90г"),
+            FamilyCandidateItem("e", "Чипсы Лэйс Сметана и зелень 100г"),
+            FamilyCandidateItem("f", "Чипсы Lay's Max со вкусом бекона 100г"),
+            FamilyCandidateItem("g", "Йогурт Бренд vanilla 200г"),
+            FamilyCandidateItem("h", "Йогурт Бренд strawberry 300г")
+        )
+        val suggestions = familySuggestions(items)
+        assertTrue(suggestions.any { it.members == setOf("a", "b") })
+        assertTrue(suggestions.any { it.members == setOf("d", "e") })
+        assertTrue(suggestions.any { it.members == setOf("g", "h") })
+        assertFalse(suggestions.any { "c" in it.members || "f" in it.members })
+    }
+
     @Test fun rejectionLeavesOtherCombinationsAvailable() {
         val items = listOf("a", "b", "c").map { FamilyCandidateItem(it, "Йогурт Бренд 200г") }
         val suggestions = familySuggestions(items, rejected = setOf(setOf("a", "b")))

@@ -33,14 +33,17 @@ internal fun productFamilyDisplayName(names: Collection<String>): String {
     if (signatures.size == titles.size && signatures.map { it.context }.distinct().size == 1) {
         val first = signatures.first()
         if (first.context?.startsWith("корм:") == true && signatures.all { familyComparisonCore(it) == familyComparisonCore(first) }) {
-            val brand = first.core.firstOrNull { it !in setOf("корм", "влажный", "сухой") }
-            if (brand != null) {
-                val display = titles.flatMap { familyNumberPattern.findAll(it).map { match -> match.value }.toList() }
-                    .filter { familyComparableWord(it) == familyComparableWord(brand) }
-                    .sortedWith(compareBy<String> { it == it.uppercase(java.util.Locale.ROOT) }.thenBy { it.length }.thenBy { it })
-                    .firstOrNull() ?: brand
+            val brand = first.core.filter { it !in setOf("корм", "влажный", "сухой") }
+            if (brand.isNotEmpty()) {
+                val originals = titles.flatMap { familyNumberPattern.findAll(it).map { match -> match.value }.toList() }
+                val display = brand.map { word ->
+                    originals.filter { familyComparableWord(it) == familyComparableWord(word) }
+                        .sortedWith(compareBy<String> { it == it.uppercase(java.util.Locale.ROOT) }
+                            .thenBy { it.length }.thenBy { it })
+                        .firstOrNull() ?: word
+                }.joinToString(" ")
                 val prefix = if ("влажный" in first.core) "Влажный корм" else "Сухой корм"
-                return "$prefix ${display.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }}"
+                return prefix + " " + display.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }
             }
         }
         val common = signatures.map(::familyComparisonCore).reduce { a, b -> a intersect b }
@@ -229,6 +232,14 @@ private val familyDry = setOf("сухой", "сухого", "сухая", "су�
 private val familyPetDescription = setOf("для", "взрослых", "взрослые", "кошек", "кошки", "котов", "котят", "собак",
     "ломтики", "кусочки", "желе", "соусе", "соус", "паштет")
 
+private val familyEnglishFlavors = setOf("vanilla", "strawberry", "raspberry", "blueberry", "cherry", "chocolate", "banana", "apple",
+    "peach", "mango", "lemon", "orange", "caramel", "peanut", "almond", "hazelnut", "mint", "coconut", "pineapple",
+    "beef", "chicken", "turkey", "salmon", "tuna", "duck", "rabbit", "bacon", "cheese", "onion", "garlic", "paprika",
+    "crab", "shrimp", "mushroom", "honey", "cinnamon")
+private val familyFlavorPhrases = listOf("зеленый лук", "сметана и зелень", "сметана зелень", "green onion", "sour cream",
+    "sour cream and onion", "сыр и бекон", "морская соль", "sea salt", "соленая карамель", "salted caramel")
+private fun isFamilyFlavor(token: String): Boolean = familyFlavor.matches(token) || token in familyEnglishFlavors
+
 private val familyFreshProduce = setOf("апельсины", "лимоны", "бананы", "мандарины", "яблоки", "груши", "томаты", "огурцы", "морковь", "лук", "салат")
 private val familyGenericDescriptors = setOf("для", "взрослых", "взрослые", "кошек", "кошки", "котов", "котят", "собак",
     "ломтики", "кусочки", "желе", "соусе", "соус", "паштет", "нежный", "натуральная", "коллекция", "добавлением")
@@ -258,14 +269,30 @@ private fun familyCategory(word: String): String? =
 private fun familyComparisonCore(signature: FamilySignature): Set<String> =
     signature.core.mapTo(linkedSetOf(), ::familyComparableWord)
 
-private fun petBrand(tokens: List<String>): String? {
+private fun petBrand(tokens: List<String>, rawName: String): Set<String> {
     val index = tokens.indexOfFirst { familyCategory(it) == "корм" }
     val ordered = if (index >= 0) tokens.drop(index + 1) + tokens.take(index) else tokens
-    return ordered.firstOrNull {
-        it.any(Char::isLetter) && it !in familyGenericDescriptors && it !in familyVariantWords &&
-            it !in familyWet && it !in familyDry && it !in familyLineMarkers &&
-            !familyFlavor.matches(it) && familyCategory(it) == null
+    fun eligible(word: String) = word.any(Char::isLetter) && word !in familyGenericDescriptors &&
+        word !in familyVariantWords && word !in familyWet && word !in familyDry &&
+        word !in familyLineMarkers && !isFamilyFlavor(word) && familyCategory(word) == null
+    val first = ordered.firstOrNull(::eligible) ?: return emptySet()
+    val originals = familyNumberPattern.findAll(rawName).map { it.value }.toList()
+    val indexInName = originals.indexOfFirst { familyComparableWord(it) == familyComparableWord(first) }
+    if (indexInName < 0) return setOf(first)
+    val rawFirst = originals[indexInName]
+    val allCaps = rawFirst.length > 1 && rawFirst.all(Char::isUpperCase)
+    val titleCase = rawFirst.firstOrNull()?.isUpperCase() == true && !allCaps
+    if (!allCaps && !titleCase) return setOf(first)
+    val brand = linkedSetOf(first)
+    // Keep multiword brands distinct rather than comparing just the first word.
+    for (next in originals.drop(indexInName + 1).take(2)) {
+        val normalized = next.lowercase(java.util.Locale.ROOT).replace('ё', 'е')
+        val nextAllCaps = next.length > 1 && next.all(Char::isUpperCase)
+        if (!eligible(normalized) || (allCaps && !nextAllCaps) ||
+            (titleCase && (next.firstOrNull()?.isUpperCase() != true || nextAllCaps))) break
+        brand.add(normalized)
     }
+    return brand
 }
 
 private data class FamilySignature(val category: String?, val context: String?, val words: Set<String>, val core: Set<String>)
@@ -293,14 +320,14 @@ private fun familySignature(item: FamilyCandidateItem): FamilySignature? {
     } else category
     val words = tokens.map { if (familyCategory(it) == category) category ?: it else it }.toSet()
     if (category == "корм" && context != null) {
-        val brand = petBrand(tokens)
-        if (brand != null) {
+        val brand = petBrand(tokens, item.name)
+        if (brand.isNotEmpty()) {
             val species = when {
                 tokens.any { it in setOf("собак", "собаки", "собака", "щенков") } -> "dog"
                 tokens.any { it in setOf("котят", "котенок") } -> "kitten"
                 else -> "cat-or-unspecified"
             }
-            return FamilySignature(category, "$context:$species", words, setOf("корм", context.substringAfter(':'), brand))
+            return FamilySignature(category, "$context:$species", words, setOf("корм", context.substringAfter(':')) + brand)
         }
     }
     val coreTokens = if (category in familyFoodVariants && explicitFlavor.containsMatchIn(text)) {
@@ -308,9 +335,14 @@ private fun familySignature(item: FamilyCandidateItem): FamilySignature? {
         tokens.filter { it in prefix || (it == "sheba" && prefix.any { word -> word in setOf("шеба", "шиба") }) ||
             (it == "влажный" && prefix.any { word -> word in familyWet }) || (it == "сухой" && prefix.any { word -> word in familyDry }) }
     } else tokens
+    val variantPhraseTokens = if (category in familyFoodVariants) familyFlavorPhrases.flatMap { phrase ->
+        val parts = phrase.split(' ')
+        if (coreTokens.windowed(parts.size).any { it == parts }) parts else emptyList()
+    }.toSet() else emptySet()
     val core = coreTokens.map { if (familyCategory(it) == category) category ?: it else it }.filterNot { token ->
         (category in familyDairy && token.endsWith("%")) ||
-            (category in familyFoodVariants && token != category && familyFlavor.matches(token)) ||
+            (category in familyFoodVariants && token != category && token !in familyLineMarkers &&
+                (isFamilyFlavor(token) || token in variantPhraseTokens)) ||
             (category in familyFoodVariants && token in familyVariantWords) ||
             (category == "корм" && token in familyPetDescription && token !in setOf("котят", "собак"))
     }.toSet() + if (category != null) setOf(category) else emptySet()
@@ -330,7 +362,8 @@ private fun contextualRule(first: FamilySignature, second: FamilySignature): Con
         (left + right).any { token -> token.any { !it.isLetter() } }) return null
     // Do not generalize across arbitrary brands: only a descriptor added/removed,
     // or a recognized flavor substitution is transferable.
-    if (left.isNotEmpty() && right.isNotEmpty() && !(left + right).all(familyFlavor::matches)) return null
+    if ((left + right).any { it in familyLineMarkers || familyCategory(it) != null }) return null
+    if (left.isNotEmpty() && right.isNotEmpty() && !(left + right).all(::isFamilyFlavor)) return null
     return if (left.sorted().joinToString(" ") < right.sorted().joinToString(" "))
         ContextFamilyRule(context, left, right) else ContextFamilyRule(context, right, left)
 }
