@@ -44,7 +44,8 @@ class CatalogFamiliesTest {
     }
     @Test fun personalRejectionsDoNotChangeConfirmedGroupsAndSurviveOfflineCache() {
         val server = CatalogFamilyState(12, mapOf("family:a" to setOf("a", "b")),
-            personalRejected = setOf(setOf("a", "c")), canUndo = true)
+            personalRejected = setOf(setOf("a", "c")), canUndo = true,
+            covers = mapOf("family:a" to "a"), variantTitles = mapOf("b" to "Вариант Б"))
         val state = CatalogFamilyAccountState("user", server, listOf(setOf("a", "c")),
             pendingRejections = listOf(setOf("c", "d")))
         assertEquals(setOf(setOf("a", "c"), setOf("c", "d")), state.visible.personalRejected)

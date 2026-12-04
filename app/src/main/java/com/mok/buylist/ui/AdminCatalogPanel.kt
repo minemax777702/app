@@ -31,6 +31,8 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     var cardEditor by remember { mutableStateOf<CatalogAdminProduct?>(null) }
     var selectedFamily by remember { mutableStateOf<String?>(null) }
     var editingFamilyTitle by remember { mutableStateOf<String?>(null) }
+    var editingFamilyCover by remember { mutableStateOf<String?>(null) }
+    var editingVariantFamily by remember { mutableStateOf<String?>(null) }
     var movingFamilyMember by remember { mutableStateOf<String?>(null) }
     var manualFamilyMembers by remember { mutableStateOf<Set<String>?>(null) }
     val accountDirectory by cloud.directory.collectAsStateWithLifecycle()
@@ -127,7 +129,8 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                 variants.any { matchesProductSearch(it.name, it.pack, query) || it.barcodes.any { code -> code.contains(query.trim()) } }
         }
         groups.take(limit).forEach { (key, members) ->
-            val representative = adminFamilyRepresentative(members.mapNotNull(names::get))
+            val representative = families?.covers?.get(key)?.takeIf { it in members }?.let(names::get)
+                ?: adminFamilyRepresentative(members.mapNotNull(names::get))
             val title = families?.titles?.get(key) ?: productFamilyDisplayName(members.mapNotNull { names[it]?.name })
             FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${members.size}", onClick = {
                 if (!busy) selectedFamily = key
@@ -149,7 +152,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
             suggested.take(limit).forEach { (suggestion, variants) ->
                 val representative = adminFamilyRepresentative(variants) ?: return@forEach
                 val title = productFamilyDisplayName(variants.map { it.name })
-                FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${variants.size} · ${suggestion.reason}", onClick = {
+                FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${variants.size} · ${familySuggestionLabel(suggestion)}", onClick = {
                     if (!busy) manualFamilyMembers = variants.mapTo(HashSet()) { it.key }
                 }, leading = { AdminCatalogArtwork(representative) }, trailing = {
                     FreshCutToolbarAction(R.drawable.ic_trash, "Отклонить предложение", {
@@ -184,7 +187,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         }
         androidx.compose.runtime.key(uid, initial) {
             ManualProductFamilySheet(manualProducts, families?.groups.orEmpty(), families?.excluded.orEmpty(), initial,
-                titles = families?.titles.orEmpty(),
+                titles = families?.titles.orEmpty(), covers = families?.covers.orEmpty(), variantTitles = families?.variantTitles.orEmpty(),
                 onDismiss = { manualFamilyMembers = null },
                 onConfirm = { members ->
                     perform {
@@ -206,13 +209,17 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                             editingFamilyTitle = familyKey
                             selectedFamily = null
                         }, enabled = !busy)
+                        if (familyKey in familyState?.server?.groups.orEmpty()) {
+                            FreshCutSecondaryButton("Выбрать обложку", { editingFamilyCover = familyKey; selectedFamily = null }, enabled = !busy)
+                            FreshCutSecondaryButton("Названия вариантов", { editingVariantFamily = familyKey; selectedFamily = null }, enabled = !busy)
+                        }
                         FreshCutSecondaryButton("Добавить варианты", {
                             selectedFamily = null
                             manualFamilyMembers = members
                         }, enabled = !busy)
                         members.mapNotNull { key -> data.products.firstOrNull { it.key == key } }.sortedBy { it.name }.forEach { row ->
-                            FreshCutListRow(R.drawable.ic_package, row.name,
-                                listOf(row.pack, if (row.priceKopecks == null) "Цена не указана" else "").filter { it.isNotBlank() }.joinToString(" · "),
+                            FreshCutListRow(R.drawable.ic_package, families?.variantTitles?.get(row.key) ?: row.name,
+                                listOf(if (row.key in families?.variantTitles.orEmpty()) row.name else "", row.pack, if (row.priceKopecks == null) "Цена не указана" else "").filter { it.isNotBlank() }.joinToString(" · "),
                                 value = familySelectionPriceLabel(row.priceKopecks, row.weighted == true), showChevron = false,
                                 leading = { AdminCatalogArtwork(row) },
                                 trailing = {
@@ -254,6 +261,63 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                     perform {
                         cloud.adminMutateFamily("rename", setOf(title.trim()), familyKey)
                         editingFamilyTitle = null
+                        selectedFamily = familyKey
+                    }
+                })
+            })
+    }
+    editingFamilyCover?.let { familyKey ->
+        val variants = families?.groups?.get(familyKey).orEmpty().mapNotNull { member -> data.products.firstOrNull { it.key == member } }.sortedBy { it.name }
+        val original = families?.covers?.get(familyKey)
+        var selected by remember(familyKey) { mutableStateOf(original) }
+        ProductPickerSheet(onDismiss = { if (!busy) { editingFamilyCover = null; selectedFamily = familyKey } }, title = "Обложка группы") {
+            FreshCutListRow(R.drawable.ic_package, "Автоматически", "Изображение варианта с известной ценой",
+                selected = selected == null, showChevron = false, onClick = { selected = null })
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                items(variants.size, key = { index -> variants[index].key }) { index ->
+                    val row = variants[index]
+                    FreshCutListRow(R.drawable.ic_package, row.name, row.pack, selected = selected == row.key, showChevron = false,
+                        onClick = { selected = row.key }, leading = { AdminCatalogArtwork(row) })
+                }
+            }
+            SheetFormError(issue)
+            SheetSaveAction(valid = selected != original, busy = busy, onSave = {
+                perform {
+                    val cover = selected
+                    if (cover == null) cloud.adminMutateFamily("clear_cover", family = familyKey)
+                    else cloud.adminMutateFamily("set_cover", setOf(cover), familyKey)
+                    editingFamilyCover = null
+                    selectedFamily = familyKey
+                }
+            })
+        }
+    }
+    editingVariantFamily?.let { familyKey ->
+        val variants = families?.groups?.get(familyKey).orEmpty().mapNotNull { member -> data.products.firstOrNull { it.key == member } }.sortedBy { it.name }
+        var target by remember(familyKey) { mutableStateOf<String?>(null) }
+        val variant = variants.firstOrNull { it.key == target }
+        val original = target?.let { families?.variantTitles?.get(it) }.orEmpty()
+        var label by remember(target, original) { mutableStateOf(original) }
+        AppSheet(onDismissRequest = { editingVariantFamily = null; selectedFamily = familyKey }, containerColor = p.sheet, required = busy,
+            hasUnsavedChanges = label != original, title = { SheetHeader("Название варианта") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                    FilterSelect("Товар", variant?.name ?: "Выберите товар", variants.map { it.name }) { index -> target = variants.getOrNull(index)?.key }
+                    if (variant != null) {
+                        SheetTextField(label, { label = it.take(120); issue = null }, "Короткое название")
+                        Text("Пустое поле возвращает исходное название. Чеки, архивы и карточка товара не изменяются.",
+                            color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    }
+                    SheetFormError(issue)
+                }
+            },
+            confirmButton = {
+                SheetSaveAction(valid = target != null && label.trim() != original, busy = busy, onSave = {
+                    val member = target ?: return@SheetSaveAction
+                    perform {
+                        if (label.isBlank()) cloud.adminMutateFamily("clear_variant_title", family = member)
+                        else cloud.adminMutateFamily("set_variant_title", setOf(label.trim()), member)
+                        editingVariantFamily = null
                         selectedFamily = familyKey
                     }
                 })

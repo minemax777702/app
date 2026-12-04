@@ -33,9 +33,12 @@ internal data class FamilySelectionEntry(
     val products: List<FamilySelectionProduct>,
     val members: Set<String> = products.mapTo(HashSet()) { it.key },
     val customTitle: String? = null,
+    val coverKey: String? = null,
+    val variantTitles: Map<String, String> = emptyMap(),
 ) {
-    val representative = products.minWith(compareBy<FamilySelectionProduct> { it.priceKopecks == null }
+    private val cheapest = products.minWith(compareBy<FamilySelectionProduct> { it.priceKopecks == null }
         .thenBy { it.priceKopecks ?: Long.MAX_VALUE }.thenBy { it.key })
+    val representative = products.firstOrNull { it.key == coverKey } ?: cheapest
     val title: String = customTitle ?: if (members.size > 1) productFamilyDisplayName(products.map { it.name })
         else products.single().name
     val subtitle: String = if (members.size > 1) "Вариантов: ${members.size}"
@@ -43,17 +46,18 @@ internal data class FamilySelectionEntry(
     val priceLabel: String? = if (members.size == 1) {
         familySelectionPriceLabel(representative.priceKopecks, representative.weighted) ?: representative.price
     } else if (products.map { it.weighted }.distinct().size == 1 && products.all { it.priceKopecks != null }) {
-        familySelectionPriceLabel(representative.priceKopecks, representative.weighted)?.let { "от $it" }
+        familySelectionPriceLabel(cheapest.priceKopecks, cheapest.weighted)?.let { "от $it" }
     } else null
     val details: String = if (members.size > 1) {
         subtitle + " · " + products.joinToString("; ") { product ->
-            product.name + " — " + (familySelectionPriceLabel(product.priceKopecks, product.weighted)
+            (variantTitles[product.key] ?: product.name) + " — " + (familySelectionPriceLabel(product.priceKopecks, product.weighted)
                 ?: product.price ?: "цена не указана")
         }
     } else if (priceLabel == null) listOf(subtitle, "Цена не указана").filter { it.isNotBlank() }.joinToString(" · ")
     else subtitle
     fun matches(query: String): Boolean = query.isBlank() || matchesProductSearch(title, "", query) || products.any { row ->
         matchesProductSearch(row.name, row.pack, query) ||
+            variantTitles[row.key]?.let { matchesProductSearch(it, "", query) } == true ||
             row.stores.contains(query.trim(), true) ||
             row.barcodes.any { it.contains(query.trim()) }
     }
@@ -66,13 +70,15 @@ internal fun familySelectionEntries(
     groups: Map<String, Set<String>>,
     excluded: Set<String>,
     titles: Map<String, String> = emptyMap(),
+    covers: Map<String, String> = emptyMap(),
+    variantTitles: Map<String, String> = emptyMap(),
 ): List<FamilySelectionEntry> {
     val available = products.filter { it.key !in excluded }.associateBy { it.key }
     val grouped = groups.values.flatten().toSet()
     val entries = groups.entries.mapNotNull { (key, members) ->
         val visibleMembers = members.mapNotNull(available::get).sortedBy { it.name }
         if (members.size < 2 || visibleMembers.isEmpty() || members.any(excluded::contains)) null
-        else FamilySelectionEntry(key, visibleMembers, members, titles[key])
+        else FamilySelectionEntry(key, visibleMembers, members, titles[key], covers[key], variantTitles)
     } + available.values.filter { it.key !in grouped }.map { FamilySelectionEntry(it.key, listOf(it)) }
     return entries.sortedWith(compareBy<FamilySelectionEntry> { it.title.lowercase(java.util.Locale.ROOT) }.thenBy { it.key })
 }
@@ -96,9 +102,11 @@ internal fun ManualProductFamilySheet(
     onDismiss: () -> Unit,
     onConfirm: (Set<String>) -> String?,
     titles: Map<String, String> = emptyMap(),
+    covers: Map<String, String> = emptyMap(),
+    variantTitles: Map<String, String> = emptyMap(),
 ) {
     val p = LocalPalette.current
-    val entries = remember(products, groups, excluded, titles) { familySelectionEntries(products, groups, excluded, titles) }
+    val entries = remember(products, groups, excluded, titles, covers, variantTitles) { familySelectionEntries(products, groups, excluded, titles, covers, variantTitles) }
     var selected by remember(initialMembers) { mutableStateOf(initialMembers) }
     var query by rememberSaveable { mutableStateOf("") }
     var issue by remember { mutableStateOf<String?>(null) }

@@ -267,7 +267,7 @@ private fun familyCategory(word: String): String? =
     familyCategories.entries.firstOrNull { word in it.value }?.key
 
 private fun familyComparisonCore(signature: FamilySignature): Set<String> =
-    signature.core.mapTo(linkedSetOf(), ::familyComparableWord)
+    signature.core.mapTo(linkedSetOf(), ::familyComparableWord) + protectedFamilyWords(signature)
 
 private fun petBrand(tokens: List<String>, rawName: String): Set<String> {
     val index = tokens.indexOfFirst { familyCategory(it) == "корм" }
@@ -430,6 +430,15 @@ private fun contextualRule(first: FamilySignature, second: FamilySignature): Con
  * Scores describe rule strength, not a calibrated probability. */
 internal data class FamilySuggestion(val key: String, val members: Set<String>, val score: Int, val reason: String)
 
+internal fun familySuggestionLabel(suggestion: FamilySuggestion): String {
+    val confidence = when {
+        suggestion.score >= 90 -> "Высокое совпадение"
+        suggestion.score >= 75 -> "Хорошее совпадение"
+        else -> "Требуется проверка"
+    }
+    return "$confidence · ${suggestion.reason}"
+}
+
 internal fun familySuggestions(
     products: List<FamilyCandidateItem>,
     excluded: Set<String> = emptySet(),
@@ -447,6 +456,7 @@ internal fun familySuggestions(
             (signature.category != "корм" || signature.core.count { it !in setOf("корм", "корма", "влажный", "сухой") } >= 1)
     }.groupBy({ it.value.context to familyComparisonCore(it.value) }, { it.key })
     val result = mutableMapOf<Set<String>, FamilySuggestion>()
+    val orderedRejections = rejected.sortedWith(compareBy<Set<String>> { it.size }.thenBy { it.sorted().joinToString("|") })
     val owner = confirmed.values.flatMap { group -> group.map { it to group } }.toMap()
     fun propose(key: String, raw: Collection<String>, score: Int, reason: String) {
         val original = expandedFamilySelection(confirmed, raw.filter { it in byKey }.toSet())
@@ -457,7 +467,7 @@ internal fun familySuggestions(
         while (pending.isNotEmpty() && visited.size < 64) {
             val members = pending.removeFirst()
             if (members.size < 2 || !visited.add(members) || confirmed.values.any { it.containsAll(members) }) continue
-            val conflict = rejected.sortedWith(compareBy<Set<String>> { it.size }.thenBy { it.sorted().joinToString("|") }).firstOrNull { members.containsAll(it) }
+            val conflict = orderedRejections.firstOrNull { members.containsAll(it) }
             if (conflict != null) {
                 // A rejected combination does not ban any constituent product.
                 // Confirmed families are indivisible while generating proposals.

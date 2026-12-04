@@ -165,6 +165,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val confirmedFamilies = if (!signedIn) localFamilies else cloudFamilies?.visible?.groups.orEmpty()
     val excludedFamilyMembers = if (!signedIn) localExcluded else cloudFamilies?.visible?.excluded.orEmpty()
     val familyTitles = cloudFamilies?.visible?.titles.orEmpty()
+    val familyCovers = cloudFamilies?.visible?.covers.orEmpty()
+    val familyVariantTitles = cloudFamilies?.visible?.variantTitles.orEmpty()
     var localRejected by remember(familyPreferences) { mutableStateOf(familyPreferences.readPersonalRejected()) }
     var localUndo by remember(familyPreferences) { mutableStateOf<Map<String, Set<String>>?>(null) }
     val personalRejected = if (signedIn) cloudFamilies?.visible?.personalRejected.orEmpty() else localRejected
@@ -330,6 +332,22 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     }
                 }
             }, modifier = Modifier.padding(horizontal = 20.dp)) { Text("Отменить последнее объединение", color = p.text) }
+            if (personalRejected.isNotEmpty()) TextButton(enabled = !familyBusy, onClick = {
+                if (!signedIn) {
+                    localRejected = emptySet()
+                    familyPreferences.savePersonalRejected(localRejected)
+                } else {
+                    familyBusy = true
+                    scope.launch {
+                        try {
+                            val error = cloud.resetPersonalFamilyRejections()
+                            activity?.notifyUser(error ?: "Предложения восстановлены")
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { activity?.notifyUser("Не удалось восстановить предложения") }
+                        finally { familyBusy = false }
+                    }
+                }
+            }, modifier = Modifier.padding(horizontal = 20.dp)) { Text("Восстановить скрытые предложения", color = p.text) }
             if (cloudEnabled) {
                 cloudFamilies?.issue?.let {
                     Text(it, color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
@@ -349,7 +367,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items((confirmedRows + familyCandidates).entries.toList(), key = { it.key }) { (key, variants) ->
-                        ProductFamilyRow(variants, familyTitles[key], familySuggestionsByKey[key]?.reason, onClick = { selectedFamily = key })
+                        ProductFamilyRow(variants, familyTitles[key], familySuggestionsByKey[key]?.let(::familySuggestionLabel), coverKey = familyCovers[key], onClick = { selectedFamily = key })
                     }
 
                 }
@@ -365,7 +383,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             )
         } else LazyColumn(Modifier.weight(1f), state = catalogListState, overscrollEffect = null, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(confirmedRows.entries.toList(), key = { it.key }) { (key, variants) ->
-                ProductFamilyRow(variants, familyTitles[key], onClick = { selectedFamily = key })
+                ProductFamilyRow(variants, familyTitles[key], coverKey = familyCovers[key], onClick = { selectedFamily = key })
             }
             items(ungroupedRows.take(shownCount), key = { it.key }) { row ->
                 CatalogProductManagementRow(row, shopPrices[row.key].orEmpty(),
@@ -448,7 +466,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     }
     manualFamilyMembers?.let { initial ->
         ManualProductFamilySheet(manualProducts, confirmedFamilies, excludedFamilyMembers, initial,
-            titles = familyTitles,
+            titles = familyTitles, covers = familyCovers, variantTitles = familyVariantTitles,
             onDismiss = { manualFamilyMembers = null },
             onConfirm = { members ->
                 val error = saveFamily(members)
@@ -495,6 +513,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                                 } ?: row.lenta?.let(onAdd)
                             },
                             onRefresh = refreshAction(row),
+                            variantTitle = if (selectedFamily in confirmedFamilies) familyVariantTitles[row.key] else null,
                             onExclude = if (canExclude && !familyBusy && selectedFamily in cloudFamilies?.server?.groups.orEmpty()) ({ excludeVariant(row) }) else null,
                             onDelete = {
                                 selectedFamily = null
@@ -565,12 +584,12 @@ private fun CatalogProductArtwork(row: ProductSearchRow) {
 }
 
 @Composable
-private fun ProductFamilyRow(variants: List<ProductSearchRow>, title: String?, reason: String? = null, onClick: () -> Unit) {
-    val representative = cheapestFamilyVariant(variants) ?: return
+private fun ProductFamilyRow(variants: List<ProductSearchRow>, title: String?, reason: String? = null, coverKey: String? = null, onClick: () -> Unit) {
+    val representative = variants.firstOrNull { it.key == coverKey } ?: cheapestFamilyVariant(variants) ?: return
     val name = title ?: productFamilyDisplayName(variants.mapNotNull { it.custom?.name ?: it.lenta?.name ?: it.magnit?.name })
-    val best = variants.mapNotNull { it.normalized }.minByOrNull { it.kopecks }
+    val best = variants.mapNotNull { it.normalized }.groupBy { it.unit }.values.map { prices -> prices.minBy { it.kopecks } }
     FreshCutListRow(R.drawable.ic_package, name,
-        "Вариантов: ${variants.size}" + (best?.let { " · от " + it.label() } ?: "") + (reason?.let { " · $it" } ?: ""),
+        "Вариантов: ${variants.size}" + best.joinToString("") { " · от " + it.label() } + (reason?.let { " · $it" } ?: ""),
         onClick = onClick, leading = { CatalogProductArtwork(representative) })
 }
 
@@ -583,6 +602,7 @@ private fun CatalogProductManagementRow(
     onRefresh: (() -> Unit)?,
     onDelete: () -> Unit,
     onExclude: (() -> Unit)? = null,
+    variantTitle: String? = null,
 ) {
     val p = LocalPalette.current
     val name = row.custom?.name ?: row.lenta?.name.orEmpty()
@@ -591,7 +611,7 @@ private fun CatalogProductManagementRow(
         "Лента".takeIf { row.lenta != null }) + prices.map { it.storeName })
         .distinct().joinToString(" · ").ifBlank { "Свой товар" }
     var menu by remember(row.key) { mutableStateOf(false) }
-    FreshCutListRow(R.drawable.ic_package, name, subtitle,
+    FreshCutListRow(R.drawable.ic_package, variantTitle ?: name, if (variantTitle.isNullOrBlank()) subtitle else "$name · $subtitle",
         value = row.price?.let { formatUiMoney(it) + if (weighted) "/кг" else "" },
         onClick = onOpen, leading = { CatalogProductArtwork(row) },
         trailing = {

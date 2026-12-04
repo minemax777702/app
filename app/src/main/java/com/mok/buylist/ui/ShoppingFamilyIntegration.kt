@@ -19,7 +19,11 @@ import com.mok.buylist.ui.theme.LocalPalette
 import com.mok.buylist.ui.theme.UiTextStyles
 
 internal data class ShoppingFamily(val key: String, val title: String, val members: Set<String>, val rows: List<ProductSearchRow>,
-    val prices: Map<String, List<ProductShopPrice>> = emptyMap())
+    val prices: Map<String, List<ProductShopPrice>> = emptyMap(),
+    val coverKey: String? = null,
+    val variantTitles: Map<String, String> = emptyMap()) {
+    val representative get() = rows.firstOrNull { it.key == coverKey } ?: cheapestFamilyVariant(rows)
+}
 
 internal class ShoppingFamilyIndex(
     groups: Map<String, Set<String>>,
@@ -27,12 +31,14 @@ internal class ShoppingFamilyIndex(
     rows: List<ProductSearchRow>,
     private val identities: Map<String, String> = emptyMap(),
     prices: Map<String, List<ProductShopPrice>> = emptyMap(),
+    covers: Map<String, String> = emptyMap(),
+    variantTitles: Map<String, String> = emptyMap(),
 ) {
     private val byKey = rows.associateBy { it.key }
     val families = groups.toSortedMap().map { (key, members) ->
         val variants = members.mapNotNull(byKey::get)
         ShoppingFamily(key, titles[key] ?: productFamilyDisplayName(variants.map(::familyRowName)), members, variants,
-            prices.filterKeys { it in members })
+            prices.filterKeys { it in members }, covers[key], variantTitles.filterKeys { it in members })
     }
     private val byFamily = families.associateBy { it.key }
     private val membership = families.flatMap { family -> family.members.map { (identities[it] ?: it) to family.key } }
@@ -51,7 +57,8 @@ internal class ShoppingFamilyIndex(
         if (query.isBlank() || isBarcodeSearch(query)) return emptyList()
         return families.filter { family ->
             family.rows.size >= 2 && (matchesProductSearch(family.title, "", query) ||
-                family.rows.any { matchesProductSearch(familyRowName(it), it.lenta?.pack.orEmpty(), query) })
+                family.rows.any { row -> matchesProductSearch(familyRowName(row), row.lenta?.pack.orEmpty(), query) ||
+                    family.variantTitles[row.key]?.let { matchesProductSearch(it, "", query) } == true })
         }.sortedBy { it.title.lowercase() }
     }
     // Read-only statistics projection. Purchase IDs, weights and money remain unchanged.
@@ -97,6 +104,8 @@ internal fun rememberShoppingFamilies(viewModel: ShoppingViewModel): ShoppingFam
     val state = account?.takeIf { signedIn && it.account == uid }?.visible
     val groups = if (signedIn) state?.groups.orEmpty() else localGroups
     val titles = state?.titles.orEmpty()
+    val covers = state?.covers.orEmpty()
+    val variantTitles = state?.variantTitles.orEmpty()
     val custom by viewModel.customProducts.collectAsStateWithLifecycle()
     val lenta by viewModel.lenta.products.collectAsStateWithLifecycle()
     val address by viewModel.lenta.address.collectAsStateWithLifecycle()
@@ -107,7 +116,7 @@ internal fun rememberShoppingFamilies(viewModel: ShoppingViewModel): ShoppingFam
     val archive by viewModel.archive.collectAsStateWithLifecycle()
     val bought by viewModel.bought.collectAsStateWithLifecycle()
     val redirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
-    return remember(groups, titles, custom, lenta, address, customCodes, lentaCodes, links, stores, archive, bought, redirects) {
+    return remember(groups, titles, covers, variantTitles, custom, lenta, address, customCodes, lentaCodes, links, stores, archive, bought, redirects) {
         val identities = sharedCatalogIdentities(lenta, custom, lentaCodes, customCodes, redirects)
         val prices = ProductShopPriceIndex(stores, links, expensePurchases(archive, bought), identities, lenta, address)
         val memberKeys = groups.values.flatten().toSet()
@@ -117,7 +126,7 @@ internal fun rememberShoppingFamilies(viewModel: ShoppingViewModel): ShoppingFam
         } + lenta.filter { "lenta:" + it.id in memberKeys }.map {
             ProductSearchRow.lenta(it, cheapestShopPrice(offers["lenta:" + it.id].orEmpty())?.priceKopecks ?: searchCatalogPrice(it, address))
         }
-        ShoppingFamilyIndex(groups, titles, rows, identities, offers)
+        ShoppingFamilyIndex(groups, titles, rows, identities, offers, covers, variantTitles)
     }
 }
 
@@ -129,7 +138,10 @@ internal fun FamilySearchResults(index: ShoppingFamilyIndex, query: String, onSe
         if (matches.size == 1) {
             val family = matches.single()
             FreshCutListRow(R.drawable.ic_package, family.title, "Вариантов: " + family.rows.size,
-                onClick = { onSelect(family) })
+                onClick = { onSelect(family) }, leading = {
+                    family.representative?.let { row -> CatalogIdentityArtwork(row.key, familyRowName(row), row.lenta?.image.orEmpty(),
+                        row.custom?.id?.let(::magnitExternalId), Modifier.size(UiMetrics.touchTarget)) }
+                })
         } else {
             FilterSelect("Найдено семейств: " + matches.size, "Выберите семейство",
                 matches.map { it.title + " · " + it.rows.size }) { index ->
@@ -160,7 +172,8 @@ internal fun FamilyVariantList(family: ShoppingFamily, modifier: Modifier = Modi
                 val offers = family.prices[row.key].orEmpty()
                 val offer = if (storeId == null) cheapestShopPrice(offers) else offers.firstOrNull { it.storeId == storeId }
                 val label = offer?.let { it.storeName + " · " + it.source.label } ?: if (row.price != null) "Ориентировочная цена" else "Цена не указана"
-                CatalogResultCard(familyRowName(row), label, row, weighted, image = {
+                val shortTitle = family.variantTitles[row.key]
+                CatalogResultCard(shortTitle ?: familyRowName(row), if (shortTitle == null) label else familyRowName(row) + " · " + label, row, weighted, image = {
                     CatalogIdentityArtwork(row.key, familyRowName(row), row.lenta?.image.orEmpty(),
                         row.custom?.id?.let(::magnitExternalId), Modifier.size(UiMetrics.touchTarget))
                 }, onClick = { onSelect(row) })

@@ -292,4 +292,14 @@ class ProductFamilyCandidateTest {
         assertNull(productFamilyCandidate("Йогурт Бренд натуральный 3x200г"))
         assertNull(productFamilyCandidate("Йогурт Бренд натуральный 200г + 50г"))
     }
+    @Test fun coverDoesNotChangeCheapestPriceOrActualVariantName() {
+        val a = FamilySelectionProduct("a", "Йогурт Бренд 100г", "", false, priceKopecks = 100)
+        val b = a.copy(key = "b", name = "Йогурт Бренд 300г", priceKopecks = 300)
+        val entry = familySelectionEntries(listOf(a, b), mapOf("family:a" to setOf("a", "b")), emptySet(),
+            covers = mapOf("family:a" to "b"), variantTitles = mapOf("b" to "300 г")).single()
+        assertEquals("b", entry.representative.key)
+        assertEquals("от " + familySelectionPriceLabel(100, false), entry.priceLabel)
+        assertEquals(b.name, entry.representative.name)
+        assertTrue(entry.matches("300 г"))
+    }
 }

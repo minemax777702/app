@@ -110,7 +110,7 @@ internal fun ProductHistoryScreen(purchases: List<ExpensePurchase>, onProductCli
                     "Последняя покупка: ${formatter.format(expenseDate(product, zone))}",
                     onClick = { onProductClick(product.productKey) },
                     leading = {
-                        val representative = familyIndex?.family(product.productKey)?.rows?.let(::cheapestFamilyVariant)
+                        val representative = familyIndex?.family(product.productKey)?.representative
                         val identity = representative?.key ?: product.productKey
                         val key = redirects[identity] ?: identity
                         CatalogIdentityArtwork(key, product.name, images[key].orEmpty(),

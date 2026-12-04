@@ -348,7 +348,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 val json = Json.parseToJsonElement(it).jsonObject
                 val state = decodeCatalogFamilies(json)
                 // Preserve offline groups while forcing a refresh of the pre-metadata cache.
-                if ("titles" !in json || "rejected" !in json || "personal_rejected" !in json || "can_undo" !in json) state.copy(revision = -1L) else state
+                if ("titles" !in json || "rejected" !in json || "personal_rejected" !in json || "can_undo" !in json || "covers" !in json || "variant_titles" !in json) state.copy(revision = -1L) else state
             }.getOrNull()
         }
         val pending = prefs.getString("catalog_family_pending:$uid", null)?.let {
@@ -540,7 +540,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
 
     internal suspend fun adminMutateFamily(action: String, members: Set<String> = emptySet(), family: String? = null) {
         val uid = requireCatalogAdmin()
-        require(action in setOf("exclude", "ungroup", "restore", "reject", "detach", "rename", "move", "confirm_override"))
+        require(action in setOf("exclude", "ungroup", "restore", "reject", "detach", "rename", "move", "confirm_override", "set_cover", "clear_cover", "set_variant_title", "clear_variant_title"))
         refreshMutex.withLock {
             check(requireCatalogAdmin() == uid)
             val reply = familyRpc(action, members, family)
