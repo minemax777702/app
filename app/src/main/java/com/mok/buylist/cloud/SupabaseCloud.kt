@@ -323,6 +323,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         return page
     }
     private val familyLock = Any()
+    private var lastFamilyRead: Pair<String, Long>? = null
     private val _catalogFamilies = MutableStateFlow<CatalogFamilyAccountState?>(null)
     internal data class CardAuthority(val account: String, val revision: Long, val fields: Map<String, Set<String>>)
     private val _catalogCardAuthority = MutableStateFlow<CardAuthority?>(null)
@@ -347,18 +348,22 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 val json = Json.parseToJsonElement(it).jsonObject
                 val state = decodeCatalogFamilies(json)
                 // Preserve offline groups while forcing a refresh of the pre-metadata cache.
-                if ("titles" !in json || "rejected" !in json) state.copy(revision = -1L) else state
+                if ("titles" !in json || "rejected" !in json || "personal_rejected" !in json || "can_undo" !in json) state.copy(revision = -1L) else state
             }.getOrNull()
         }
         val pending = prefs.getString("catalog_family_pending:$uid", null)?.let {
             runCatching { decodePendingFamilies(it) }.getOrNull()
         }.orEmpty()
-        return CatalogFamilyAccountState(uid, server, pending)
+        val feedback = prefs.getString("catalog_family_feedback:$uid", null)?.let {
+            runCatching { decodePendingFamilies(it) }.getOrNull()
+        }.orEmpty()
+        return CatalogFamilyAccountState(uid, server, pending, pendingRejections = feedback)
     }
 
     private fun publishFamilies(state: CatalogFamilyAccountState, imported: Set<String>? = null) {
         if (account != state.account) return
         val editor = prefs.edit().putString("catalog_family_pending:${state.account}", encodePendingFamilies(state.pending))
+            .putString("catalog_family_feedback:${state.account}", encodePendingFamilies(state.pendingRejections))
         state.server?.let { editor.putString("catalog_families:${state.account}", encodeCatalogFamilies(it)) }
         if (imported != null) editor.putString("legacy_family_owner", state.account)
             .putStringSet("legacy_family_imported", imported)
@@ -383,6 +388,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val expanded = com.mok.buylist.ui.expandedFamilySelection(state.visible.groups, members)
             if (expanded.size > 100) return "В группе не может быть больше 100 товаров"
             if (state.visible.rejected.any { expanded.containsAll(it) }) return "Это сочетание товаров было отклонено администратором"
+            if (state.visible.groups.values.any { it.containsAll(expanded) }) return null
             if (state.pending.size >= 100 && members !in state.pending) return "Дождитесь синхронизации вариантов"
             try {
                 publishFamilies(state.copy(pending = (state.pending + listOf(members)).distinct(), issue = null))
@@ -390,6 +396,64 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
         signal()
         return null
+    }
+
+    internal fun queuePersonalFamilyRejection(members: Set<String>): String? {
+        val uid = account ?: return "Войдите в аккаунт"
+        if (_directory.value.me?.let { it.id == uid && it.active } != true) return "Доступ к каталогу отключён"
+        if (members.size !in 2..100) return "Выберите от 2 до 100 вариантов"
+        synchronized(familyLock) {
+            val state = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+            if (members in state.visible.personalRejected) return null
+            if (state.pendingRejections.size >= 100) return "Дождитесь синхронизации предложений"
+            try {
+                publishFamilies(state.copy(pendingRejections = state.pendingRejections + listOf(members), issue = null))
+            } catch (_: Exception) { return "Не удалось сохранить решение" }
+        }
+        signal()
+        return null
+    }
+
+    /** Serialize with the existing refresh lock so an in-flight confirmation
+     * cannot be removed from the queue while it is being committed remotely. */
+    internal suspend fun undoLatestFamilyConfirmation(): String? = refreshMutex.withLock {
+        val uid = account ?: return@withLock "Войдите в аккаунт"
+        if (!authenticated(uid) || _directory.value.me?.let { it.id == uid && it.active } != true)
+            return@withLock "Доступ к каталогу отключён"
+        val state = synchronized(familyLock) {
+            _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+        }
+        if (state.pending.isNotEmpty()) {
+            synchronized(familyLock) {
+                val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+                publishFamilies(latest.copy(pending = latest.pending.dropLast(1), issue = null))
+            }
+            signal()
+            return@withLock null
+        }
+        val reply = familyRpc("undo_confirm", emptySet())
+        check(authenticated(uid))
+        val accepted = reply["accepted"]?.jsonPrimitive?.booleanOrNull == true
+        synchronized(familyLock) {
+            val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+            publishFamilies(latest.copy(server = decodeCatalogFamilies(reply), issue = null))
+        }
+        signal()
+        if (accepted) null else "Каталог уже изменился. Отмена недоступна."
+    }
+
+    internal suspend fun resetPersonalFamilyRejections(): String? = refreshMutex.withLock {
+        val uid = account ?: return@withLock "Войдите в аккаунт"
+        if (!authenticated(uid)) return@withLock "Войдите в аккаунт"
+        val reply = familyRpc("restore_personal", emptySet())
+        check(authenticated(uid))
+        if (reply["accepted"]?.jsonPrimitive?.booleanOrNull != true) return@withLock "Не удалось восстановить предложения"
+        synchronized(familyLock) {
+            val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+            publishFamilies(latest.copy(server = decodeCatalogFamilies(reply), pendingRejections = emptyList(), issue = null))
+        }
+        signal()
+        null
     }
 
     private suspend fun familyRpc(action: String, members: Set<String>, family: String? = null): JsonObject =
@@ -416,7 +480,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 snapshot.customProducts.filter { !it.deleted }.map { "custom:${it.id}" }).toSet()
         }.orEmpty()
         val planned = current.server?.let { planLegacyFamilyImport(oldGroups, available, oldExcluded, it, current.pending, imported) }
-        if (current.pending.isEmpty() && knownRevision != null && current.server?.revision == knownRevision &&
+        val personalFresh = lastFamilyRead?.let { (owner, at) -> owner == uid && android.os.SystemClock.elapsedRealtime() - at < 60_000L } == true
+        if (current.pending.isEmpty() && current.pendingRejections.isEmpty() && personalFresh &&
+            knownRevision != null && current.server?.revision == knownRevision &&
             planned?.pending == current.pending && planned?.processed == imported) return
         try {
             var server = decodeCatalogFamilies(Json.parseToJsonElement(sessionRpc("read_catalog_families")).jsonObject)
@@ -429,6 +495,17 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 next.pending
             }
             var issue: String? = null
+            val feedback = synchronized(familyLock) { _catalogFamilies.value?.takeIf { it.account == uid }?.pendingRejections.orEmpty() }
+            for (members in feedback) {
+                check(authenticated(uid))
+                val reply = familyRpc("reject_personal", members)
+                server = decodeCatalogFamilies(reply)
+                if (reply["accepted"]?.jsonPrimitive?.booleanOrNull != true) issue = "Некоторые варианты больше недоступны"
+                synchronized(familyLock) {
+                    val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
+                    publishFamilies(latest.copy(server = server, pendingRejections = latest.pendingRejections - listOf(members), issue = issue))
+                }
+            }
             for (members in sending) {
                 check(authenticated(uid))
                 val reply = familyRpc("confirm", members)
@@ -448,6 +525,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             synchronized(familyLock) {
                 val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
                 publishFamilies(latest.copy(server = server, issue = issue))
+                lastFamilyRead = uid to android.os.SystemClock.elapsedRealtime()
             }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) {

@@ -114,6 +114,11 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         if (rows.isEmpty()) FreshCutEmptyState(R.drawable.ic_package, "Товары не найдены", fillAvailable = false, compact = true)
         if (rows.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
     } else if (tab == 3) {
+        if (familyState?.pending?.isNotEmpty() == true || familyState?.server?.canUndo == true) {
+            FreshCutSecondaryButton("Отменить последнее объединение", {
+                perform { issue = cloud.undoLatestFamilyConfirmation(); reload() }
+            }, enabled = !busy)
+        }
         val names = data.products.associateBy { it.key }
         val groups = families?.groups.orEmpty().entries.filter { (familyKey, members) ->
             val variants = members.mapNotNull(names::get)

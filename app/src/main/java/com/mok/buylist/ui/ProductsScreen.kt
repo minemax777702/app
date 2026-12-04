@@ -165,7 +165,10 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val confirmedFamilies = if (!signedIn) localFamilies else cloudFamilies?.visible?.groups.orEmpty()
     val excludedFamilyMembers = if (!signedIn) localExcluded else cloudFamilies?.visible?.excluded.orEmpty()
     val familyTitles = cloudFamilies?.visible?.titles.orEmpty()
-    val rejectedFamilies = cloudFamilies?.visible?.rejected.orEmpty()
+    var localRejected by remember(familyPreferences) { mutableStateOf(familyPreferences.readPersonalRejected()) }
+    var localUndo by remember(familyPreferences) { mutableStateOf<Map<String, Set<String>>?>(null) }
+    val personalRejected = if (signedIn) cloudFamilies?.visible?.personalRejected.orEmpty() else localRejected
+    val rejectedFamilies = cloudFamilies?.visible?.rejected.orEmpty() + personalRejected
     var familyBusy by remember { mutableStateOf(false) }
     fun performFamilyAdmin(action: String, members: Set<String> = emptySet(), family: String? = null, onSuccess: () -> Unit = {}) {
         if (familyBusy || !canExcludeNow()) return
@@ -226,6 +229,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             if (error != null) return error
             activity?.notifyUser("Варианты ожидают синхронизации")
         } else {
+            localUndo = localFamilies
             localFamilies = confirmProductFamily(localFamilies, members)
             familyPreferences.save(localFamilies, localExcluded)
             activity?.notifyUser("Группа сохранена")
@@ -306,6 +310,26 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         }
         if (variantsOnly) {
+            val canUndo = if (signedIn) cloudFamilies?.pending?.isNotEmpty() == true || cloudFamilies?.server?.canUndo == true else localUndo != null
+            if (canUndo) TextButton(enabled = !familyBusy, onClick = {
+                if (!signedIn) {
+                    localUndo?.let { previous ->
+                        localFamilies = previous
+                        familyPreferences.save(localFamilies, localExcluded)
+                        localUndo = null
+                    }
+                } else {
+                    familyBusy = true
+                    scope.launch {
+                        try {
+                            val error = cloud.undoLatestFamilyConfirmation()
+                            activity?.notifyUser(error ?: "Объединение отменено")
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { activity?.notifyUser("Не удалось отменить объединение") }
+                        finally { familyBusy = false }
+                    }
+                }
+            }, modifier = Modifier.padding(horizontal = 20.dp)) { Text("Отменить последнее объединение", color = p.text) }
             if (cloudEnabled) {
                 cloudFamilies?.issue?.let {
                     Text(it, color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
@@ -445,9 +469,18 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     selectedFamily = null
                     manualFamilyMembers = members
                 }, enabled = !familyBusy)
-                if (canExclude && selectedFamily !in confirmedFamilies) FreshCutSecondaryButton("Отклонить предложение", {
-                    performFamilyAdmin("reject", familyRows.map { it.key }.toSet()) { selectedFamily = null }
-                }, enabled = !familyBusy)
+                if (selectedFamily !in confirmedFamilies) FreshCutSecondaryButton("Отклонить предложение", {
+                    val members = familyRows.map { it.key }.toSet()
+                    if (canExclude) performFamilyAdmin("reject", members) { selectedFamily = null }
+                    else if (signedIn) {
+                        val error = cloud.queuePersonalFamilyRejection(members)
+                        if (error == null) selectedFamily = null else activity?.notifyUser(error)
+                    } else {
+                        localRejected = localRejected + setOf(members)
+                        familyPreferences.savePersonalRejected(localRejected)
+                        selectedFamily = null
+                    }
+                }, enabled = !familyBusy && (!signedIn || uid != null))
                 familyRows.sortedWith(compareBy<ProductSearchRow> { it.normalized == null }
                     .thenBy { it.normalized?.kopecks }.thenBy { it.key }).forEach { row ->
                     key(row.key) {

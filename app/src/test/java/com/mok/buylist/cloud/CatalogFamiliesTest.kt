@@ -42,4 +42,13 @@ class CatalogFamiliesTest {
         assertEquals(state.groups, state.withPending(listOf(setOf("a", "c"))).groups)
         assertTrue(state.withPending(listOf(setOf("c", "d"))).groups.values.any { it == setOf("c", "d") })
     }
+    @Test fun personalRejectionsDoNotChangeConfirmedGroupsAndSurviveOfflineCache() {
+        val server = CatalogFamilyState(12, mapOf("family:a" to setOf("a", "b")),
+            personalRejected = setOf(setOf("a", "c")), canUndo = true)
+        val state = CatalogFamilyAccountState("user", server, listOf(setOf("a", "c")),
+            pendingRejections = listOf(setOf("c", "d")))
+        assertEquals(setOf(setOf("a", "c"), setOf("c", "d")), state.visible.personalRejected)
+        assertEquals(setOf("a", "b", "c"), state.visible.groups.values.single())
+        assertEquals(server, decodeCatalogFamilies(Json.parseToJsonElement(encodeCatalogFamilies(server)).jsonObject))
+    }
 }

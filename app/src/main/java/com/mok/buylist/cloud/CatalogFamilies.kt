@@ -8,6 +8,8 @@ internal data class CatalogFamilyState(
     val excluded: Set<String> = emptySet(),
     val titles: Map<String, String> = emptyMap(),
     val rejected: Set<Set<String>> = emptySet(),
+    val personalRejected: Set<Set<String>> = emptySet(),
+    val canUndo: Boolean = false,
 ) {
     fun withPending(pending: List<Set<String>>): CatalogFamilyState {
         var result = groups
@@ -29,8 +31,11 @@ internal data class CatalogFamilyAccountState(
     val server: CatalogFamilyState?,
     val pending: List<Set<String>>,
     val issue: String? = null,
+    val pendingRejections: List<Set<String>> = emptyList(),
 ) {
-    val visible = (server ?: CatalogFamilyState()).withPending(pending)
+    val visible = (server ?: CatalogFamilyState()).let { saved ->
+        saved.copy(personalRejected = saved.personalRejected + pendingRejections).withPending(pending)
+    }
 }
 
 internal fun decodeCatalogFamilies(json: JsonObject): CatalogFamilyState = CatalogFamilyState(
@@ -41,6 +46,8 @@ internal fun decodeCatalogFamilies(json: JsonObject): CatalogFamilyState = Catal
     excluded = json.getValue("excluded").jsonArray.map { it.jsonPrimitive.content }.toSet(),
     titles = (json["titles"] as? JsonObject).orEmpty().mapValues { (_, value) -> value.jsonPrimitive.content },
     rejected = (json["rejected"] as? JsonArray).orEmpty().map { row -> row.jsonArray.map { it.jsonPrimitive.content }.toSet() }.toSet(),
+    personalRejected = (json["personal_rejected"] as? JsonArray).orEmpty().map { row -> row.jsonArray.map { it.jsonPrimitive.content }.toSet() }.toSet(),
+    canUndo = json["can_undo"]?.jsonPrimitive?.booleanOrNull == true,
 )
 
 internal fun encodeCatalogFamilies(state: CatalogFamilyState): String = buildJsonObject {
@@ -51,6 +58,8 @@ internal fun encodeCatalogFamilies(state: CatalogFamilyState): String = buildJso
     put("excluded", JsonArray(state.excluded.sorted().map(::JsonPrimitive)))
     put("titles", JsonObject(state.titles.mapValues { JsonPrimitive(it.value) }))
     put("rejected", JsonArray(state.rejected.map { JsonArray(it.sorted().map(::JsonPrimitive)) }))
+    put("personal_rejected", JsonArray(state.personalRejected.map { JsonArray(it.sorted().map(::JsonPrimitive)) }))
+    put("can_undo", state.canUndo)
 }.toString()
 
 internal fun encodePendingFamilies(pending: List<Set<String>>): String =

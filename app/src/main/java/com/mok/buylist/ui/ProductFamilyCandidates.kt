@@ -578,6 +578,12 @@ internal class ProductFamilyPreferences(context: android.content.Context) {
         if (key.startsWith("family:") && members.size >= 2) key to members else null
     }.toMap()
     fun readExcluded(): Set<String> = preferences.getStringSet("excluded_members", emptySet()).orEmpty().toSet()
+    fun readPersonalRejected(): Set<Set<String>> = preferences.getString("guest_rejected", null)?.let {
+        runCatching { com.mok.buylist.cloud.decodePendingFamilies(it).toSet() }.getOrNull()
+    }.orEmpty()
+    fun savePersonalRejected(rejected: Set<Set<String>>) {
+        preferences.edit().putString("guest_rejected", com.mok.buylist.cloud.encodePendingFamilies(rejected.toList())).apply()
+    }
 
     fun save(groups: Map<String, Set<String>>, excluded: Set<String> = readExcluded()) {
         val editor = preferences.edit()
