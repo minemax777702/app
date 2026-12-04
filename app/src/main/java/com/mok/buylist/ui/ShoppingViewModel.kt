@@ -685,8 +685,8 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         val cache = mutableMapOf<String, List<com.mok.buylist.data.ReceiptCatalogOption>?>()
         val result = lines.map { line ->
             val match = com.mok.buylist.data.receiptCatalogMatch(line, local)
-            // Confirmed local identities do not require a network request.
-            if (match.suggested != null || match.options.isNotEmpty() || !match.allowCreate || (!useLenta && !useMagnit)) {
+            // A provisional receipt card must not prevent discovery of the real article.
+            if (!com.mok.buylist.data.shouldLookupReceiptCatalog(line, match) || (!useLenta && !useMagnit)) {
                 if (match.options.isEmpty() && match.allowCreate) com.mok.buylist.data.receiptCatalogReview(line, local) else match
             }
             else {

@@ -135,7 +135,7 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                             val ids = match.options.map { it.key } + if (match.allowCreate) listOf(RECEIPT_NEW_PRODUCT) else emptyList()
                             val labels = choices + if (match.allowCreate) listOf("Создать свой товар") else emptyList()
                             val selected = selections[index]
-                            if (match.lookupFailed) Text("Каталог магазина недоступен. Подтвердите создание своего товара.", color = p.error, style = UiTextStyles.caption)
+                            if (match.lookupFailed) Text("Каталог магазина недоступен. Проверьте выбранный товар или повторите поиск.", color = p.error, style = UiTextStyles.caption)
                             if (ids.isEmpty()) Text("Штрихкод уже есть в каталоге, но единица продажи отличается. Проверьте позицию.", color = p.error, style = UiTextStyles.caption)
                             else if (ids.size == 1 && selected == null) FreshCutSecondaryButton(labels.single(), {
                                 selections[index] = ids.single()
@@ -145,6 +145,11 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                             }
                         }
                     }
+                }
+                if (plan != null) item {
+                    FreshCutSecondaryButton("Повторить поиск товаров", {
+                        catalogPlan = null; selections.clear(); issue = null
+                    }, enabled = !busy)
                 }
                 item { FreshCutSecondaryButton("Выбрать другой чек", { document = null; qr = ""; units.clear(); catalogPlan = null; selections.clear() }, enabled = !busy) }
             }

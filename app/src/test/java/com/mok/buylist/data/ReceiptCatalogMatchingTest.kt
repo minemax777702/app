@@ -17,6 +17,16 @@ class ReceiptCatalogMatchingTest {
         assertEquals(setOf("magnit", "receipt"), result.options.map { it.key }.toSet())
     }
 
+    @Test fun provisionalReceiptCardDoesNotPreventProviderLookup() {
+        val receipt = line("АПЕЛЬСИНЫ 1кг")
+        val own = ReceiptCatalogOption("receipt", "Апельсины", true, 12999)
+        val official = ReceiptCatalogOption("magnit", "Апельсины", true, 12999, official = true)
+        assertTrue(shouldLookupReceiptCatalog(receipt, receiptCatalogMatch(receipt, listOf(own))))
+        assertFalse(shouldLookupReceiptCatalog(receipt, receiptCatalogMatch(receipt, listOf(official))))
+        assertEquals("magnit", receiptCatalogMatch(receipt, listOf(own, official)).suggested)
+        assertNull(receiptCatalogMatch(receipt, listOf(own, official.copy(price = 13999))).suggested)
+    }
+
     @Test fun priceCannotIdentifyAnUnrelatedProduct() {
         val other = ReceiptCatalogOption("other", "Мандарины", true, 12999, official = true)
         assertTrue(receiptCatalogMatch(line("Апельсины"), listOf(other)).options.isEmpty())

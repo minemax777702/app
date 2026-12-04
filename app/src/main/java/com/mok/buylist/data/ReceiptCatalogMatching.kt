@@ -58,6 +58,16 @@ internal fun receiptCatalogSearchQuery(line: ReceiptLine): String =
     if (line.weighted) line.name.trim().replace(weightLabel, "").replace(kilogramLabel, "").trim()
     else line.name.trim()
 
+/** A receipt-created name match is not proof that the provider article has been found. */
+internal fun shouldLookupReceiptCatalog(line: ReceiptLine, match: ReceiptCatalogMatch): Boolean {
+    if (match.options.isEmpty()) return match.allowCreate
+    val code = line.barcode.trim().takeIf(::validProductBarcode)
+    return match.options.none { option ->
+        option.official && option.storeLinked ||
+            code != null && option.codes.any { barcodeMatches(it, code) }
+    }
+}
+
 internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCatalogOption>): ReceiptCatalogMatch {
     val name = receiptCatalogName(line.name, line.weighted)
     val code = line.barcode.trim().takeIf(::validProductBarcode)
@@ -85,6 +95,8 @@ internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCata
         }
         // A provider card wins over an unpriced receipt-created duplicate,
         // but two provider articles are never treated as the same item.
+        ordered.any { it.official } && ordered.any { !it.official } ->
+            priced.filter { it.official }.singleOrNull()
         priced.size == 1 -> priced.single()
         else -> null
     }
