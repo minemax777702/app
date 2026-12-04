@@ -29,6 +29,16 @@ class ShoppingFamilyIntegrationTest {
         assertTrue(index.matches("4607078115610").isEmpty())
     }
 
+    @Test fun selectedStoreDoesNotBorrowOtherStorePrices() {
+        val product = com.mok.buylist.data.CustomProduct("a", "Йогурт Бренд 200г", updatedAt = 1, estimatedPriceKopecks = 1000)
+        val row = ProductSearchRow.custom(product)
+        val family = ShoppingFamily("family:a", "Йогурт", setOf(row.key), listOf(row),
+            mapOf(row.key to listOf(ProductShopPrice("shop", "Магазин", 2500), ProductShopPrice("other", "Другой", null))))
+        assertEquals(2500L, familyRowsForStore(family, "shop").single().price)
+        assertNull(familyRowsForStore(family, "other").single().price)
+        assertTrue(familyRowsForStore(family, "missing").isEmpty())
+    }
+
     @Test fun ambiguousSharedIdentityIsNotAssignedToTwoFamilies() {
         val index = ShoppingFamilyIndex(mapOf("family:a" to setOf("a", "b"), "family:b" to setOf("c", "d")),
             emptyMap(), emptyList(), mapOf("a" to "same", "c" to "same"))

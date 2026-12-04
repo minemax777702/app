@@ -18,18 +18,21 @@ import com.mok.buylist.data.*
 import com.mok.buylist.ui.theme.LocalPalette
 import com.mok.buylist.ui.theme.UiTextStyles
 
-internal data class ShoppingFamily(val key: String, val title: String, val members: Set<String>, val rows: List<ProductSearchRow>)
+internal data class ShoppingFamily(val key: String, val title: String, val members: Set<String>, val rows: List<ProductSearchRow>,
+    val prices: Map<String, List<ProductShopPrice>> = emptyMap())
 
 internal class ShoppingFamilyIndex(
     groups: Map<String, Set<String>>,
     titles: Map<String, String>,
     rows: List<ProductSearchRow>,
     private val identities: Map<String, String> = emptyMap(),
+    prices: Map<String, List<ProductShopPrice>> = emptyMap(),
 ) {
     private val byKey = rows.associateBy { it.key }
     val families = groups.toSortedMap().map { (key, members) ->
         val variants = members.mapNotNull(byKey::get)
-        ShoppingFamily(key, titles[key] ?: productFamilyDisplayName(variants.map(::familyRowName)), members, variants)
+        ShoppingFamily(key, titles[key] ?: productFamilyDisplayName(variants.map(::familyRowName)), members, variants,
+            prices.filterKeys { it in members })
     }
     private val byFamily = families.associateBy { it.key }
     private val membership = families.flatMap { family -> family.members.map { (identities[it] ?: it) to family.key } }
@@ -62,6 +65,15 @@ internal class ShoppingFamilyIndex(
 
 internal fun familyRowName(row: ProductSearchRow): String =
     row.custom?.name ?: row.lenta?.name ?: row.magnit?.name.orEmpty()
+
+internal fun familyRowsForStore(family: ShoppingFamily, storeId: String?): List<ProductSearchRow> {
+    if (storeId == null) return family.rows
+    return family.rows.mapNotNull { row ->
+        val price = family.prices[row.key]?.firstOrNull { it.storeId == storeId } ?: return@mapNotNull null
+        row.custom?.let { ProductSearchRow.custom(it, price.priceKopecks) }
+            ?: row.lenta?.let { ProductSearchRow.lenta(it, price.priceKopecks) }
+    }
+}
 
 internal fun familyPriceOrder(rows: List<ProductSearchRow>, sort: ProductSort): List<ProductSearchRow> =
     if (sort == ProductSort.UNIT_ASC || sort == ProductSort.UNIT_DESC) {
@@ -103,7 +115,8 @@ internal fun rememberShoppingFamilies(viewModel: ShoppingViewModel): ShoppingFam
         } + lenta.map {
             ProductSearchRow.lenta(it, cheapestShopPrice(prices.prices("lenta:" + it.id))?.priceKopecks ?: searchCatalogPrice(it, address))
         }
-        ShoppingFamilyIndex(groups, titles, rows, identities)
+        val offers = rows.filter { row -> groups.values.any { row.key in it } }.associate { it.key to prices.prices(it.key) }
+        ShoppingFamilyIndex(groups, titles, rows, identities, offers)
     }
 }
 
@@ -113,11 +126,11 @@ internal fun FamilySearchResults(index: ShoppingFamilyIndex, query: String, onSe
     if (matches.isNotEmpty()) {
         var expanded by rememberSaveable(query) { mutableStateOf(false) }
         FreshCutSectionTitle("Семейства товаров")
-        matches.take(if (expanded) 10 else 1).forEach { family ->
+        matches.take(if (expanded) 3 else 1).forEach { family ->
             FreshCutListRow(R.drawable.ic_package, family.title, "Вариантов: " + family.rows.size,
                 onClick = { onSelect(family) })
         }
-        if (matches.size > 1 && !expanded) FreshCutSecondaryButton("Другие семейства", { expanded = true })
+        if (matches.size > 1) FreshCutSecondaryButton(if (expanded) "Свернуть" else "Другие семейства", { expanded = !expanded })
     }
 }
 
@@ -125,8 +138,13 @@ internal fun FamilySearchResults(index: ShoppingFamilyIndex, query: String, onSe
 internal fun FamilyVariantList(family: ShoppingFamily, modifier: Modifier = Modifier,
     onSelect: (ProductSearchRow) -> Unit) {
     var sort by rememberSaveable(family.key) { mutableStateOf(ProductSort.UNIT_ASC) }
-    val rows = remember(family, sort) { familyPriceOrder(family.rows, sort) }
+    var selectedStore by rememberSaveable(family.key) { mutableStateOf<String?>(null) }
+    val stores = remember(family) { family.rows.flatMap { family.prices[it.key].orEmpty() }.distinctBy { it.storeId }.sortedBy { it.storeName } }
+    val storeId = selectedStore?.takeIf { id -> stores.any { it.storeId == id } }
+    val rows = remember(family, sort, storeId) { familyPriceOrder(familyRowsForStore(family, storeId), sort) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+        if (stores.size > 1) FilterSelect("Магазин", stores.firstOrNull { it.storeId == storeId }?.storeName ?: "Все магазины",
+            listOf("Все магазины") + stores.map { it.storeName }) { selectedStore = stores.getOrNull(it - 1)?.storeId }
         FilterSelect("Сортировка", sort.label, listOf(ProductSort.UNIT_ASC, ProductSort.PRICE_ASC, ProductSort.PRICE_DESC, ProductSort.DEFAULT).map { it.label }) {
             sort = listOf(ProductSort.UNIT_ASC, ProductSort.PRICE_ASC, ProductSort.PRICE_DESC, ProductSort.DEFAULT)[it]
         }
@@ -134,7 +152,10 @@ internal fun FamilyVariantList(family: ShoppingFamily, modifier: Modifier = Modi
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
             items(rows, key = { it.key }) { row ->
                 val weighted = row.custom?.isWeighted == true || row.lenta?.isWeighted == true
-                CatalogResultCard(familyRowName(row), "", row, weighted, image = {
+                val offers = family.prices[row.key].orEmpty()
+                val offer = if (storeId == null) cheapestShopPrice(offers) else offers.firstOrNull { it.storeId == storeId }
+                val label = offer?.let { it.storeName + " · " + it.source.label } ?: if (row.price != null) "Ориентировочная цена" else "Цена не указана"
+                CatalogResultCard(familyRowName(row), label, row, weighted, image = {
                     CatalogIdentityArtwork(row.key, familyRowName(row), row.lenta?.image.orEmpty(),
                         row.custom?.id?.let(::magnitExternalId), Modifier.size(UiMetrics.touchTarget))
                 }, onClick = { onSelect(row) })
