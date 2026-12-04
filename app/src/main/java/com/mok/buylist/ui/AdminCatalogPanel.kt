@@ -131,7 +131,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         if (groups.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
         val suggested = remember(data.products, families, query) {
             familySuggestions(data.products.map { FamilyCandidateItem(it.key, it.name, it.pack, it.weighted) },
-                families?.excluded.orEmpty(), families?.groups.orEmpty(), families?.rejected.orEmpty()).map { suggestion ->
+                families?.excluded.orEmpty(), families?.groups.orEmpty(), families?.rejected.orEmpty(), families?.titles.orEmpty()).map { suggestion ->
                 suggestion to suggestion.members.mapNotNull(names::get)
             }.filter { (_, variants) ->
                     variants.size >= 2 && (matchesProductSearch(productFamilyDisplayName(variants.map { it.name }), "", query) ||

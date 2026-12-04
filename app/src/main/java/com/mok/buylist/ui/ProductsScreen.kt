@@ -193,8 +193,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         ).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
-    val familySuggestionsByKey = remember(familyCatalogRows, confirmedFamilies, excludedFamilyMembers, rejectedFamilies) {
-        productFamilySuggestions(familyCatalogRows, excludedFamilyMembers, confirmedFamilies, rejectedFamilies).associateBy { it.key }
+    val familySuggestionsByKey = remember(familyCatalogRows, confirmedFamilies, excludedFamilyMembers, rejectedFamilies, familyTitles) {
+        productFamilySuggestions(familyCatalogRows, excludedFamilyMembers, confirmedFamilies, rejectedFamilies, familyTitles).associateBy { it.key }
     }
     val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly, familySuggestionsByKey, query) {
         val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }

@@ -257,6 +257,37 @@ class ProductFamilyCandidateTest {
         assertFalse(suggestions.any { it.members.containsAll(setOf("a", "b")) })
     }
 
+    @Test fun learnedTitlesUseOnlyEvidenceFromConfirmedCards() {
+        val rows = listOf(
+            FamilyCandidateItem("a", "Йогурт Северный десерт черника 100г"),
+            FamilyCandidateItem("b", "Йогурт Северный десерт ваниль 200г"),
+            FamilyCandidateItem("c", "Йогурт Северный десерт 300г"),
+            FamilyCandidateItem("d", "Йогурт Северный десерт Organic 300г"),
+            FamilyCandidateItem("e", "Йогурт Другой десерт 300г")
+        )
+        val confirmed = mapOf("family:a" to setOf("a", "b"))
+        val result = familySuggestions(rows, confirmed = confirmed, titles = mapOf("family:a" to "Йогурт Северный десерт"))
+        assertTrue(result.any { it.members == setOf("a", "b", "c") })
+        assertFalse(result.any { "d" in it.members || "e" in it.members })
+    }
+
+    @Test fun repeatedUnknownDescriptorsLearnWithinCategory() {
+        val rows = listOf(
+            FamilyCandidateItem("a", "Йогурт Альфа питахайя 200г"),
+            FamilyCandidateItem("b", "Йогурт Альфа карамбола 200г"),
+            FamilyCandidateItem("c", "Йогурт Бета питахайя 200г"),
+            FamilyCandidateItem("d", "Йогурт Бета карамбола 200г"),
+            FamilyCandidateItem("e", "Йогурт Гамма питахайя 200г"),
+            FamilyCandidateItem("f", "Йогурт Гамма карамбола 200г"),
+            FamilyCandidateItem("g", "Молоко Гамма питахайя 200г"),
+            FamilyCandidateItem("h", "Молоко Гамма карамбола 200г")
+        )
+        val confirmed = mapOf("family:a" to setOf("a", "b"), "family:b" to setOf("c", "d"))
+        assertFalse(familySuggestions(rows, confirmed = confirmed.filterKeys { it == "family:a" }).any { it.members == setOf("e", "f") })
+        assertTrue(familySuggestions(rows, confirmed = confirmed).any { it.members == setOf("e", "f") })
+        assertFalse(familySuggestions(rows, confirmed = confirmed).any { "g" in it.members || "h" in it.members })
+    }
+
     @Test fun ambiguousPackagesAreNotGrouped() {
         assertNull(productFamilyCandidate("Йогурт Бренд натуральный 3x200г"))
         assertNull(productFamilyCandidate("Йогурт Бренд натуральный 200г + 50г"))

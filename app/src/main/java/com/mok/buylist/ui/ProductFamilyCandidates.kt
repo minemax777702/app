@@ -351,6 +351,61 @@ private fun familySignature(item: FamilyCandidateItem): FamilySignature? {
 
 private data class ContextFamilyRule(val context: String, val first: Set<String>, val second: Set<String>)
 
+private fun protectedFamilyWords(signature: FamilySignature): Set<String> =
+    signature.words.filter { it in familyLineMarkers || it in familyWet || it in familyDry ||
+        it in setOf("лечебный", "ветеринарный", "стерилизованных", "диетический", "гипоаллергенный", "без", "детский") }
+        .mapTo(hashSetOf(), ::familyComparableWord)
+
+private fun comparableWords(signature: FamilySignature): Set<String> =
+    signature.words.mapTo(hashSetOf(), ::familyComparableWord)
+
+private data class LearnedFamilyAnchor(
+    val context: String,
+    val words: Set<String>,
+    val protectedWords: Set<String>,
+    val observedExtras: Set<String>,
+    val varyingExtras: Boolean,
+)
+
+/** Only titles supported by all original names can teach a new anchor.
+ * Arbitrary custom labels remain presentation-only. */
+private fun learnedFamilyAnchor(known: List<FamilySignature>, title: String?): LearnedFamilyAnchor? {
+    if (known.size < 2) return null
+    val context = known.first().context ?: return null
+    if (known.any { it.context != context }) return null
+    val protectedWords = protectedFamilyWords(known.first())
+    if (known.any { protectedFamilyWords(it) != protectedWords }) return null
+    val shared = known.map(::comparableWords).reduce { a, b -> a intersect b }
+    val titleSignature = title?.takeIf { it.isNotBlank() }?.let { familySignature(FamilyCandidateItem("", it)) }
+    val titleWords = titleSignature?.takeIf { it.context == context }?.let(::familyComparisonCore)
+    val words = titleWords?.takeIf { it.size >= 2 && shared.containsAll(it) && it.containsAll(protectedWords) }
+        ?: known.map(::familyComparisonCore).reduce { a, b -> a intersect b }
+    if (words.size < 2 || !shared.containsAll(words) || !words.containsAll(protectedWords)) return null
+    // Require a shared distinguishing name, not merely a product type or generic descriptor.
+    val generic = (familyCategories.keys + familyGenericDescriptors + familyVariantWords + familyLineMarkers +
+        familyWet + familyDry).mapTo(hashSetOf(), ::familyComparableWord)
+    if (words.none { it !in generic && it.any(Char::isLetter) }) return null
+    val extras = known.map { comparableWords(it) - words }
+    return LearnedFamilyAnchor(context, words, protectedWords, extras.flatten().toSet(), extras.distinct().size >= 2)
+}
+
+private fun matchesLearnedAnchor(anchor: LearnedFamilyAnchor, signature: FamilySignature): Boolean {
+    if (anchor.context != signature.context || protectedFamilyWords(signature) != anchor.protectedWords) return false
+    val words = comparableWords(signature)
+    if (!words.containsAll(anchor.words)) return false
+    val extra = familyComparisonCore(signature) - anchor.words
+    return extra.all { it in anchor.observedExtras }
+}
+
+/** Brand/context-specific unknown descriptors are learned only from repeated
+ * confirmed alternatives, never from a single unrelated category. */
+private fun learnedDescriptorRules(
+    anchors: List<LearnedFamilyAnchor>,
+): Map<Pair<String, Set<String>>, Set<String>> = anchors.filter { it.varyingExtras }
+    .groupBy { it.context to it.words }
+    .mapValues { (_, examples) -> examples.flatMap { it.observedExtras }.toSet() }
+
+
 private fun contextualRule(first: FamilySignature, second: FamilySignature): ContextFamilyRule? {
     val context = first.context ?: return null
     if (context != second.context) return null
@@ -363,7 +418,10 @@ private fun contextualRule(first: FamilySignature, second: FamilySignature): Con
     // Do not generalize across arbitrary brands: only a descriptor added/removed,
     // or a recognized flavor substitution is transferable.
     if ((left + right).any { it in familyLineMarkers || familyCategory(it) != null }) return null
-    if (left.isNotEmpty() && right.isNotEmpty() && !(left + right).all(::isFamilyFlavor)) return null
+    if (left.isNotEmpty() && right.isNotEmpty() && !(left + right).all(::isFamilyFlavor)) {
+        val sharedCore = familyComparisonCore(first) intersect familyComparisonCore(second)
+        if (sharedCore.size < 2 || protectedFamilyWords(first) != protectedFamilyWords(second)) return null
+    }
     return if (left.sorted().joinToString(" ") < right.sorted().joinToString(" "))
         ContextFamilyRule(context, left, right) else ContextFamilyRule(context, right, left)
 }
@@ -377,6 +435,7 @@ internal fun familySuggestions(
     excluded: Set<String> = emptySet(),
     confirmed: Map<String, Set<String>> = emptyMap(),
     rejected: Set<Set<String>> = emptySet(),
+    titles: Map<String, String> = emptyMap(),
 ): List<FamilySuggestion> {
     val available = products.distinctBy { it.key }.filterNot { it.key in excluded }
     val byKey = available.associateBy { it.key }
@@ -388,17 +447,17 @@ internal fun familySuggestions(
             (signature.category != "корм" || signature.core.count { it !in setOf("корм", "корма", "влажный", "сухой") } >= 1)
     }.groupBy({ it.value.context to familyComparisonCore(it.value) }, { it.key })
     val result = mutableMapOf<Set<String>, FamilySuggestion>()
+    val owner = confirmed.values.flatMap { group -> group.map { it to group } }.toMap()
     fun propose(key: String, raw: Collection<String>, score: Int, reason: String) {
         val original = expandedFamilySelection(confirmed, raw.filter { it in byKey }.toSet())
         if (original.size !in 2..100 || original.any { it !in byKey }) return
-        val owner = confirmed.values.flatMap { group -> group.map { it to group } }.toMap()
         val pending = ArrayDeque<Set<String>>()
         val visited = hashSetOf<Set<String>>()
         pending.add(original)
         while (pending.isNotEmpty() && visited.size < 64) {
             val members = pending.removeFirst()
             if (members.size < 2 || !visited.add(members) || confirmed.values.any { it.containsAll(members) }) continue
-            val conflict = rejected.firstOrNull { members.containsAll(it) }
+            val conflict = rejected.sortedWith(compareBy<Set<String>> { it.size }.thenBy { it.sorted().joinToString("|") }).firstOrNull { members.containsAll(it) }
             if (conflict != null) {
                 // A rejected combination does not ban any constituent product.
                 // Confirmed families are indivisible while generating proposals.
@@ -442,12 +501,23 @@ internal fun familySuggestions(
     }
 
     val evidence = mutableMapOf<ContextFamilyRule, MutableSet<String>>()
+    val anchors = confirmed.mapNotNull { (key, members) ->
+        if (members.any { it !in signatures }) null else learnedFamilyAnchor(members.mapNotNull(signatures::get), titles[key])?.let { key to it }
+    }.toMap()
+    val descriptorRules = learnedDescriptorRules(anchors.values.toList())
     for ((family, members) in confirmed.toSortedMap()) {
         val known = members.mapNotNull(signatures::get).distinct()
         val matching = known.flatMap { signature ->
             byWords[signature.words].orEmpty() + byCore[signature.context to familyComparisonCore(signature)].orEmpty()
         }
         propose("learned-family:$family", members + matching, 100, "Совпадает с подтверждённой группой")
+        anchors[family]?.let { anchor ->
+            val knownExtras = descriptorRules[anchor.context to anchor.words].orEmpty()
+            val candidates = signatures.filterValues { signature ->
+                matchesLearnedAnchor(anchor.copy(observedExtras = anchor.observedExtras + knownExtras), signature)
+            }.keys
+            propose("learned-title:$family", members + candidates, 94, "Подтверждённое название и признаки семейства")
+        }
         for (index in known.indices) for (other in index + 1 until known.size) {
             val rule = contextualRule(known[index], known[other]) ?: continue
             evidence.getOrPut(rule) { mutableSetOf() }.add(family)
@@ -460,14 +530,19 @@ internal fun familySuggestions(
                 signature.words.any { it in rule.second }) continue
             val common = signature.words - rule.first
             if (common.count { it.any(Char::isLetter) } < 2) continue
-            val matching = byWords[common + rule.second].orEmpty().filter { signatures[it]?.context == rule.context }
+            val matching = byWords[common + rule.second].orEmpty().filter { other ->
+                signatures[other]?.let { it.context == rule.context && protectedFamilyWords(it) == protectedFamilyWords(signature) } == true
+            }
             if (matching.isEmpty()) continue
             propose("learned-pattern:" + rule.context + ":" + signature.words.sorted().joinToString(" ") + ":" +
                 rule.first.sorted().joinToString(" ") + ":" + rule.second.sorted().joinToString(" "),
                 listOf(key) + matching, 80, "Повторяющийся подтверждённый паттерн категории")
         }
     }
-    return result.values.sortedWith(compareByDescending<FamilySuggestion> { it.score }.thenBy { it.key })
+    val ordered = result.values.sortedWith(compareByDescending<FamilySuggestion> { it.score }
+        .thenByDescending { it.members.size }.thenBy { it.key })
+    return ordered.filter { candidate -> ordered.none { other -> other.members.size > candidate.members.size &&
+        other.score >= candidate.score && other.members.containsAll(candidate.members) } }
 }
 
 internal fun productFamilySuggestions(
@@ -475,20 +550,22 @@ internal fun productFamilySuggestions(
     excluded: Set<String> = emptySet(),
     confirmed: Map<String, Set<String>> = emptyMap(),
     rejected: Set<Set<String>> = emptySet(),
+    titles: Map<String, String> = emptyMap(),
 ): List<FamilySuggestion> = familySuggestions(rows.mapNotNull { row ->
     val name = row.custom?.name ?: row.lenta?.name ?: row.magnit?.name ?: return@mapNotNull null
     FamilyCandidateItem(row.key, name, row.lenta?.pack.orEmpty(),
         row.custom?.isWeighted == true || row.lenta?.isWeighted == true || row.magnit?.isWeighted == true)
-}, excluded, confirmed, rejected)
+}, excluded, confirmed, rejected, titles)
 
 internal fun productFamilyCandidates(
     rows: List<ProductSearchRow>,
     excluded: Set<String> = emptySet(),
     confirmed: Map<String, Set<String>> = emptyMap(),
     rejected: Set<Set<String>> = emptySet(),
+    titles: Map<String, String> = emptyMap(),
 ): Map<String, List<ProductSearchRow>> {
     val byKey = rows.associateBy { it.key }
-    return productFamilySuggestions(rows, excluded, confirmed, rejected).associate { suggestion ->
+    return productFamilySuggestions(rows, excluded, confirmed, rejected, titles).associate { suggestion ->
         suggestion.key to suggestion.members.mapNotNull(byKey::get)
     }
 }
