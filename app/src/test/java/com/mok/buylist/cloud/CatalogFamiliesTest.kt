@@ -35,4 +35,11 @@ class CatalogFamiliesTest {
         assertEquals(setOf("a","b","c"), first.groups.values.single())
         assertEquals(first, CatalogFamilyState().withPending(pending))
     }
+    @Test fun familyMetadataSurvivesCacheAndRejectsPendingCombination() {
+        val state = CatalogFamilyState(1, mapOf("family:a" to setOf("a", "b")),
+            titles = mapOf("family:a" to "Название"), rejected = setOf(setOf("a", "c")))
+        assertEquals(state, decodeCatalogFamilies(kotlinx.serialization.json.Json.parseToJsonElement(encodeCatalogFamilies(state)).let { it as kotlinx.serialization.json.JsonObject }))
+        assertEquals(state.groups, state.withPending(listOf(setOf("a", "c"))).groups)
+        assertTrue(state.withPending(listOf(setOf("c", "d"))).groups.values.any { it == setOf("c", "d") })
+    }
 }

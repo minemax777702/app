@@ -164,6 +164,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     // Guest families are imported by the account sync, not by opening this screen.
     val confirmedFamilies = if (!signedIn) localFamilies else cloudFamilies?.visible?.groups.orEmpty()
     val excludedFamilyMembers = if (!signedIn) localExcluded else cloudFamilies?.visible?.excluded.orEmpty()
+    val familyTitles = cloudFamilies?.visible?.titles.orEmpty()
+    val rejectedFamilies = cloudFamilies?.visible?.rejected.orEmpty()
     var familyBusy by remember { mutableStateOf(false) }
     fun performFamilyAdmin(action: String, members: Set<String> = emptySet(), family: String? = null, onSuccess: () -> Unit = {}) {
         if (familyBusy || !canExcludeNow()) return
@@ -191,18 +193,19 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         ).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
-    val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly, excludedFamilyMembers, query) {
+    val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly, excludedFamilyMembers, rejectedFamilies, query) {
         val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }
-        productFamilyCandidates(familyCatalogRows, excludedFamilyMembers, confirmedFamilies).filterValues { variants ->
+        productFamilyCandidates(familyCatalogRows, excludedFamilyMembers, confirmedFamilies, rejectedFamilies).filterValues { variants ->
             (!variantsOnly || variants.any { it.key in visibleKeys } ||
                 matchesProductSearch(productFamilyDisplayName(variants.mapNotNull { it.custom?.name ?: it.lenta?.name ?: it.magnit?.name }), "", query)) &&
                 confirmedFamilies.values.none { members -> variants.all { it.key in members } }
         }
     }
-    val confirmedRows = remember(familyCatalogRows, catalogRows, confirmedFamilies, query) {
+    val confirmedRows = remember(familyCatalogRows, catalogRows, confirmedFamilies, familyTitles, query) {
         val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }
         confirmedFamilies.mapValues { (_, members) -> familyCatalogRows.filter { it.key in members } }
-            .filterValues { variants -> variants.size >= 2 && (variants.any { it.key in visibleKeys } ||
+            .filter { (familyKey, variants) -> variants.size >= 2 && (variants.any { it.key in visibleKeys } ||
+                matchesProductSearch(familyTitles[familyKey].orEmpty(), "", query) ||
                 matchesProductSearch(productFamilyDisplayName(variants.mapNotNull { it.custom?.name ?: it.lenta?.name ?: it.magnit?.name }), "", query)) }
     }
     val groupedKeys = confirmedRows.values.flatten().mapTo(HashSet()) { it.key }
@@ -245,7 +248,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     fun excludeVariant(row: ProductSearchRow) {
         if (!canExcludeNow()) return
         if (selectedFamily == null) return
-        performFamilyAdmin("exclude", setOf(row.key)) { selectedFamily = null }
+        val family = selectedFamily ?: return
+        if (family in cloudFamilies?.server?.groups.orEmpty())
+            performFamilyAdmin("detach", setOf(row.key), family) { selectedFamily = null }
     }
     Column(Modifier.fillMaxSize().background(p.background)) {
         Row(Modifier.fillMaxWidth().padding(start = UiMetrics.screenInset, end = UiMetrics.screenInset, top = UiMetrics.gap),
@@ -316,7 +321,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items((confirmedRows + familyCandidates).entries.toList(), key = { it.key }) { (key, variants) ->
-                        ProductFamilyRow(variants, onClick = { selectedFamily = key })
+                        ProductFamilyRow(variants, familyTitles[key], onClick = { selectedFamily = key })
                     }
 
                 }
@@ -332,7 +337,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             )
         } else LazyColumn(Modifier.weight(1f), state = catalogListState, overscrollEffect = null, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(confirmedRows.entries.toList(), key = { it.key }) { (key, variants) ->
-                ProductFamilyRow(variants, onClick = { selectedFamily = key })
+                ProductFamilyRow(variants, familyTitles[key], onClick = { selectedFamily = key })
             }
             items(ungroupedRows.take(shownCount), key = { it.key }) { row ->
                 CatalogProductManagementRow(row, shopPrices[row.key].orEmpty(),
@@ -415,6 +420,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     }
     manualFamilyMembers?.let { initial ->
         ManualProductFamilySheet(manualProducts, confirmedFamilies, excludedFamilyMembers, initial,
+            titles = familyTitles,
             onDismiss = { manualFamilyMembers = null },
             onConfirm = { members ->
                 val error = saveFamily(members)
@@ -435,6 +441,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     selectedFamily = null
                     manualFamilyMembers = members
                 }, enabled = !familyBusy)
+                if (canExclude && selectedFamily !in confirmedFamilies) FreshCutSecondaryButton("Отклонить предложение", {
+                    performFamilyAdmin("reject", familyRows.map { it.key }.toSet()) { selectedFamily = null }
+                }, enabled = !familyBusy)
                 familyRows.sortedWith(compareBy<ProductSearchRow> { it.normalized == null }
                     .thenBy { it.normalized?.kopecks }.thenBy { it.key }).forEach { row ->
                     key(row.key) {
@@ -449,7 +458,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                                 } ?: row.lenta?.let(onAdd)
                             },
                             onRefresh = refreshAction(row),
-                            onExclude = if (canExclude && !familyBusy) ({ excludeVariant(row) }) else null,
+                            onExclude = if (canExclude && !familyBusy && selectedFamily in cloudFamilies?.server?.groups.orEmpty()) ({ excludeVariant(row) }) else null,
                             onDelete = {
                                 selectedFamily = null
                                 pendingCustomDelete = row.custom
@@ -519,9 +528,9 @@ private fun CatalogProductArtwork(row: ProductSearchRow) {
 }
 
 @Composable
-private fun ProductFamilyRow(variants: List<ProductSearchRow>, onClick: () -> Unit) {
+private fun ProductFamilyRow(variants: List<ProductSearchRow>, title: String?, onClick: () -> Unit) {
     val representative = cheapestFamilyVariant(variants) ?: return
-    val name = productFamilyDisplayName(variants.mapNotNull { it.custom?.name ?: it.lenta?.name ?: it.magnit?.name })
+    val name = title ?: productFamilyDisplayName(variants.mapNotNull { it.custom?.name ?: it.lenta?.name ?: it.magnit?.name })
     val best = variants.mapNotNull { it.normalized }.minByOrNull { it.kopecks }
     FreshCutListRow(R.drawable.ic_package, name,
         "Вариантов: ${variants.size}" + (best?.let { " · от " + it.label() } ?: ""),

@@ -32,10 +32,11 @@ internal data class FamilySelectionEntry(
     val key: String,
     val products: List<FamilySelectionProduct>,
     val members: Set<String> = products.mapTo(HashSet()) { it.key },
+    val customTitle: String? = null,
 ) {
     val representative = products.minWith(compareBy<FamilySelectionProduct> { it.priceKopecks == null }
         .thenBy { it.priceKopecks ?: Long.MAX_VALUE }.thenBy { it.key })
-    val title: String = if (members.size > 1) productFamilyDisplayName(products.map { it.name })
+    val title: String = customTitle ?: if (members.size > 1) productFamilyDisplayName(products.map { it.name })
         else products.single().name
     val subtitle: String = if (members.size > 1) "Вариантов: ${members.size}"
         else listOf(products.single().pack.ifBlank { if (products.single().weighted) "Весовой товар" else "" }, products.single().stores).filter { it.isNotBlank() }.distinct().joinToString(" · ")
@@ -64,13 +65,14 @@ internal fun familySelectionEntries(
     products: List<FamilySelectionProduct>,
     groups: Map<String, Set<String>>,
     excluded: Set<String>,
+    titles: Map<String, String> = emptyMap(),
 ): List<FamilySelectionEntry> {
     val available = products.filter { it.key !in excluded }.associateBy { it.key }
     val grouped = groups.values.flatten().toSet()
     val entries = groups.entries.mapNotNull { (key, members) ->
         val visibleMembers = members.mapNotNull(available::get).sortedBy { it.name }
         if (members.size < 2 || visibleMembers.isEmpty() || members.any(excluded::contains)) null
-        else FamilySelectionEntry(key, visibleMembers, members)
+        else FamilySelectionEntry(key, visibleMembers, members, titles[key])
     } + available.values.filter { it.key !in grouped }.map { FamilySelectionEntry(it.key, listOf(it)) }
     return entries.sortedWith(compareBy<FamilySelectionEntry> { it.title.lowercase(java.util.Locale.ROOT) }.thenBy { it.key })
 }
@@ -93,9 +95,10 @@ internal fun ManualProductFamilySheet(
     initialMembers: Set<String>,
     onDismiss: () -> Unit,
     onConfirm: (Set<String>) -> String?,
+    titles: Map<String, String> = emptyMap(),
 ) {
     val p = LocalPalette.current
-    val entries = remember(products, groups, excluded) { familySelectionEntries(products, groups, excluded) }
+    val entries = remember(products, groups, excluded, titles) { familySelectionEntries(products, groups, excluded, titles) }
     var selected by remember(initialMembers) { mutableStateOf(initialMembers) }
     var query by rememberSaveable { mutableStateOf("") }
     var issue by remember { mutableStateOf<String?>(null) }

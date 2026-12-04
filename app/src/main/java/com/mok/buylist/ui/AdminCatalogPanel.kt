@@ -30,6 +30,8 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     var productMerge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
     var cardEditor by remember { mutableStateOf<CatalogAdminProduct?>(null) }
     var selectedFamily by remember { mutableStateOf<String?>(null) }
+    var editingFamilyTitle by remember { mutableStateOf<String?>(null) }
+    var movingFamilyMember by remember { mutableStateOf<String?>(null) }
     var manualFamilyMembers by remember { mutableStateOf<Set<String>?>(null) }
     val accountDirectory by cloud.directory.collectAsStateWithLifecycle()
     val familyAccount by cloud.catalogFamilies.collectAsStateWithLifecycle()
@@ -113,14 +115,15 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         if (rows.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
     } else if (tab == 3) {
         val names = data.products.associateBy { it.key }
-        val groups = families?.groups.orEmpty().entries.filter { (_, members) ->
+        val groups = families?.groups.orEmpty().entries.filter { (familyKey, members) ->
             val variants = members.mapNotNull(names::get)
-            matchesProductSearch(productFamilyDisplayName(variants.map { it.name }), "", query) ||
+            matchesProductSearch(families?.titles?.get(familyKey).orEmpty(), "", query) ||
+                matchesProductSearch(productFamilyDisplayName(variants.map { it.name }), "", query) ||
                 variants.any { matchesProductSearch(it.name, it.pack, query) || it.barcodes.any { code -> code.contains(query.trim()) } }
         }
         groups.take(limit).forEach { (key, members) ->
             val representative = adminFamilyRepresentative(members.mapNotNull(names::get))
-            val title = productFamilyDisplayName(members.mapNotNull { names[it]?.name })
+            val title = families?.titles?.get(key) ?: productFamilyDisplayName(members.mapNotNull { names[it]?.name })
             FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${members.size}", onClick = {
                 if (!busy) selectedFamily = key
             }, leading = { representative?.let { AdminCatalogArtwork(it) } ?: LentaImage("", Modifier.size(UiMetrics.touchTarget)) })
@@ -128,7 +131,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         if (groups.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
         val suggested = remember(data.products, families, query) {
             familySuggestions(data.products.map { FamilyCandidateItem(it.key, it.name, it.pack, it.weighted) },
-                families?.excluded.orEmpty(), families?.groups.orEmpty()).map { suggestion ->
+                families?.excluded.orEmpty(), families?.groups.orEmpty(), families?.rejected.orEmpty()).map { suggestion ->
                 suggestion to suggestion.members.mapNotNull(names::get)
             }.filter { (_, variants) ->
                     variants.size >= 2 && (matchesProductSearch(productFamilyDisplayName(variants.map { it.name }), "", query) ||
@@ -143,7 +146,11 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                 val title = productFamilyDisplayName(variants.map { it.name })
                 FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${variants.size} · ${suggestion.reason}", onClick = {
                     if (!busy) manualFamilyMembers = variants.mapTo(HashSet()) { it.key }
-                }, leading = { AdminCatalogArtwork(representative) })
+                }, leading = { AdminCatalogArtwork(representative) }, trailing = {
+                    FreshCutToolbarAction(R.drawable.ic_trash, "Отклонить предложение", {
+                        perform { cloud.adminMutateFamily("reject", suggestion.members) }
+                    }, enabled = !busy)
+                })
             }
             if (suggested.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
         }
@@ -172,6 +179,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         }
         androidx.compose.runtime.key(uid, initial) {
             ManualProductFamilySheet(manualProducts, families?.groups.orEmpty(), families?.excluded.orEmpty(), initial,
+                titles = families?.titles.orEmpty(),
                 onDismiss = { manualFamilyMembers = null },
                 onConfirm = { members ->
                     val error = cloud.queueCatalogFamily(members)
@@ -184,9 +192,13 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         val members = families?.groups?.get(familyKey).orEmpty()
         if (members.size >= 2) {
             AppSheet(onDismissRequest = { selectedFamily = null }, containerColor = p.sheet, required = busy,
-                title = { SheetHeader("Варианты товара") },
+                title = { SheetHeader(families?.titles?.get(familyKey) ?: productFamilyDisplayName(members.mapNotNull { member -> data.products.firstOrNull { it.key == member }?.name })) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                        if (familyKey in familyState?.server?.groups.orEmpty()) FreshCutSecondaryButton("Переименовать группу", {
+                            editingFamilyTitle = familyKey
+                            selectedFamily = null
+                        }, enabled = !busy)
                         FreshCutSecondaryButton("Добавить варианты", {
                             selectedFamily = null
                             manualFamilyMembers = members
@@ -197,9 +209,15 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                                 value = familySelectionPriceLabel(row.priceKopecks, row.weighted == true), showChevron = false,
                                 leading = { AdminCatalogArtwork(row) },
                                 trailing = {
-                                    if (familyKey in familyState?.server?.groups.orEmpty()) FreshCutToolbarAction(R.drawable.ic_trash, "Исключить из группы", {
-                                        perform { cloud.adminMutateFamily("exclude", setOf(row.key)); reload(); selectedFamily = null }
-                                    }, enabled = !busy)
+                                    if (familyKey in familyState?.server?.groups.orEmpty()) Row {
+                                        if (familyState?.server?.groups.orEmpty().keys.any { it != familyKey }) FreshCutToolbarAction(R.drawable.ic_plus, "Перенести в другую группу", {
+                                            movingFamilyMember = row.key
+                                            selectedFamily = null
+                                        }, enabled = !busy)
+                                        FreshCutToolbarAction(R.drawable.ic_trash, "Убрать из группы", {
+                                        perform { cloud.adminMutateFamily("detach", setOf(row.key), familyKey); reload(); selectedFamily = null }
+                                        }, enabled = !busy)
+                                    }
                                 })
                         }
                         SheetFormError(issue)
@@ -211,6 +229,53 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                     }) { Text("Разгруппировать") }
                 })
         }
+    }
+    editingFamilyTitle?.let { familyKey ->
+        val original = families?.titles?.get(familyKey) ?: productFamilyDisplayName(
+            families?.groups?.get(familyKey).orEmpty().mapNotNull { member -> data.products.firstOrNull { it.key == member }?.name })
+        var title by remember(familyKey) { mutableStateOf(original) }
+        AppSheet(onDismissRequest = { editingFamilyTitle = null }, containerColor = p.sheet, required = busy,
+            hasUnsavedChanges = title != original, title = { SheetHeader("Название группы") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                    SheetTextField(title, { title = it.take(120); issue = null }, "Название")
+                    SheetFormError(issue)
+                }
+            },
+            confirmButton = {
+                SheetSaveAction(valid = title.isNotBlank() && title.trim() != original, busy = busy, onSave = {
+                    perform {
+                        cloud.adminMutateFamily("rename", setOf(title.trim()), familyKey)
+                        editingFamilyTitle = null
+                        selectedFamily = familyKey
+                    }
+                })
+            })
+    }
+    movingFamilyMember?.let { member ->
+        val targets = familyState?.server?.groups.orEmpty().entries.filter { member !in it.value }
+        val labels = targets.map { (key, keys) -> families?.titles?.get(key) ?: productFamilyDisplayName(
+            keys.mapNotNull { target -> data.products.firstOrNull { it.key == target }?.name }) }
+        var target by remember(member) { mutableStateOf<String?>(null) }
+        AppSheet(onDismissRequest = { movingFamilyMember = null }, containerColor = p.sheet, required = busy,
+            title = { SheetHeader("Перенести товар") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                    FilterSelect("Группа", target?.let { key -> labels.getOrNull(targets.indexOfFirst { it.key == key }) }.orEmpty().ifBlank { "Выберите группу" },
+                        labels) { index -> target = targets.getOrNull(index)?.key }
+                    SheetFormError(issue)
+                }
+            },
+            confirmButton = {
+                SheetActionButton(enabled = !busy && target != null, onClick = {
+                    val destination = target ?: return@SheetActionButton
+                    perform {
+                        cloud.adminMutateFamily("move", setOf(member), destination)
+                        movingFamilyMember = null
+                        selectedFamily = destination
+                    }
+                }) { Text("Перенести") }
+            })
     }
     cardEditor?.let { product ->
         var name by remember(product) { mutableStateOf(product.name) }

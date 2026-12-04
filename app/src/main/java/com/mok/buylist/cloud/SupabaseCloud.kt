@@ -375,6 +375,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         synchronized(familyLock) {
             val state = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
             if (members.any(state.visible.excluded::contains)) return "В группе есть исключённые администратором товары"
+            val expanded = com.mok.buylist.ui.expandedFamilySelection(state.visible.groups, members)
+            if (expanded.size > 100) return "В группе не может быть больше 100 товаров"
+            if (state.visible.rejected.any { expanded.containsAll(it) }) return "Это сочетание товаров было отклонено администратором"
             if (state.pending.size >= 100 && members !in state.pending) return "Дождитесь синхронизации вариантов"
             try {
                 publishFamilies(state.copy(pending = (state.pending + listOf(members)).distinct(), issue = null))
@@ -428,7 +431,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 if (reply["accepted"]?.jsonPrimitive?.booleanOrNull != true) {
                     issue = if (reply["reason"]?.jsonPrimitive?.contentOrNull == "excluded")
                         "Группа не сохранена: товар исключён администратором"
-                    else "Группа не сохранена: некоторые товары недоступны"
+                    else if (reply["reason"]?.jsonPrimitive?.contentOrNull == "rejected")
+                        "Группа не сохранена: сочетание было отклонено"
+                    else "Группа не сохранена: некоторые товары недоступны или превышен лимит"
                 }
                 synchronized(familyLock) {
                     val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
@@ -452,7 +457,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
 
     internal suspend fun adminMutateFamily(action: String, members: Set<String> = emptySet(), family: String? = null) {
         val uid = requireCatalogAdmin()
-        require(action in setOf("exclude", "ungroup", "restore"))
+        require(action in setOf("exclude", "ungroup", "restore", "reject", "detach", "rename", "move"))
         refreshMutex.withLock {
             check(requireCatalogAdmin() == uid)
             val reply = familyRpc(action, members, family)

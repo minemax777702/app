@@ -6,12 +6,16 @@ internal data class CatalogFamilyState(
     val revision: Long = -1L,
     val groups: Map<String, Set<String>> = emptyMap(),
     val excluded: Set<String> = emptySet(),
+    val titles: Map<String, String> = emptyMap(),
+    val rejected: Set<Set<String>> = emptySet(),
 ) {
     fun withPending(pending: List<Set<String>>): CatalogFamilyState {
         var result = groups
         for (members in pending) {
             if (members.size < 2 || members.any(excluded::contains)) continue
             val overlapping = result.filterValues { it.any(members::contains) }
+            val combined = members + overlapping.values.flatten()
+            if (combined.size > 100 || rejected.any { combined.containsAll(it) }) continue
             val groupKey = overlapping.keys.minOrNull() ?: ("pending:" + catalogPayloadDigest(members.sorted().joinToString("|")))
             result = result.filterKeys { it !in overlapping } +
                 (groupKey to (members + overlapping.values.flatten()))
@@ -35,6 +39,8 @@ internal fun decodeCatalogFamilies(json: JsonObject): CatalogFamilyState = Catal
         value.jsonArray.map { it.jsonPrimitive.content }.toSet()
     },
     excluded = json.getValue("excluded").jsonArray.map { it.jsonPrimitive.content }.toSet(),
+    titles = (json["titles"] as? JsonObject).orEmpty().mapValues { (_, value) -> value.jsonPrimitive.content },
+    rejected = (json["rejected"] as? JsonArray).orEmpty().map { row -> row.jsonArray.map { it.jsonPrimitive.content }.toSet() }.toSet(),
 )
 
 internal fun encodeCatalogFamilies(state: CatalogFamilyState): String = buildJsonObject {
@@ -43,6 +49,8 @@ internal fun encodeCatalogFamilies(state: CatalogFamilyState): String = buildJso
         state.groups.forEach { (key, members) -> put(key, JsonArray(members.sorted().map(::JsonPrimitive))) }
     })
     put("excluded", JsonArray(state.excluded.sorted().map(::JsonPrimitive)))
+    put("titles", JsonObject(state.titles.mapValues { JsonPrimitive(it.value) }))
+    put("rejected", JsonArray(state.rejected.map { JsonArray(it.sorted().map(::JsonPrimitive)) }))
 }.toString()
 
 internal fun encodePendingFamilies(pending: List<Set<String>>): String =
