@@ -343,7 +343,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
 
     private fun loadFamilyState(uid: String): CatalogFamilyAccountState {
         val server = prefs.getString("catalog_families:$uid", null)?.let {
-            runCatching { decodeCatalogFamilies(Json.parseToJsonElement(it).jsonObject) }.getOrNull()
+            runCatching {
+                val json = Json.parseToJsonElement(it).jsonObject
+                val state = decodeCatalogFamilies(json)
+                // Preserve offline groups while forcing a refresh of the pre-metadata cache.
+                if ("titles" !in json || "rejected" !in json) state.copy(revision = -1L) else state
+            }.getOrNull()
         }
         val pending = prefs.getString("catalog_family_pending:$uid", null)?.let {
             runCatching { decodePendingFamilies(it) }.getOrNull()

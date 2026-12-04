@@ -193,9 +193,13 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         ).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
-    val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly, excludedFamilyMembers, rejectedFamilies, query) {
+    val familySuggestionsByKey = remember(familyCatalogRows, confirmedFamilies, excludedFamilyMembers, rejectedFamilies) {
+        productFamilySuggestions(familyCatalogRows, excludedFamilyMembers, confirmedFamilies, rejectedFamilies).associateBy { it.key }
+    }
+    val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly, familySuggestionsByKey, query) {
         val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }
-        productFamilyCandidates(familyCatalogRows, excludedFamilyMembers, confirmedFamilies, rejectedFamilies).filterValues { variants ->
+        val byKey = familyCatalogRows.associateBy { it.key }
+        familySuggestionsByKey.mapValues { (_, suggestion) -> suggestion.members.mapNotNull(byKey::get) }.filterValues { variants ->
             (!variantsOnly || variants.any { it.key in visibleKeys } ||
                 matchesProductSearch(productFamilyDisplayName(variants.mapNotNull { it.custom?.name ?: it.lenta?.name ?: it.magnit?.name }), "", query)) &&
                 confirmedFamilies.values.none { members -> variants.all { it.key in members } }
@@ -321,7 +325,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items((confirmedRows + familyCandidates).entries.toList(), key = { it.key }) { (key, variants) ->
-                        ProductFamilyRow(variants, familyTitles[key], onClick = { selectedFamily = key })
+                        ProductFamilyRow(variants, familyTitles[key], familySuggestionsByKey[key]?.reason, onClick = { selectedFamily = key })
                     }
 
                 }
@@ -528,12 +532,12 @@ private fun CatalogProductArtwork(row: ProductSearchRow) {
 }
 
 @Composable
-private fun ProductFamilyRow(variants: List<ProductSearchRow>, title: String?, onClick: () -> Unit) {
+private fun ProductFamilyRow(variants: List<ProductSearchRow>, title: String?, reason: String? = null, onClick: () -> Unit) {
     val representative = cheapestFamilyVariant(variants) ?: return
     val name = title ?: productFamilyDisplayName(variants.mapNotNull { it.custom?.name ?: it.lenta?.name ?: it.magnit?.name })
     val best = variants.mapNotNull { it.normalized }.minByOrNull { it.kopecks }
     FreshCutListRow(R.drawable.ic_package, name,
-        "Вариантов: ${variants.size}" + (best?.let { " · от " + it.label() } ?: ""),
+        "Вариантов: ${variants.size}" + (best?.let { " · от " + it.label() } ?: "") + (reason?.let { " · $it" } ?: ""),
         onClick = onClick, leading = { CatalogProductArtwork(representative) })
 }
 

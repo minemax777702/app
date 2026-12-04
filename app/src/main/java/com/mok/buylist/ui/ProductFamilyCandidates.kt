@@ -258,7 +258,10 @@ internal fun familySuggestions(
         if (members.size !in 2..100 || members.any { it !in byKey } ||
             confirmed.values.any { it.containsAll(members) } || rejected.any { members.containsAll(it) }) return
         val old = result[members]
-        if (old == null || score > old.score) result[members] = FamilySuggestion(key, members, score, reason)
+        if (old == null || score > old.score) {
+            val uniqueKey = key + ":" + members.sorted().joinToString("|")
+            result[members] = FamilySuggestion(uniqueKey, members, score, reason)
+        }
     }
 
     available.mapNotNull { item -> productFamilyCandidateKey(item.name, item.pack, item.weighted)?.let { it to item.key } }
