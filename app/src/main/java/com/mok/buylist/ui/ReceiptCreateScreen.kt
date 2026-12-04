@@ -34,6 +34,8 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
     var busy by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
+    var catalogPlan by remember { mutableStateOf<ReceiptCatalogPlan?>(null) }
+    val selections = remember { mutableStateMapOf<Int, String>() }
     val units = remember { mutableStateMapOf<Int, Int>() }
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
@@ -43,6 +45,7 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
     }
     fun accept(receipt: ReceiptDocument) {
         document = receipt
+        catalogPlan = null; selections.clear()
         storeChosenManually = false
         mappedStoreId = null
         aliasIssue = null
@@ -76,6 +79,8 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
     val selectedStore = stores.firstOrNull { !it.deleted && it.name == store }
     val ready = receipt != null && selectedStore != null && receiptDateMillis(receipt.date) != null &&
         runCatching { resolvedReceiptImportLines(receipt, units.toMap()) }.isSuccess
+    val plan = catalogPlan?.takeIf { it.receiptKey == receipt?.key && it.store == store && it.units == units.toMap() }
+    val resolved = plan != null && plan.lines.indices.all { selections[it] != null }
     BackHandler { if (!busy) onBack() }
     Column(Modifier.fillMaxSize().background(p.background).navigationBarsPadding()) {
         SubScreenHeader("Импорт чека", { if (!busy) onBack() })
@@ -125,25 +130,50 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                             " × " + receiptMoney(line.price) + " = " + receiptMoney(line.sum), color = p.textSecondary, style = UiTextStyles.bodySmall)
                         if (raw.unit == -1) ProductUnitSelector(when (units[index]) { 0 -> 0; 11 -> 1; else -> -1 }, { units[index] = if (it == 0) 0 else 11 })
                         if (line.computedTotal() != line.sum) Text("Уточните единицу продажи или исходные данные", color = p.error, style = UiTextStyles.caption)
+                        plan?.lines?.getOrNull(index)?.let { match ->
+                            val choices = match.options.map { it.name + (it.price?.let { price -> " · " + formatUiMoney(price) } ?: "") + if (it.official) " · Каталог" else "" }
+                            val ids = match.options.map { it.key } + RECEIPT_NEW_PRODUCT
+                            val labels = choices + "Создать свой товар"
+                            val selected = selections[index]
+                            if (match.lookupFailed) Text("Каталог магазина недоступен. Выберите, создавать ли свой товар.", color = p.error, style = UiTextStyles.caption)
+                            FilterSelect("Привязка товара", ids.indexOf(selected).let { labels.getOrNull(it) } ?: "Выберите товар", labels) { option ->
+                                if (!busy) ids.getOrNull(option)?.let { selections[index] = it }
+                            }
+                        }
                     }
                 }
-                item { FreshCutSecondaryButton("Выбрать другой чек", { document = null; qr = ""; units.clear() }, enabled = !busy) }
+                item { FreshCutSecondaryButton("Выбрать другой чек", { document = null; qr = ""; units.clear(); catalogPlan = null; selections.clear() }, enabled = !busy) }
             }
             issue?.let { error -> item { SheetFormError(error) } }
         }
         if (receipt != null) Column(Modifier.padding(20.dp)) {
-            SheetActionButton(enabled = ready && !busy, onClick = { confirm = true }) { Text("Создать архив · ${receiptMoney(receipt.total)}") }
+            SheetActionButton(enabled = ready && !busy && (plan == null || resolved), onClick = {
+                if (plan != null) confirm = true else scope.launch {
+                    busy = true; issue = null
+                    try {
+                        val prepared = viewModel.prepareReceiptCatalog(receipt, store, units.toMap())
+                        selections.clear()
+                        prepared.lines.forEachIndexed { index, match ->
+                            val suggested = match.suggested ?: RECEIPT_NEW_PRODUCT.takeIf { match.options.isEmpty() && !match.lookupFailed }
+                            if (suggested != null) selections[index] = suggested
+                        }
+                        catalogPlan = prepared
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { issue = e.message?.take(200) ?: "Не удалось сопоставить товары" }
+                    finally { busy = false }
+                }
+            }) { Text(if (plan == null) "Найти товары в каталоге" else "Создать архив · ${receiptMoney(receipt.total)}") }
         }
     }
     if (scanner) ReceiptQrSheet(onDismiss = { scanner = false }, onCode = { scanner = false; fetch(it) })
-    if (confirm && receipt != null) AppSheet(onDismissRequest = { confirm = false }, containerColor = p.sheet,
+    if (confirm && receipt != null && plan != null && resolved) AppSheet(onDismissRequest = { confirm = false }, containerColor = p.sheet,
         title = { SheetHeader("Создать архив?") },
         text = { Text("${receiptStoreDisplayName(store)}\n${formatUiCount(lines.size, "позиция", "позиции", "позиций")} · ${receiptMoney(receipt.total)}", color = p.text) },
         confirmButton = { SheetActionButton(onClick = {
             confirm = false
             busy = true; issue = null
             scope.launch {
-                try { onCreated(viewModel.createArchiveFromReceipt(receipt, store, units.toMap())) }
+                try { onCreated(viewModel.createArchiveFromReceipt(receipt, store, units.toMap(), plan, selections.toMap())) }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { issue = e.message?.take(200) ?: "Не удалось создать архив" }
                 finally { busy = false }

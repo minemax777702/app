@@ -1072,45 +1072,109 @@ class ShoppingRepository(
         return createStore(name) ?: error("Не удалось сохранить магазин")
     }
 
-    /** Match only an exact known code or exact name in this store; never guess a variant. */
-    private suspend fun archiveCatalogProduct(rawName: String, rawCode: String, weighted: Boolean, storeId: String, seed: String): Pair<Long?, String> {
+    /** Read one immutable catalog projection for all lines of a receipt. */
+    internal suspend fun receiptCatalogOptions(storeName: String, address: String): List<ReceiptCatalogOption> =
+        db.withTransaction {
+            val stores = dao.getStores()
+            val name = normalizeName(storeName)
+            val storeIds = if (nameKeyOf(name) == nameKeyOf("Лента")) setOf(lentaStoreId())
+                else stores.filter { !it.deleted && it.nameKey == nameKeyOf(name) }.mapTo(hashSetOf()) { it.id } + stableStoreId(name)
+            receiptCatalogOptionsForStores(storeIds, address)
+        }
+
+    private suspend fun receiptCatalogOptionsForStores(storeIds: Set<String>, address: String): List<ReceiptCatalogOption> {
+        val own = dao.getCustomProducts().filterNot { it.deleted }
+        val lenta = dao.getLentaProducts().map { it.toProduct() }
+        val ownCodes = dao.getCustomProductBarcodes()
+        val lentaCodes = dao.getProductBarcodes()
+        val redirects = currentCatalogRedirects()
+        val identities = sharedCatalogIdentities(lenta, own, lentaCodes, ownCodes, redirects)
+        val links = dao.getStoreProducts().filter { it.storeId in storeIds && !it.deleted }
+            .groupBy { identities[it.productKey] ?: it.productKey }
+        fun price(key: String) = links[identities[key] ?: key].orEmpty().filter { it.priceKopecks != null }
+            .maxByOrNull { it.updatedAt }?.priceKopecks
+        fun linked(key: String) = (identities[key] ?: key) in links
+        val rows = own.map { product ->
+            val key = customKey(product.id)
+            val aliases = ownCodes.filter { it.productId == product.id }
+            val codes = (aliases.filterNot { it.deleted }.map { it.code } +
+                listOf(product.barcode).filter { code -> aliases.none { it.code == code && it.deleted } })
+                .filter(::validProductBarcode).toSet()
+            ReceiptCatalogOption(key, product.name, product.isWeighted, price(key), codes,
+                storeLinked = linked(key), official = magnitArticleForProduct(key, redirects) != null)
+        } + lenta.map { product ->
+            val key = "lenta:" + product.id
+            val aliases = lentaCodes.filter { it.productId == product.id }
+            val codes = (aliases.filterNot { it.deleted }.map { it.code } +
+                listOf(product.ean).filter { code -> aliases.none { it.code == code && it.deleted } })
+                .filter(::validProductBarcode).toSet()
+            val offer = product.takeIf { lentaStoreId() in storeIds && address.isNotBlank() &&
+                it.address == address && it.channel == "locc" }?.price?.let(::parsePriceKopecks)
+            ReceiptCatalogOption(key, product.name, product.isWeighted, price(key) ?: offer, codes,
+                storeLinked = lentaStoreId() in storeIds || linked(key), official = true, pack = product.pack)
+        }
+        return rows.groupBy { identities[it.key] ?: it.key }.map { (key, related) ->
+            val primary = related.firstOrNull { it.key == key } ?: related.first()
+            primary.copy(codes = related.flatMap { it.codes }.toSet(),
+                storeLinked = related.any { it.storeLinked })
+        }
+    }
+
+    private suspend fun archiveCatalogProduct(rawName: String, rawCode: String, weighted: Boolean, storeId: String,
+        seed: String, price: Long? = null, selectedKey: String? = null): Pair<Long?, String> {
         val name = normalizeName(rawName)
         val code = rawCode.trim()
         require(name.isNotBlank() && name.length <= MAX_CUSTOM_PRODUCT_NAME_LENGTH) { "Проверьте название товара" }
         require(code.isBlank() || validProductBarcode(code)) { "Некорректный штрихкод" }
-        val own = dao.getCustomProducts().filterNot { it.deleted }
-        val activeOwnIds = own.mapTo(HashSet()) { it.id }
-        val ownAliases = dao.getCustomProductBarcodes().filter { !it.deleted && it.productId in activeOwnIds }
-        val lenta = dao.getLentaProducts()
-        val activeLentaIds = lenta.mapTo(HashSet()) { it.id }
-        val lentaAliases = dao.getProductBarcodes().filter { !it.deleted && it.productId in activeLentaIds }
-        val links = dao.getStoreProducts().filter { it.storeId == storeId && !it.deleted }.mapTo(HashSet()) { it.productKey }
-        val customMatches = own.filter { row ->
-            row.isWeighted == weighted && if (code.isNotBlank()) ownAliases.any { it.productId == row.id && com.mok.buylist.sync.barcodeMatches(it.code, code) }
-            else customKey(row.id) in links && nameKeyOf(row.name) == nameKeyOf(name)
+        val options = receiptCatalogOptionsForStores(setOf(storeId), context.lentaCatalog.address.value)
+        val line = ReceiptLine(name, if (weighted) 11 else 0, java.math.BigDecimal.ONE, price ?: -1, price ?: -1, code)
+        val match = receiptCatalogMatch(line, options)
+        val chosen = if (selectedKey == RECEIPT_NEW_PRODUCT) null
+            else selectedKey ?: match.suggested
+        if (chosen != null) {
+            val redirects = currentCatalogRedirects()
+            val key = redirects[chosen] ?: chosen
+            val row = options.firstOrNull { it.key == key || it.key == chosen }
+                ?: error("Выбранный товар больше недоступен: $name")
+            require(row.weighted == weighted) { "Единица продажи товара изменилась: $name" }
+            return if (row.key.startsWith("lenta:")) row.key.removePrefix("lenta:").toLong() to ""
+                else null to row.key.removePrefix("custom:")
         }
-        val lentaMatches = lenta.filter { row ->
-            (row.isWeighted == null || row.isWeighted == weighted) && if (code.isNotBlank())
-                lentaAliases.any { it.productId == row.id && com.mok.buylist.sync.barcodeMatches(it.code, code) }
-            else (storeId == lentaStoreId() || "lenta:${row.id}" in links) && nameKeyOf(row.name) == nameKeyOf(name)
+        require(selectedKey == RECEIPT_NEW_PRODUCT || match.options.isEmpty()) { "Выберите товар для позиции: $name" }
+        // Even an explicit new-card choice cannot duplicate a unique known
+        // barcode or an already identified item of this store.
+        if (selectedKey == RECEIPT_NEW_PRODUCT && match.suggested != null) {
+            val key = match.suggested
+            return if (key.startsWith("lenta:")) key.removePrefix("lenta:").toLong() to ""
+                else null to key.removePrefix("custom:")
         }
-        if (customMatches.size == 1 && lentaMatches.isEmpty()) return null to customMatches.single().id
-        if (lentaMatches.size == 1 && customMatches.isEmpty()) return lentaMatches.single().id to ""
-        // Ambiguous barcode belongs to existing catalog entries. Do not create a new alias.
-        val codeTaken = code.isNotBlank() && (ownAliases.any { com.mok.buylist.sync.barcodeMatches(it.code, code) } ||
-            lentaAliases.any { com.mok.buylist.sync.barcodeMatches(it.code, code) })
-        val id = UUID.nameUUIDFromBytes(seed.toByteArray(Charsets.UTF_8)).toString()
-        val savedCode = if (codeTaken) "" else code
-        val now = com.mok.buylist.sync.MutationClock.next()
+        require(code.isBlank() || options.none { row -> row.codes.any { com.mok.buylist.sync.barcodeMatches(it, code) } }) {
+            "Штрихкод уже принадлежит товару: $name"
+        }
+        // A deterministic store-scoped key prevents creating the same unnamed
+        // receipt item on every import. Keep the receipt's spelling separately.
+        val normalized = receiptCatalogName(name, weighted)
+        val id = UUID.nameUUIDFromBytes(("store-item:v1:" + storeId + ":" + weighted + ":" +
+            normalized + ":" + code).toByteArray(Charsets.UTF_8)).toString()
+        val own = dao.getCustomProducts()
+        val redirects = currentCatalogRedirects()
+        val target = redirects[customKey(id)]
+        if (target != null) {
+            val existing = options.firstOrNull { it.key == target } ?: error("Товар был объединён. Обновите каталог.")
+            require(existing.weighted == weighted) { "Единица продажи товара изменилась" }
+            return if (target.startsWith("lenta:")) target.removePrefix("lenta:").toLong() to ""
+                else null to target.removePrefix("custom:")
+        }
         val existing = own.firstOrNull { it.id == id }
-        if (existing == null) {
-            dao.upsertCustomProduct(CustomProduct(id = id, name = name, barcode = savedCode, updatedAt = now, isWeighted = weighted))
-            if (savedCode.isNotBlank()) dao.upsertCustomProductBarcode(CustomProductBarcode(id, savedCode, now))
-        }
+        if (existing != null && !existing.deleted) return null to id
+        val now = com.mok.buylist.sync.MutationClock.next()
+        dao.upsertCustomProduct(CustomProduct(id = id, name = name, barcode = code,
+            updatedAt = maxOf(now, (existing?.updatedAt ?: 0L) + 1), isWeighted = weighted))
+        if (code.isNotBlank()) dao.upsertCustomProductBarcode(CustomProductBarcode(id, code, now))
         return null to id
     }
 
-    internal suspend fun createArchiveFromReceipt(receipt: ReceiptDocument, rawStore: String, units: Map<Int, Int>): ReceiptArchiveResult {
+    internal suspend fun createArchiveFromReceipt(receipt: ReceiptDocument, rawStore: String, units: Map<Int, Int>, selections: Map<Int, String> = emptyMap()): ReceiptArchiveResult {
         val uid = receiptArchiveUid(receipt)
         val lines = resolvedReceiptImportLines(receipt, units)
         val completed = receiptDateMillis(receipt.date) ?: error("Не удалось определить дату и время чека")
@@ -1127,7 +1191,7 @@ class ShoppingRepository(
             val now = com.mok.buylist.sync.MutationClock.next()
             val events = lines.mapIndexed { index, line ->
                 val (productId, ownId) = archiveCatalogProduct(line.name.take(MAX_CUSTOM_PRODUCT_NAME_LENGTH), line.barcode, line.weighted, store.id,
-                    "receipt-product:" + receipt.key + ":" + index)
+                    "receipt-product:" + receipt.key + ":" + index, line.price, selections[index])
                 val key = productId?.let { "lenta:$it" } ?: customKey(ownId)
                 attachBoughtProductToStore(store.id, key, now)
                 PurchaseEvent(receiptEntryId(receipt, index), productId, normalizeName(line.name), line.price, "receipt",
@@ -1194,7 +1258,7 @@ class ShoppingRepository(
             val (productId, ownId) = when {
                 chosenLenta != null -> chosenLenta.id to ""
                 chosenCustom != null -> null to chosenCustom.id
-                else -> archiveCatalogProduct(name, barcode, grams != null, store.id, "manual-archive:$id")
+                else -> archiveCatalogProduct(name, barcode, grams != null, store.id, "manual-archive:$id", price)
             }
             val event = PurchaseEvent(id, productId, chosenLenta?.name ?: chosenCustom?.name ?: normalizeName(name), price, "manual", quantity, current.completedAt,
                 profile.id, "", "", 0, weightGrams = grams, customProductId = ownId, storeId = store.id, revisedAt = now)

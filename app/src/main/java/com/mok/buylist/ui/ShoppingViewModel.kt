@@ -664,8 +664,84 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         if (store.deleted || stores.value.none { it.id == store.id && !it.deleted }) "Магазин не найден"
         else app.cloud.rememberReceiptStoreAlias(seller, store.id)
 
-    internal suspend fun createArchiveFromReceipt(receipt: com.mok.buylist.data.ReceiptDocument, store: String, units: Map<Int, Int>) =
-        actionMutex.withLock { repository.createArchiveFromReceipt(receipt, store, units).also { app.cloud.signal() } }
+    internal suspend fun prepareReceiptCatalog(receipt: com.mok.buylist.data.ReceiptDocument, store: String,
+        units: Map<Int, Int>): com.mok.buylist.data.ReceiptCatalogPlan {
+        val lines = com.mok.buylist.data.resolvedReceiptImportLines(receipt, units)
+        val address = lenta.address.value
+        val selection = app.lentaAddressSettings.current.value.account
+        val settings = app.catalogSearchSettings.forAccount(selection).value
+        val local = repository.receiptCatalogOptions(store, address)
+        val storeKey = nameKeyOf(store)
+        val useLenta = storeKey == nameKeyOf("Лента") && settings.lentaEnabled
+        val useMagnit = storeKey == nameKeyOf("Магнит") && settings.magnitEnabled
+        val cache = mutableMapOf<String, List<com.mok.buylist.data.ReceiptCatalogOption>?>()
+        val result = lines.map { line ->
+            val match = com.mok.buylist.data.receiptCatalogMatch(line, local)
+            // Confirmed local identities do not require a network request.
+            if (match.suggested != null || match.options.isNotEmpty() || (!useLenta && !useMagnit)) match
+            else {
+                val query = com.mok.buylist.data.receiptCatalogSearchQuery(line).take(200)
+                if (query.length < 2) match
+                else {
+                    val remote = if (query in cache) cache[query] else {
+                        val found = try {
+                            kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+                                if (useLenta && address.isNotBlank()) lenta.search(query, address).map { product ->
+                                    com.mok.buylist.data.ReceiptCatalogOption("lenta:" + product.id, product.name,
+                                        product.isWeighted, com.mok.buylist.data.parsePriceKopecks(product.price),
+                                        setOf(product.ean).filter { com.mok.buylist.data.validProductBarcode(it) }.toSet(),
+                                        official = true, pack = product.pack, lenta = product)
+                                } else if (useMagnit) app.magnitCatalog.search(query, 0, settings.magnitStoreCode).products.map { product ->
+                                    com.mok.buylist.data.ReceiptCatalogOption("custom:" + product.catalogId, product.name,
+                                        product.isWeighted, product.priceKopecks, official = true, magnit = product)
+                                } else null
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { null }
+                        cache[query] = found
+                        found
+                    }
+                    if (remote == null) match.copy(lookupFailed = true)
+                    else com.mok.buylist.data.receiptCatalogMatch(line, remote)
+                }
+            }
+        }
+        check(lenta.address.value == address && app.lentaAddressSettings.current.value.account == selection &&
+            app.catalogSearchSettings.forAccount(selection).value.magnitStoreCode == settings.magnitStoreCode) {
+            "Магазин изменился. Повторите поиск."
+        }
+        return com.mok.buylist.data.ReceiptCatalogPlan(receipt.key, store, units.toMap(), result)
+    }
+
+    internal suspend fun createArchiveFromReceipt(receipt: com.mok.buylist.data.ReceiptDocument, store: String,
+        units: Map<Int, Int>, plan: com.mok.buylist.data.ReceiptCatalogPlan,
+        selections: Map<Int, String>): com.mok.buylist.data.ReceiptArchiveResult = actionMutex.withLock {
+        check(plan.receiptKey == receipt.key && plan.store == store && plan.units == units &&
+            plan.lines.size == selections.size) { "Проверьте сопоставление товаров повторно" }
+        val resolved = linkedMapOf<Int, String>()
+        plan.lines.forEachIndexed { index, match ->
+            val choice = selections[index] ?: error("Выберите товар для позиции " + (index + 1))
+            if (choice == com.mok.buylist.data.RECEIPT_NEW_PRODUCT) {
+                resolved[index] = choice
+            } else {
+                val option = match.options.firstOrNull { it.key == choice } ?: error("Выбранный товар недоступен")
+                val magnit = option.magnit
+                val lentaProduct = option.lenta
+                if (magnit != null) {
+                    val saved = repository.saveMagnitProduct(magnit) ?: error("Не удалось сохранить товар Магнита")
+                    resolved[index] = saved.key
+                    saved.custom?.let { custom ->
+                        if (magnit.image.isNotBlank()) CustomProductPreviews.setFromMagnit(app, custom.id, magnit.image, workspaceNamespace)
+                    }
+                } else if (lentaProduct != null) {
+                    check(lentaProduct.address == lenta.address.value) { "Адрес Ленты изменился" }
+                    lenta.save(lentaProduct)
+                    resolved[index] = choice
+                } else resolved[index] = choice
+            }
+        }
+        repository.createArchiveFromReceipt(receipt, store, units, resolved).also { app.cloud.signal() }
+    }
     internal suspend fun replaceArchiveBuyer(archives: List<ArchivedList>, sourceId: String, targetId: String): String? =
         actionMutex.withLock {
             repository.replaceArchiveBuyer(archives, sourceId, targetId).also { if (it == null) app.cloud.signal() }

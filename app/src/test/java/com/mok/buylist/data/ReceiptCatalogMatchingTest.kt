@@ -1,0 +1,50 @@
+package com.mok.buylist.data
+
+import java.math.BigDecimal
+import org.junit.Assert.*
+import org.junit.Test
+
+class ReceiptCatalogMatchingTest {
+    private fun line(name: String, weighted: Boolean = true, price: Long = 12999, code: String = "") =
+        ReceiptLine(name, if (weighted) 11 else 0, BigDecimal.ONE, price, price, code)
+
+    @Test fun receiptWeightLabelFindsExistingStoreArticle() {
+        val magnit = ReceiptCatalogOption("magnit", "Апельсины", true, 12999, official = true)
+        val duplicate = ReceiptCatalogOption("receipt", "АПЕЛЬСИНЫ 1кг", true, null)
+        val lenta = ReceiptCatalogOption("lenta", "Апельсины, весовые", true, 12999, storeLinked = false, official = true)
+        val result = receiptCatalogMatch(line("АПЕЛЬСИНЫ 1кг"), listOf(magnit, duplicate, lenta))
+        assertEquals("magnit", result.suggested)
+        assertEquals(setOf("magnit", "receipt"), result.options.map { it.key }.toSet())
+    }
+
+    @Test fun priceCannotIdentifyAnUnrelatedProduct() {
+        val other = ReceiptCatalogOption("other", "Мандарины", true, 12999, official = true)
+        assertTrue(receiptCatalogMatch(line("Апельсины"), listOf(other)).options.isEmpty())
+    }
+
+    @Test fun neverMergeDifferentFixedPackagesOrFatPercentages() {
+        val milk = ReceiptCatalogOption("milk", "Молоко 2,5% 1л", false, 10000)
+        assertNull(receiptCatalogMatch(line("Молоко 3,2% 1л", false), listOf(milk)).suggested)
+        assertNull(receiptCatalogMatch(line("Молоко 2,5% 500мл", false), listOf(milk)).suggested)
+        assertEquals("milk", receiptCatalogMatch(line("Молоко 2.5% 1000 мл", false), listOf(milk)).suggested)
+    }
+
+    @Test fun currentPriceDifferenceDoesNotPreventUniqueNameMatch() {
+        val row = ReceiptCatalogOption("a", "Апельсины, весовые", true, 13499)
+        assertEquals("a", receiptCatalogMatch(line("АПЕЛЬСИНЫ 1кг"), listOf(row)).suggested)
+    }
+
+    @Test fun ambiguityRequiresAChoiceInsteadOfCreatingDuplicate() {
+        val first = ReceiptCatalogOption("a", "Апельсины", true, 12999, official = true)
+        val second = first.copy(key = "b")
+        val match = receiptCatalogMatch(line("Апельсины"), listOf(first, second))
+        assertNull(match.suggested)
+        assertEquals(2, match.options.size)
+    }
+
+    @Test fun confirmedBarcodeWinsButWrongSalesUnitIsRejected() {
+        val first = ReceiptCatalogOption("a", "Товар", false, 2000, codes = setOf("4607078115627"), storeLinked = false)
+        val second = first.copy(key = "b", weighted = true)
+        assertEquals("a", receiptCatalogMatch(line("Другое название", false, code = "4607078115627"), listOf(first, second)).suggested)
+    }
+}
