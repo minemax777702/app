@@ -202,6 +202,43 @@ class ProductFamilyCandidateTest {
         assertFalse(familySuggestions(rows, rejected = setOf(setOf("a", "b"))).any { it.members.containsAll(setOf("a", "b")) })
     }
 
+    @Test fun realCatalogWetAndCannedPetFoodFormsOneFamily() {
+        val items = listOf(
+            FamilyCandidateItem("1", "Корм влажный для взрослых кошек SHEBA Кролик и индейка, ломтики в соусе, 75г"),
+            FamilyCandidateItem("2", "Корм консервированный для взрослых кошек SHEBA Nature's Collection с лососем и горохом, 75г"),
+            FamilyCandidateItem("3", "Корм консервированный для кошек SHEBA Нежный паштет в желе Говядина, 75г"),
+            FamilyCandidateItem("4", "Корм влажный для взрослых собак CESAR Натуральное меню с говядиной, 80г"),
+            FamilyCandidateItem("5", "Корм сухой для кошек SHEBA, 400г")
+        )
+        assertTrue(familySuggestions(items).any { it.members == setOf("1", "2", "3") })
+        assertFalse(familySuggestions(items).any { "4" in it.members || "5" in it.members })
+    }
+
+    @Test fun transliterationAndUnknownExplicitFlavorsAreComparedWithoutChangingNames() {
+        val items = listOf(
+            FamilyCandidateItem("a", "Йогурт Ромашка со вкусом маракуйи 200г"),
+            FamilyCandidateItem("b", "Йогурт Romashka со вкусом карамболы 300г"),
+            FamilyCandidateItem("c", "Йогурт Romashka Organic со вкусом карамболы 300г"),
+            FamilyCandidateItem("d", "Молоко Romashka 2,5% 1л"),
+            FamilyCandidateItem("e", "Апельсины"),
+            FamilyCandidateItem("f", "АПЕЛЬСИНЫ 1кг"),
+            FamilyCandidateItem("g", "Апельсины, весовые", weighted = true)
+        )
+        val suggestions = familySuggestions(items)
+        assertTrue(suggestions.any { it.members == setOf("a", "b") })
+        assertFalse(suggestions.any { "c" in it.members || "d" in it.members })
+        assertTrue(suggestions.any { it.members == setOf("e", "f", "g") })
+        assertEquals("romashka", familyComparableWord("Ромашка"))
+    }
+
+    @Test fun rejectionLeavesOtherCombinationsAvailable() {
+        val items = listOf("a", "b", "c").map { FamilyCandidateItem(it, "Йогурт Бренд 200г") }
+        val suggestions = familySuggestions(items, rejected = setOf(setOf("a", "b")))
+        assertTrue(suggestions.any { it.members == setOf("a", "c") })
+        assertTrue(suggestions.any { it.members == setOf("b", "c") })
+        assertFalse(suggestions.any { it.members.containsAll(setOf("a", "b")) })
+    }
+
     @Test fun ambiguousPackagesAreNotGrouped() {
         assertNull(productFamilyCandidate("Йогурт Бренд натуральный 3x200г"))
         assertNull(productFamilyCandidate("Йогурт Бренд натуральный 200г + 50г"))
