@@ -110,12 +110,13 @@ internal fun rememberShoppingFamilies(viewModel: ShoppingViewModel): ShoppingFam
     return remember(groups, titles, custom, lenta, address, customCodes, lentaCodes, links, stores, archive, bought, redirects) {
         val identities = sharedCatalogIdentities(lenta, custom, lentaCodes, customCodes, redirects)
         val prices = ProductShopPriceIndex(stores, links, expensePurchases(archive, bought), identities, lenta, address)
-        val rows = custom.filterNot { it.deleted }.map {
-            ProductSearchRow.custom(it, cheapestShopPrice(prices.prices("custom:" + it.id))?.priceKopecks ?: it.estimatedPriceKopecks)
-        } + lenta.map {
-            ProductSearchRow.lenta(it, cheapestShopPrice(prices.prices("lenta:" + it.id))?.priceKopecks ?: searchCatalogPrice(it, address))
+        val memberKeys = groups.values.flatten().toSet()
+        val offers = memberKeys.associateWith { prices.prices(it) }
+        val rows = custom.filter { !it.deleted && "custom:" + it.id in memberKeys }.map {
+            ProductSearchRow.custom(it, cheapestShopPrice(offers["custom:" + it.id].orEmpty())?.priceKopecks ?: it.estimatedPriceKopecks)
+        } + lenta.filter { "lenta:" + it.id in memberKeys }.map {
+            ProductSearchRow.lenta(it, cheapestShopPrice(offers["lenta:" + it.id].orEmpty())?.priceKopecks ?: searchCatalogPrice(it, address))
         }
-        val offers = rows.filter { row -> groups.values.any { row.key in it } }.associate { it.key to prices.prices(it.key) }
         ShoppingFamilyIndex(groups, titles, rows, identities, offers)
     }
 }
@@ -124,13 +125,17 @@ internal fun rememberShoppingFamilies(viewModel: ShoppingViewModel): ShoppingFam
 internal fun FamilySearchResults(index: ShoppingFamilyIndex, query: String, onSelect: (ShoppingFamily) -> Unit) {
     val matches = remember(index, query) { index.matches(query) }
     if (matches.isNotEmpty()) {
-        var expanded by rememberSaveable(query) { mutableStateOf(false) }
         FreshCutSectionTitle("Семейства товаров")
-        matches.take(if (expanded) 3 else 1).forEach { family ->
+        if (matches.size == 1) {
+            val family = matches.single()
             FreshCutListRow(R.drawable.ic_package, family.title, "Вариантов: " + family.rows.size,
                 onClick = { onSelect(family) })
+        } else {
+            FilterSelect("Найдено семейств: " + matches.size, "Выберите семейство",
+                matches.map { it.title + " · " + it.rows.size }) { index ->
+                matches.getOrNull(index)?.let(onSelect)
+            }
         }
-        if (matches.size > 1) FreshCutSecondaryButton(if (expanded) "Свернуть" else "Другие семейства", { expanded = !expanded })
     }
 }
 
