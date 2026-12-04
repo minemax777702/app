@@ -140,75 +140,196 @@ internal fun productFamilyCandidateKey(name: String, pack: String = "", weighted
     return learningFamilyTokens(name)?.let { "LOOSE:" + it.sorted().joinToString(" ") }
 }
 
-private data class FamilyLearningRule(val first: Set<String>, val second: Set<String>)
+internal data class FamilyCandidateItem(val key: String, val name: String, val pack: String = "", val weighted: Boolean? = false)
 
-private fun learnedFamilyRule(first: Set<String>, second: Set<String>): FamilyLearningRule? {
-    val common = first intersect second
-    if (common.count { it.any(Char::isLetter) } < 2) return null
-    val left = first - common
-    val right = second - common
-    if (left == right || left.size > 1 || right.size > 1 ||
-        (left + right).any { token -> token.any { !it.isLetter() } }) return null
-    return if (left.sorted().joinToString(" ") < right.sorted().joinToString(" "))
-        FamilyLearningRule(left, right) else FamilyLearningRule(right, left)
+private val familyCategories = mapOf(
+    "корм" to setOf("корм", "корма"),
+    "молоко" to setOf("молоко"),
+    "йогурт" to setOf("йогурт"),
+    "кефир" to setOf("кефир"),
+    "творог" to setOf("творог"),
+    "сметана" to setOf("сметана"),
+    "сливки" to setOf("сливки"),
+    "квас" to setOf("квас"),
+    "чай" to setOf("чай"),
+    "кофе" to setOf("кофе"),
+    "батончик" to setOf("батончик"),
+    "мороженое" to setOf("мороженое"),
+    "шоколад" to setOf("шоколад"),
+    "колбаса" to setOf("колбаса"),
+    "чипсы" to setOf("чипсы"),
+    "сок" to setOf("сок"),
+    "напиток" to setOf("напиток"),
+    "вода" to setOf("вода"),
+    "лимонад" to setOf("лимонад"),
+    "печенье" to setOf("печенье"),
+    "крекер" to setOf("крекер"),
+    "вафли" to setOf("вафли"),
+    "сыр" to setOf("сыр"),
+    "лапша" to setOf("лапша"),
+    "вермишель" to setOf("вермишель"),
+)
+private val familyFoodVariants = setOf("корм", "йогурт", "творог", "батончик", "шоколад", "мороженое",
+    "чипсы", "сок", "напиток", "вода", "лимонад", "печенье", "крекер", "вафли", "лапша", "вермишель", "чай", "квас")
+private val familyDairy = setOf("молоко", "йогурт", "кефир", "творог", "сметана", "сливки")
+private val familyFlavor = Regex("""(?:клубник|клубнич|ванил|малин|малинов|черник|чернич|вишн|шоколадн|персик|абрикос|банан|яблок|яблоч|лимон|апельсин|манго|кокос|карамел|арахис|миндал|фундук|орех|мят|ягод|говядин|телятин|куриц|курин|индейк|лосос|тунц|тунец|утк|кролик|бекон|сырн|сметанн|гриб|паприк|томат|сыр|соль|солен|медов|мед)(?:[а-я]*)""")
+private val familyCount = Regex("""(?iu)(?:\d+\s*[xх×*]\s*)?\d+(?:[.,]\d+)?\s*(?:кг|мл|kg|ml|гр\.?|г|g|л|l|шт\.?|штук|pcs)(?![\p{L}\p{N}])(?:\s*[xх×*]\s*\d+)?""")
+private val familyVariantWords = setOf("вкус", "вкусом", "аромат", "ароматом", "со", "с", "и", "в", "на", "ассортименте")
+private val familyWet = setOf("влажный", "влажного", "влажная", "влажное", "влажные")
+private val familyDry = setOf("сухой", "сухого", "сухая", "сухое", "сухие")
+private val familyPetDescription = setOf("для", "взрослых", "взрослые", "кошек", "кошки", "котов", "котят", "собак",
+    "ломтики", "кусочки", "желе", "соусе", "соус", "паштет")
+
+private data class FamilySignature(val category: String?, val context: String?, val words: Set<String>, val core: Set<String>)
+
+private fun familySignature(item: FamilyCandidateItem): FamilySignature? {
+    val lower = item.name.lowercase(java.util.Locale.ROOT).replace('ё', 'е')
+    val text = familyCount.replace(lower, " ").trim().replace(looseWeightDescriptor, "")
+    val tokens = canonicalFamilyTokens(familyTokens(text)).map {
+        when (it) {
+            "шеба", "шиба" -> "sheba"
+            in familyWet -> "влажный"
+            in familyDry -> "сухой"
+            else -> it
+        }
+    }
+    val category = tokens.firstNotNullOfOrNull { word -> familyCategories.entries.firstOrNull { word in it.value }?.key }
+        ?: if ("snickers" in tokens && "super" in tokens && "мороженое" !in tokens) "батончик" else null
+    val context = if (category == "корм") when {
+        "влажный" in tokens -> "корм:влажный"
+        "сухой" in tokens -> "корм:сухой"
+        else -> null
+    } else category
+    val words = tokens.toSet()
+    val core = tokens.filterNot { token ->
+        (category in familyDairy && token.endsWith("%")) ||
+            (category in familyFoodVariants && token != category && familyFlavor.matches(token)) ||
+            (category in familyFoodVariants && token in familyVariantWords) ||
+            (category == "корм" && token in familyPetDescription && token !in setOf("котят", "собак"))
+    }.toSet()
+    return FamilySignature(category, context, words, core).takeIf { it.words.any { word -> word.any(Char::isLetter) } }
 }
 
-/** Confirmed families are the training data. A pattern is transferable to other
- * names only after two independent families confirm it. Suggestions never change identities. */
-internal fun productFamilyCandidates(
-    rows: List<ProductSearchRow>,
+private data class ContextFamilyRule(val context: String, val first: Set<String>, val second: Set<String>)
+
+private fun contextualRule(first: FamilySignature, second: FamilySignature): ContextFamilyRule? {
+    val context = first.context ?: return null
+    if (context != second.context) return null
+    val common = first.words intersect second.words
+    if (common.count { it.any(Char::isLetter) } < 2) return null
+    val left = first.words - common
+    val right = second.words - common
+    if (left == right || left.size > 1 || right.size > 1 ||
+        (left + right).any { token -> token.any { !it.isLetter() } }) return null
+    // Do not generalize across arbitrary brands: only a descriptor added/removed,
+    // or a recognized flavor substitution is transferable.
+    if (left.isNotEmpty() && right.isNotEmpty() && !(left + right).all(familyFlavor::matches)) return null
+    return if (left.sorted().joinToString(" ") < right.sorted().joinToString(" "))
+        ContextFamilyRule(context, left, right) else ContextFamilyRule(context, right, left)
+}
+
+/** A single engine for the shared catalog and the administrator directory.
+ * Scores describe rule strength, not a calibrated probability. */
+internal data class FamilySuggestion(val key: String, val members: Set<String>, val score: Int, val reason: String)
+
+internal fun familySuggestions(
+    products: List<FamilyCandidateItem>,
     excluded: Set<String> = emptySet(),
     confirmed: Map<String, Set<String>> = emptyMap(),
-): Map<String, List<ProductSearchRow>> {
-    val available = rows.distinctBy { it.key }.filterNot { it.key in excluded }
-    fun name(row: ProductSearchRow) = row.custom?.name ?: row.lenta?.name ?: row.magnit?.name
-    val signatures = available.mapNotNull { row ->
-        name(row)?.let(::learningFamilyTokens)?.let { row.key to it }
-    }.toMap()
-    val signatureIndex = available.mapNotNull { row ->
-        signatures[row.key]?.let { it to row }
-    }.groupBy({ it.first }, { it.second })
+    rejected: Set<Set<String>> = emptySet(),
+): List<FamilySuggestion> {
+    val available = products.distinctBy { it.key }.filterNot { it.key in excluded }
     val byKey = available.associateBy { it.key }
-    val result = linkedMapOf<String, List<ProductSearchRow>>()
-    val seen = hashSetOf<Set<String>>()
-    fun propose(key: String, variants: List<ProductSearchRow>) {
-        val distinct = variants.distinctBy { it.key }
-        val keys = distinct.mapTo(HashSet()) { it.key }
-        if (keys.size < 2 || confirmed.values.any { it.containsAll(keys) } || !seen.add(keys)) return
-        result[key] = distinct
+    val signatures = available.mapNotNull { item -> familySignature(item)?.let { item.key to it } }.toMap()
+    val byWords = signatures.entries.groupBy({ it.value.words }, { it.key })
+    val byCore = signatures.entries.filter { (_, signature) ->
+        signature.context != null && signature.core.count { it.any(Char::isLetter) } >= 2 &&
+            (signature.category != "корм" || signature.core.count { it !in setOf("корм", "корма", "влажный", "сухой") } >= 1)
+    }.groupBy({ it.value.context to it.value.core }, { it.key })
+    val result = mutableMapOf<Set<String>, FamilySuggestion>()
+    fun propose(key: String, raw: Collection<String>, score: Int, reason: String) {
+        val members = expandedFamilySelection(confirmed, raw.filter { it in byKey }.toSet())
+        if (members.size !in 2..100 || members.any { it !in byKey } ||
+            confirmed.values.any { it.containsAll(members) } || rejected.any { members.containsAll(it) }) return
+        val old = result[members]
+        if (old == null || score > old.score) result[members] = FamilySuggestion(key, members, score, reason)
     }
-    available.mapNotNull { row ->
-        val title = name(row) ?: return@mapNotNull null
-        val weighted = row.custom?.isWeighted == true || row.lenta?.isWeighted == true || row.magnit?.isWeighted == true
-        productFamilyCandidateKey(title, row.lenta?.pack.orEmpty(), weighted)?.let { it to row }
-    }.groupBy({ it.first }, { it.second }).forEach { (key, variants) -> propose(key, variants) }
 
-    val evidence = mutableMapOf<FamilyLearningRule, MutableSet<String>>()
+    available.mapNotNull { item -> productFamilyCandidateKey(item.name, item.pack, item.weighted)?.let { it to item.key } }
+        .groupBy({ it.first }, { it.second }).forEach { (key, members) ->
+            propose("exact:$key", members, 95, "Совпадает нормализованное название")
+        }
+    byCore.forEach { (key, members) ->
+        propose("core:" + key.first + ":" + key.second.sorted().joinToString(" "), members, 85,
+            "Одна линейка, разные вкусы или фасовки")
+    }
+    // A one-letter typo in a long token, with the remaining words and category identical.
+    val typoIndex = mutableMapOf<Pair<String, Set<String>>, MutableSet<String>>()
+    for ((key, signature) in signatures) {
+        val context = signature.context ?: continue
+        if (signature.core.size < 3) continue
+        for (word in signature.core.filter { it.length >= 5 && it.all(Char::isLetter) && it != signature.category }) {
+            for (index in word.indices) {
+                val reduced = signature.core - word + ("~" + word.removeRange(index, index + 1))
+                typoIndex.getOrPut(context to reduced) { linkedSetOf() }.add(key)
+            }
+        }
+    }
+    for ((key, members) in typoIndex) {
+        if (members.size in 2..10) propose("typo:" + key.first + ":" + key.second.sorted().joinToString(" "),
+            members, 65, "Возможная опечатка в названии")
+    }
+
+    val evidence = mutableMapOf<ContextFamilyRule, MutableSet<String>>()
     for ((family, members) in confirmed.toSortedMap()) {
         val known = members.mapNotNull(signatures::get).distinct()
-        val matching = known.flatMap { signatureIndex[it].orEmpty() }
-        propose("learned-family:$family", members.mapNotNull(byKey::get) + matching)
-        for (index in known.indices) {
-            for (other in index + 1 until known.size) {
-                val rule = learnedFamilyRule(known[index], known[other]) ?: continue
-                evidence.getOrPut(rule) { mutableSetOf() }.add(family)
-            }
+        val matching = known.flatMap { signature ->
+            byWords[signature.words].orEmpty() + byCore[signature.context to signature.core].orEmpty()
+        }
+        propose("learned-family:$family", members + matching, 100, "Совпадает с подтверждённой группой")
+        for (index in known.indices) for (other in index + 1 until known.size) {
+            val rule = contextualRule(known[index], known[other]) ?: continue
+            evidence.getOrPut(rule) { mutableSetOf() }.add(family)
         }
     }
     for ((rule, families) in evidence) {
         if (families.size < 2) continue
-        for ((signature, variants) in signatureIndex) {
-            if (!signature.containsAll(rule.first) || signature.any { it in rule.second }) continue
-            val common = signature - rule.first
+        for ((key, signature) in signatures) {
+            if (signature.context != rule.context || !signature.words.containsAll(rule.first) ||
+                signature.words.any { it in rule.second }) continue
+            val common = signature.words - rule.first
             if (common.count { it.any(Char::isLetter) } < 2) continue
-            val matching = signatureIndex[common + rule.second].orEmpty()
+            val matching = byWords[common + rule.second].orEmpty().filter { signatures[it]?.context == rule.context }
             if (matching.isEmpty()) continue
-            val key = "learned-pattern:" + (signature.sorted().joinToString(" ")) + ":" +
-                rule.first.sorted().joinToString(" ") + ":" + rule.second.sorted().joinToString(" ")
-            propose(key, variants + matching)
+            propose("learned-pattern:" + rule.context + ":" + signature.words.sorted().joinToString(" ") + ":" +
+                rule.first.sorted().joinToString(" ") + ":" + rule.second.sorted().joinToString(" "),
+                listOf(key) + matching, 80, "Повторяющийся подтверждённый паттерн категории")
         }
     }
-    return result
+    return result.values.sortedWith(compareByDescending<FamilySuggestion> { it.score }.thenBy { it.key })
+}
+
+internal fun productFamilySuggestions(
+    rows: List<ProductSearchRow>,
+    excluded: Set<String> = emptySet(),
+    confirmed: Map<String, Set<String>> = emptyMap(),
+    rejected: Set<Set<String>> = emptySet(),
+): List<FamilySuggestion> = familySuggestions(rows.mapNotNull { row ->
+    val name = row.custom?.name ?: row.lenta?.name ?: row.magnit?.name ?: return@mapNotNull null
+    FamilyCandidateItem(row.key, name, row.lenta?.pack.orEmpty(),
+        row.custom?.isWeighted == true || row.lenta?.isWeighted == true || row.magnit?.isWeighted == true)
+}, excluded, confirmed, rejected)
+
+internal fun productFamilyCandidates(
+    rows: List<ProductSearchRow>,
+    excluded: Set<String> = emptySet(),
+    confirmed: Map<String, Set<String>> = emptyMap(),
+    rejected: Set<Set<String>> = emptySet(),
+): Map<String, List<ProductSearchRow>> {
+    val byKey = rows.associateBy { it.key }
+    return productFamilySuggestions(rows, excluded, confirmed, rejected).associate { suggestion ->
+        suggestion.key to suggestion.members.mapNotNull(byKey::get)
+    }
 }
 
 /** Confirmed groups are independent from catalog identities and never redirect purchases. */

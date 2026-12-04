@@ -306,7 +306,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
             when {
                 !catalogReady && catalogRows.isEmpty() -> FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
-                familyCandidates.isEmpty() && confirmedRows.isEmpty() && (!canExclude || excludedFamilyMembers.isEmpty()) -> FreshCutEmptyState(
+                familyCandidates.isEmpty() && confirmedRows.isEmpty() -> FreshCutEmptyState(
                     icon = if (query.isBlank()) R.drawable.ic_package else R.drawable.ic_search,
                     title = if (query.isBlank()) "Нет возможных вариантов" else stringResource(R.string.empty_search_title),
                     description = if (query.isBlank()) "Здесь появятся товары с похожими названиями и разными фасовками." else stringResource(R.string.empty_search_description),
@@ -318,11 +318,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     items((confirmedRows + familyCandidates).entries.toList(), key = { it.key }) { (key, variants) ->
                         ProductFamilyRow(variants, onClick = { selectedFamily = key })
                     }
-                    if (canExclude && excludedFamilyMembers.isNotEmpty()) item(key = "restore-family-exclusions") {
-                        TextButton(enabled = !familyBusy, onClick = {
-                            performFamilyAdmin("restore")
-                        }) { Text("Вернуть исключённые варианты") }
-                    }
+
                 }
             }
         } else if (!catalogReady && rows.isEmpty() && ownRows.isEmpty()) {

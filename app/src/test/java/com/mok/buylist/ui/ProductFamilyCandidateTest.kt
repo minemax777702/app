@@ -79,7 +79,7 @@ class ProductFamilyCandidateTest {
         val third = first.copy(id = 103L, name = "Квас Очаковский мятный 2л")
         val rows = listOf(ProductSearchRow.lenta(first, 12999L), ProductSearchRow.lenta(second, 14999L),
             ProductSearchRow.lenta(third, 12999L))
-        val variants = productFamilyCandidates(rows).values.single()
+        val variants = productFamilyCandidates(rows).values.first { it.map { row -> row.key }.toSet() == setOf("lenta:101", "lenta:102") }
         assertEquals(listOf("lenta:101", "lenta:102"), variants.map { it.key })
         assertEquals(listOf(12999L, 14999L), variants.map { it.price })
         val confirmed = confirmProductFamily(emptyMap(), variants.map { it.key }.toSet())
@@ -170,9 +170,9 @@ class ProductFamilyCandidateTest {
             com.mok.buylist.data.CustomProduct(id, name, updatedAt = 1L))
         val rows = listOf(
             row("a", "Чай Бренд листовой"), row("b", "Чай Бренд"),
-            row("c", "Кофе Бренд листовой"), row("d", "Кофе Бренд"),
-            row("e", "Травы Бренд листовой"), row("f", "Травы Бренд"),
-            row("g", "Травы Бренд мятные")
+            row("c", "Чай Марка листовой"), row("d", "Чай Марка"),
+            row("e", "Чай Другой листовой"), row("f", "Чай Другой"),
+            row("g", "Кофе Другой листовой")
         )
         val one = mapOf("family:1" to setOf("custom:a", "custom:b"))
         val two = one + ("family:2" to setOf("custom:c", "custom:d"))
@@ -181,6 +181,25 @@ class ProductFamilyCandidateTest {
         assertTrue(productFamilyCandidates(rows, confirmed = two).values.any { it.map { row -> row.key }.toSet() == expected })
         assertFalse(productFamilyCandidates(rows, setOf("custom:f"), two).values.any { it.any { row -> row.key == "custom:f" } })
         assertEquals(2, two.size)
+    }
+
+    @Test fun sharedEngineGroupsFlavorsAndPackagesWithoutMixingCategoriesOrBrands() {
+        val rows = listOf(
+            FamilyCandidateItem("a", "Корм влажный Sheba с телятиной 75г"),
+            FamilyCandidateItem("b", "Корм влажный Sheba с индейкой 85г"),
+            FamilyCandidateItem("c", "Корм сухой Sheba 100г"),
+            FamilyCandidateItem("d", "Корм влажный Другой с телятиной 75г"),
+            FamilyCandidateItem("e", "Йогурт Бренд клубничный 3x200г"),
+            FamilyCandidateItem("f", "Йогурт Бренд ванильный 400г"),
+            FamilyCandidateItem("g", "Молоко Бренд 2,5% 1л"),
+            FamilyCandidateItem("h", "Молоко Бренд 3,2% 900мл")
+        )
+        val suggestions = familySuggestions(rows)
+        assertTrue(suggestions.any { it.members == setOf("a", "b") })
+        assertTrue(suggestions.any { it.members == setOf("e", "f") })
+        assertTrue(suggestions.any { it.members == setOf("g", "h") })
+        assertFalse(suggestions.any { "c" in it.members || "d" in it.members })
+        assertFalse(familySuggestions(rows, rejected = setOf(setOf("a", "b"))).any { it.members.containsAll(setOf("a", "b")) })
     }
 
     @Test fun ambiguousPackagesAreNotGrouped() {

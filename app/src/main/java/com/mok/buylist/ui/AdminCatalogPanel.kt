@@ -127,9 +127,10 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         }
         if (groups.size > limit) FreshCutSecondaryButton("Показать ещё", { limit += 20 })
         val suggested = remember(data.products, families, query) {
-            data.products.filter { it.key !in families?.excluded.orEmpty() }
-                .mapNotNull { row -> productFamilyCandidateKey(row.name, row.pack, row.weighted)?.let { it to row } }
-                .groupBy({ it.first }, { it.second }).values.filter { variants ->
+            familySuggestions(data.products.map { FamilyCandidateItem(it.key, it.name, it.pack, it.weighted) },
+                families?.excluded.orEmpty(), families?.groups.orEmpty()).map { suggestion ->
+                suggestion to suggestion.members.mapNotNull(names::get)
+            }.filter { (_, variants) ->
                     variants.size >= 2 && (matchesProductSearch(productFamilyDisplayName(variants.map { it.name }), "", query) ||
                         variants.any { matchesProductSearch(it.name, it.pack, query) || it.barcodes.any { code -> code.contains(query.trim()) } }) &&
                         families?.groups.orEmpty().values.none { members -> variants.all { it.key in members } }
@@ -137,10 +138,10 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         }
         if (suggested.isNotEmpty()) {
             FreshCutSectionTitle("Предложения")
-            suggested.take(limit).forEach { variants ->
+            suggested.take(limit).forEach { (suggestion, variants) ->
                 val representative = adminFamilyRepresentative(variants) ?: return@forEach
                 val title = productFamilyDisplayName(variants.map { it.name })
-                FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${variants.size}", onClick = {
+                FreshCutListRow(R.drawable.ic_package, title, "Вариантов: ${variants.size} · ${suggestion.reason}", onClick = {
                     if (!busy) manualFamilyMembers = variants.mapTo(HashSet()) { it.key }
                 }, leading = { AdminCatalogArtwork(representative) })
             }
@@ -149,17 +150,6 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         if (groups.isEmpty() && suggested.isEmpty()) FreshCutEmptyState(R.drawable.ic_package,
             if (families == null) "Группы ещё не синхронизированы" else "Группы не найдены",
             fillAvailable = false, compact = true)
-        val excluded = families?.excluded.orEmpty().mapNotNull { names[it] }.filter { it.name.contains(query.trim(), true) }
-        if (excluded.isNotEmpty()) {
-            FreshCutSectionTitle("Исключённые варианты")
-            excluded.take(limit).forEach { row ->
-                FreshCutListRow(R.drawable.ic_package, row.name, "Исключён из группировки", showChevron = false,
-                    leading = { AdminCatalogArtwork(row) })
-            }
-            FreshCutSecondaryButton("Вернуть исключённые варианты", {
-                perform { cloud.adminMutateFamily("restore"); reload() }
-            }, enabled = !busy)
-        }
     } else {
         val rows = data.duplicates.filter { it.names.any { name -> name.contains(query.trim(), true) } }
         rows.take(limit).forEach { candidate ->
