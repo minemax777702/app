@@ -47,4 +47,16 @@ class ReceiptCatalogMatchingTest {
         val second = first.copy(key = "b", weighted = true)
         assertEquals("a", receiptCatalogMatch(line("Другое название", false, code = "4607078115627"), listOf(first, second)).suggested)
     }
+    @Test fun packageFieldCannotMatchAProductInAnotherStore() {
+        val other = ReceiptCatalogOption("other", "Молоко Бренд", false, 10000, storeLinked = false, pack = "1л")
+        assertTrue(receiptCatalogMatch(line("Молоко Бренд 1л", false), listOf(other)).options.isEmpty())
+        assertEquals("other", receiptCatalogMatch(line("Молоко Бренд 1л", false), listOf(other.copy(storeLinked = true))).suggested)
+    }
+
+    @Test fun aKnownBarcodeWithIncompatibleUnitBlocksNewCard() {
+        val other = ReceiptCatalogOption("other", "Апельсины", false, 12999, codes = setOf("4607078115627"))
+        val result = receiptCatalogMatch(line("Апельсины 1кг", code = "4607078115627"), listOf(other))
+        assertFalse(result.allowCreate)
+        assertNull(result.suggested)
+    }
 }

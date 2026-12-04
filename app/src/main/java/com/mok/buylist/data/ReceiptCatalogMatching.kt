@@ -23,6 +23,7 @@ internal data class ReceiptCatalogMatch(
     val options: List<ReceiptCatalogOption>,
     val suggested: String? = null,
     val lookupFailed: Boolean = false,
+    val allowCreate: Boolean = options.isEmpty(),
 )
 
 internal const val RECEIPT_NEW_PRODUCT = "@new"
@@ -60,8 +61,11 @@ internal fun receiptCatalogSearchQuery(line: ReceiptLine): String =
 internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCatalogOption>): ReceiptCatalogMatch {
     val name = receiptCatalogName(line.name, line.weighted)
     val code = line.barcode.trim().takeIf(::validProductBarcode)
-    val compatible = candidates.distinctBy { it.key }.filter { it.weighted == line.weighted }
-    val barcodeMatches = code?.let { value -> compatible.filter { row -> row.codes.any { barcodeMatches(it, value) } } }.orEmpty()
+    val all = candidates.distinctBy { it.key }
+    val compatible = all.filter { it.weighted == line.weighted }
+    val knownCode = code?.let { value -> all.filter { row -> row.codes.any { barcodeMatches(it, value) } } }.orEmpty()
+    val barcodeMatches = knownCode.filter { it.weighted == line.weighted }
+    if (knownCode.isNotEmpty() && barcodeMatches.isEmpty()) return ReceiptCatalogMatch(emptyList(), allowCreate = false)
     val matches = if (barcodeMatches.isNotEmpty()) barcodeMatches else compatible.filter { row ->
         row.storeLinked && (code == null || row.codes.isEmpty()) &&
             (receiptCatalogName(row.name, line.weighted) == name &&
@@ -87,10 +91,34 @@ internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCata
     return ReceiptCatalogMatch(ordered, chosen?.key)
 }
 
+/** These are suggestions for a human, never automatic identity matches.
+ * Price can break a tie between similar names; it cannot create a match alone. */
+internal fun receiptCatalogReview(line: ReceiptLine, candidates: List<ReceiptCatalogOption>): ReceiptCatalogMatch {
+    val exact = receiptCatalogMatch(line, candidates)
+    if (exact.options.isNotEmpty() || !exact.allowCreate) return exact
+    val text = receiptCatalogName(line.name, line.weighted)
+    val words = text.split(" ").filter { it.length >= 3 && it.any(Char::isLetter) }.toSet()
+    if (words.isEmpty()) return exact
+    val similar = candidates.distinctBy { it.key }.filter { row ->
+        if (!row.storeLinked || row.weighted != line.weighted) return@filter false
+        val candidate = receiptCatalogName(row.name, line.weighted)
+        val candidateWords = candidate.split(" ").filter { it.length >= 3 && it.any(Char::isLetter) }.toSet()
+        val shared = words intersect candidateWords
+        val all = words + candidateWords
+        candidate == text || (shared.isNotEmpty() &&
+            (shared.size * 3 >= all.size * 2 || (row.price == line.price && shared.size * 2 >= all.size)))
+    }.sortedWith(compareByDescending<ReceiptCatalogOption> { it.price == line.price }
+        .thenByDescending { it.official }.thenBy { it.name }).take(20)
+    return if (similar.isEmpty()) exact else ReceiptCatalogMatch(similar, allowCreate = true)
+}
+
 /** The preview does not save products or purchases. */
 internal data class ReceiptCatalogPlan(
     val receiptKey: String,
     val store: String,
     val units: Map<Int, Int>,
     val lines: List<ReceiptCatalogMatch>,
+    val lentaAddress: String = "",
+    val magnitOutlet: String = "",
+    val account: String? = null,
 )

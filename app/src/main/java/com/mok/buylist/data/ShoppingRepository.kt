@@ -1172,7 +1172,6 @@ class ShoppingRepository(
             return if (row.key.startsWith("lenta:")) row.key.removePrefix("lenta:").toLong() to ""
                 else null to row.key.removePrefix("custom:")
         }
-        require(selectedKey == RECEIPT_NEW_PRODUCT || match.options.isEmpty()) { "Выберите товар для позиции: $name" }
         // Even an explicit new-card choice cannot duplicate a unique known
         // barcode or an already identified item of this store.
         if (selectedKey == RECEIPT_NEW_PRODUCT && match.suggested != null) {
@@ -1180,6 +1179,7 @@ class ShoppingRepository(
             return if (key.startsWith("lenta:")) key.removePrefix("lenta:").toLong() to ""
                 else null to key.removePrefix("custom:")
         }
+        require(match.allowCreate && match.options.isEmpty()) { "Выберите существующий товар для позиции: $name" }
         require(code.isBlank() || options.none { row -> row.codes.any { com.mok.buylist.sync.barcodeMatches(it, code) } }) {
             "Штрихкод уже принадлежит товару: $name"
         }
@@ -1337,42 +1337,33 @@ class ShoppingRepository(
         val eventId = receiptEntryId(receipt, index)
         if (dao.getArchives().any { archive -> archive.events.any { decodePurchaseEvent(it)?.id == eventId } }) return@withTransaction "Позиция уже добавлена в архив"
         val now = com.mok.buylist.sync.MutationClock.next()
-        val lenta = productId?.let { dao.findLentaProduct(it) }
-        if (productId != null && lenta == null) return@withTransaction "Товар Ленты не сохранён"
+        if (productId != null && customId != null) return@withTransaction "Выберите один товар"
+        val selected = productId?.let { "lenta:$it" } ?: customId?.let(::customKey)
+        val chosenName = if (selected == null) normalizeName(newName.orEmpty()) else line.name
+        if (chosenName.isBlank()) return@withTransaction "Выберите товар"
+        val code = newBarcode.trim().ifBlank { line.barcode }
+        val (linkedLentaId, linkedCustomId) = try {
+            archiveCatalogProduct(chosenName.take(MAX_CUSTOM_PRODUCT_NAME_LENGTH), code, weighted, attached.storeId,
+                "receipt-product:" + receipt.key + ":" + index, line.price, selected)
+        } catch (e: IllegalArgumentException) {
+            return@withTransaction e.message ?: "Проверьте выбранный товар"
+        } catch (e: IllegalStateException) {
+            return@withTransaction e.message ?: "Выберите товар"
+        }
         if (current.events.mapNotNull(::decodePurchaseEvent).any { event ->
-            ((productId != null && event.productId == productId) || (customId != null && event.customProductId == customId)) &&
-                (event.weightGrams != null) != weighted }) return@withTransaction "Этот товар уже есть в архиве с другой единицей продажи. Выберите его для исправления."
-        if (lenta?.isWeighted != null && lenta.isWeighted != weighted) return@withTransaction "Единица продажи товара отличается от чека"
-        val code = newBarcode.trim()
-        if (code.isNotEmpty() && !validProductBarcode(code)) return@withTransaction "Некорректный штрихкод"
-        val custom = if (customId != null) dao.getCustomProducts().firstOrNull { it.id == customId && !it.deleted }
-            ?: return@withTransaction "Товар не найден"
-        else if (lenta == null) {
-            val name = normalizeName(newName.orEmpty())
-            if (name.isBlank() || name.length > MAX_CUSTOM_PRODUCT_NAME_LENGTH) return@withTransaction "Проверьте название товара"
-            val active = dao.getCustomProducts().filterNot { it.deleted }
-            val aliases = dao.getCustomProductBarcodes()
-            val existingKeys = CatalogBarcodeIndex(active, emptyList(), aliases, emptyList()).exact(code).toSet()
-            val existing = active.filter { row -> if (code.isNotBlank())
-                customKey(row.id) in existingKeys
-                else row.name.equals(name, ignoreCase = true) && row.isWeighted == weighted }
-            if (existing.size > 1) return@withTransaction "Найдено несколько товаров — выберите существующий"
-            if (code.isNotBlank() && dao.getProductBarcodes().any { !it.deleted && com.mok.buylist.sync.barcodeMatches(it.code, code) })
-                return@withTransaction "Штрихкод уже есть в каталоге Ленты"
-            existing.singleOrNull() ?: CustomProduct(id = UUID.nameUUIDFromBytes(("receipt-product:" + receipt.key + ":" + index).toByteArray()).toString(), name = name, barcode = code, updatedAt = now, isWeighted = weighted).also { row ->
-                dao.upsertCustomProduct(row)
-                if (code.isNotBlank()) dao.upsertCustomProductBarcode(CustomProductBarcode(row.id, code, now))
-            }
-        } else null
-        if (custom != null && custom.isWeighted != weighted) return@withTransaction "Единица продажи своего товара отличается от чека"
-        val name = lenta?.name ?: custom?.name ?: return@withTransaction "Товар не выбран"
+            ((linkedLentaId != null && event.productId == linkedLentaId) ||
+                (linkedCustomId.isNotBlank() && event.customProductId == linkedCustomId)) &&
+                (event.weightGrams != null) != weighted }) {
+            error("Этот товар уже есть в архиве с другой единицей продажи. Выберите его для исправления.")
+        }
+        val name = normalizeName(line.name)
         val store = attached.storeId
-        val event = PurchaseEvent(eventId, lenta?.id, name, line.price, "receipt", line.quantity ?: 1,
-            current.completedAt, profile.id, "", "", 0, weightGrams = line.grams, customProductId = custom?.id.orEmpty(), storeId = store, revisedAt = now)
+        val event = PurchaseEvent(eventId, linkedLentaId, name, line.price, "receipt", line.quantity ?: 1,
+            current.completedAt, profile.id, "", "", 0, weightGrams = line.grams, customProductId = linkedCustomId, storeId = store, revisedAt = now)
         dao.updateArchived(current.copy(items = (current.names + name).joinToString("\n"), itemCount = current.names.size + 1,
             buyers = (current.buyerIds + profile.id).joinToString("\n"), quantities = (current.counts + event.quantity).joinToString("\n"),
             purchaseEvents = (current.events + encodePurchaseEvent(event)).joinToString("\n")))
-        attachBoughtProductToStore(store, lenta?.id?.let { "lenta:$it" } ?: customKey(custom?.id.orEmpty()), now)
+        attachBoughtProductToStore(store, linkedLentaId?.let { "lenta:$it" } ?: customKey(linkedCustomId), now)
         dao.upsertReceiptLinks(listOf(StoredReceiptLink(receipt.key, index, event.id, now)))
         null
     }

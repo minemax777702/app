@@ -132,11 +132,12 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                         if (line.computedTotal() != line.sum) Text("Уточните единицу продажи или исходные данные", color = p.error, style = UiTextStyles.caption)
                         plan?.lines?.getOrNull(index)?.let { match ->
                             val choices = match.options.map { it.name + (it.price?.let { price -> " · " + formatUiMoney(price) } ?: "") + if (it.official) " · Каталог" else "" }
-                            val ids = if (match.options.isEmpty()) listOf(RECEIPT_NEW_PRODUCT) else match.options.map { it.key }
-                            val labels = if (match.options.isEmpty()) listOf("Создать свой товар") else choices
+                            val ids = match.options.map { it.key } + if (match.allowCreate) listOf(RECEIPT_NEW_PRODUCT) else emptyList()
+                            val labels = choices + if (match.allowCreate) listOf("Создать свой товар") else emptyList()
                             val selected = selections[index]
                             if (match.lookupFailed) Text("Каталог магазина недоступен. Подтвердите создание своего товара.", color = p.error, style = UiTextStyles.caption)
-                            if (ids.size == 1 && selected == null) FreshCutSecondaryButton(labels.single(), {
+                            if (ids.isEmpty()) Text("Штрихкод уже есть в каталоге, но единица продажи отличается. Проверьте позицию.", color = p.error, style = UiTextStyles.caption)
+                            else if (ids.size == 1 && selected == null) FreshCutSecondaryButton(labels.single(), {
                                 selections[index] = ids.single()
                             }, enabled = !busy)
                             else FilterSelect("Привязка товара", ids.indexOf(selected).let { labels.getOrNull(it) } ?: "Выберите товар", labels) { option ->
@@ -157,7 +158,7 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                         val prepared = viewModel.prepareReceiptCatalog(receipt, store, units.toMap())
                         selections.clear()
                         prepared.lines.forEachIndexed { index, match ->
-                            val suggested = match.suggested ?: RECEIPT_NEW_PRODUCT.takeIf { match.options.isEmpty() && !match.lookupFailed }
+                            val suggested = match.suggested ?: RECEIPT_NEW_PRODUCT.takeIf { match.options.isEmpty() && match.allowCreate && !match.lookupFailed }
                             if (suggested != null) selections[index] = suggested
                         }
                         catalogPlan = prepared

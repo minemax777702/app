@@ -67,7 +67,7 @@ class ProductStorePriceSummaryTest {
             listOf(StoreProduct(magnitId, key, 13499L, updatedAt = 200L),
                 StoreProduct(lentaId, key, 13999L, updatedAt = 201L)),
             listOf(receipt(key, "store-a", 11999L, 100L), receipt(key, "store-b", null, 100L)))
-        assertEquals(ProductShopPriceSource.CATALOG, rows.first { it.storeId == magnitId }.source)
+        assertEquals(ProductShopPriceSource.SAVED, rows.first { it.storeId == magnitId }.source)
         assertEquals(false, rows.first { it.storeId == magnitId }.manual)
         assertEquals(ProductShopPriceSource.LENTA_OVERRIDE, rows.first { it.storeId == lentaId }.source)
         assertEquals(true, rows.first { it.storeId == lentaId }.manual)
@@ -166,5 +166,16 @@ class ProductStorePriceSummaryTest {
         assertNull(milk.first { it.storeId == "store-b" }.priceKopecks)
         assertEquals(5000L, index.prices("custom:bread").single().priceKopecks)
         assertEquals(emptyList<ProductShopPrice>(), index.prices("custom:unknown"))
+    }
+    @org.junit.Test fun officialOutletQuoteWinsWithoutReplacingSavedOrPaidPrice() {
+        val store = com.mok.buylist.data.ShoppingStore("magnit", "Магнит", updatedAt = 1L)
+        val key = "custom:6d61676e-6974-8000-8000-00021cc5acef"
+        val link = com.mok.buylist.data.StoreProduct(store.id, key, 13499, 10)
+        val quote = com.mok.buylist.data.OutletPriceObservation("magnit", "992105", key, 20, 12999, true, "storefront")
+        val prices = productShopPrices(key, listOf(store), listOf(link), emptyList(), magnitOffers = listOf(quote))
+        assertEquals(12999L, prices.single().priceKopecks)
+        assertEquals(ProductShopPriceSource.CATALOG, prices.single().source)
+        assertEquals(20L, prices.single().catalogPriceAt)
+        assertEquals(13499L, link.priceKopecks)
     }
 }

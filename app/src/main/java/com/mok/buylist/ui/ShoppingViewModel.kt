@@ -686,7 +686,9 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         val result = lines.map { line ->
             val match = com.mok.buylist.data.receiptCatalogMatch(line, local)
             // Confirmed local identities do not require a network request.
-            if (match.suggested != null || match.options.isNotEmpty() || (!useLenta && !useMagnit)) match
+            if (match.suggested != null || match.options.isNotEmpty() || !match.allowCreate || (!useLenta && !useMagnit)) {
+                if (match.options.isEmpty() && match.allowCreate) com.mok.buylist.data.receiptCatalogReview(line, local) else match
+            }
             else {
                 val query = com.mok.buylist.data.receiptCatalogSearchQuery(line).take(200)
                 if (query.length < 2) match
@@ -709,8 +711,8 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                         cache[query] = found
                         found
                     }
-                    if (remote == null) match.copy(lookupFailed = true)
-                    else com.mok.buylist.data.receiptCatalogMatch(line, remote)
+                    if (remote == null) com.mok.buylist.data.receiptCatalogReview(line, local).copy(lookupFailed = true)
+                    else com.mok.buylist.data.receiptCatalogReview(line, local + remote)
                 }
             }
         }
@@ -718,18 +720,21 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             app.catalogSearchSettings.forAccount(selection).value.magnitStoreCode == settings.magnitStoreCode) {
             "Магазин изменился. Повторите поиск."
         }
-        return com.mok.buylist.data.ReceiptCatalogPlan(receipt.key, store, units.toMap(), result)
+        return com.mok.buylist.data.ReceiptCatalogPlan(receipt.key, store, units.toMap(), result, address, settings.magnitStoreCode, selection)
     }
 
     internal suspend fun createArchiveFromReceipt(receipt: com.mok.buylist.data.ReceiptDocument, store: String,
         units: Map<Int, Int>, plan: com.mok.buylist.data.ReceiptCatalogPlan,
         selections: Map<Int, String>): com.mok.buylist.data.ReceiptArchiveResult = actionMutex.withLock {
         check(plan.receiptKey == receipt.key && plan.store == store && plan.units == units &&
-            plan.lines.size == selections.size) { "Проверьте сопоставление товаров повторно" }
+            plan.lines.size == selections.size && plan.account == app.lentaAddressSettings.current.value.account &&
+            plan.lentaAddress == lenta.address.value &&
+            plan.magnitOutlet == app.catalogSearchSettings.forAccount(plan.account).value.magnitStoreCode) { "Проверьте сопоставление товаров повторно: магазин или чек изменился" }
         val resolved = linkedMapOf<Int, String>()
         plan.lines.forEachIndexed { index, match ->
             val choice = selections[index] ?: error("Выберите товар для позиции " + (index + 1))
             if (choice == com.mok.buylist.data.RECEIPT_NEW_PRODUCT) {
+                check(match.allowCreate) { "Для позиции уже найден товар в каталоге" }
                 resolved[index] = choice
             } else {
                 val option = match.options.firstOrNull { it.key == choice } ?: error("Выбранный товар недоступен")

@@ -248,7 +248,12 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
             val saved = mergeLentaDetails(existing, fresh, updatePrice = priceAvailable)
             lentaOutletObservation(existing)?.let { dao.insertOutletPrice(it) }
             lentaOutletObservation(saved)?.let { dao.insertOutletPrice(it) }
-            dao.upsertLentaProduct(saved.toStored().copy(updatedAt = dao.findLentaProduct(id)?.updatedAt ?: 0L))
+            val current = checkNotNull(dao.findLentaProduct(id))
+            val next = saved.toStored()
+            val metadataChanged = next.name != current.name || next.pack != current.pack || next.image != current.image ||
+                next.ean != current.ean || next.isWeighted != current.isWeighted
+            val stamp = if (metadataChanged) maxOf(current.updatedAt + 1, com.mok.buylist.sync.MutationClock.next()) else current.updatedAt
+            dao.upsertLentaProduct(next.copy(updatedAt = stamp))
             ensureWeightedItems(saved)
             rememberBarcode(id, existing.ean)
             rememberBarcode(id, fresh.ean)
