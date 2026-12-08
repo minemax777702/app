@@ -75,4 +75,17 @@ class CatalogIdentityTest {
             emptyMap(), links, listOf(shop))
         assertEquals(customKey(receipt.id), coded[customKey(receipt.id)])
     }
+
+    @Test fun receiptOnlyLentaCardUsesLentaArticleNotOtherChain() {
+        val receipt = CustomProduct("9ae91055-be6d-368e-b270-8a321e3e0d71", "Мандарины Надоркотт вес", updatedAt = 1, isWeighted = true)
+        val lenta = LentaProduct(7, "Мандарины Надоркотт, весовые", "", "", "", "", "", "", isWeighted = true)
+        val magnit = CustomProduct(magnitCatalogId("123"), "Мандарины Надоркотт", updatedAt = 2, isWeighted = true)
+        val lentaShop = ShoppingStore(lentaStoreId(), "Лента", updatedAt = 1)
+        val magnitShop = ShoppingStore(stableStoreId("Магнит"), "Магнит", updatedAt = 1)
+        val links = listOf(StoreProduct(lentaShop.id, customKey(receipt.id)), StoreProduct(magnitShop.id, customKey(magnit.id)))
+        val ids = receiptAwareCatalogIdentities(listOf(lenta), listOf(receipt, magnit), emptyList(), emptyList(),
+            emptyMap(), links, listOf(lentaShop, magnitShop))
+        assertEquals("lenta:7", ids[customKey(receipt.id)])
+        assertEquals(customKey(magnit.id), ids[customKey(magnit.id)])
+    }
 }
