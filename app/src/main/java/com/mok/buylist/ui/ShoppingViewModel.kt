@@ -162,9 +162,13 @@ class ShoppingViewModel internal constructor(application: Application, workspace
 
     internal val catalogRedirects = repository.observeCatalogRedirects()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
-    private val catalogIdentityInputs = combine(lenta.products, customProducts, customBarcodes, lenta.barcodeRows, catalogRedirects) { products, custom, customCodes, lentaCodes, redirects ->
-        products to com.mok.buylist.data.sharedCatalogIdentities(products, custom, lentaCodes, customCodes, redirects)
-    }
+    private val catalogIdentityInputs = combine(
+        combine(lenta.products, customProducts, customBarcodes, lenta.barcodeRows, catalogRedirects) { products, custom, customCodes, lentaCodes, redirects ->
+            { links: List<com.mok.buylist.data.StoreProduct>, shops: List<ShoppingStore> ->
+                products to com.mok.buylist.data.receiptAwareCatalogIdentities(products, custom, lentaCodes, customCodes, redirects, links, shops)
+            }
+        }, storeProducts, stores
+    ) { project, links, shops -> project(links, shops) }
     private val priceInputs = combine(catalogIdentityInputs, lenta.address, magnitOffers) { input, address, offers ->
         Triple(input.first, address, input.second) to offers
     }
@@ -266,12 +270,76 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         }
     }
 
+    private suspend fun syncReceiptProviderProduct(product: CustomProduct): String? {
+        val chain = repository.receiptProviderChainForProduct(product) ?: return "Карточка требует ручной проверки"
+        val account = app.lentaAddressSettings.current.value.account
+        val settings = app.catalogSearchSettings.forAccount(account).value
+        val address = lenta.address.value
+        val line = com.mok.buylist.data.ReceiptLine(product.name, 11, java.math.BigDecimal.ONE, 0, 0, "")
+        val query = com.mok.buylist.data.receiptCatalogSearchQuery(line).take(200)
+        if (query.length < 2) return "Название товара слишком короткое"
+        val options = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+            val found = linkedMapOf<String, com.mok.buylist.data.ReceiptCatalogOption>()
+            var complete = false
+            if (chain == "lenta" && settings.lentaEnabled && address.isNotBlank()) {
+                for (page in 1..10) {
+                    val response = lenta.search(query, address, page)
+                    if (response.isEmpty()) { complete = true; break }
+                    val previousSize = found.size
+                    response.forEach { row ->
+                        val key = "lenta:${row.id}"
+                        found[key] = com.mok.buylist.data.ReceiptCatalogOption(key, row.name, row.isWeighted,
+                            com.mok.buylist.data.parsePriceKopecks(row.price), official = true, pack = row.pack, lenta = row)
+                    }
+                    if (found.size == previousSize) break
+                }
+            } else if (chain == "magnit" && settings.magnitEnabled) {
+                for (page in 0 until 10) {
+                    val response = app.magnitCatalog.search(query, page * com.mok.buylist.data.MAGNIT_PAGE_SIZE, settings.magnitStoreCode)
+                    val previousSize = found.size
+                    response.products.forEach { row ->
+                        val key = "custom:" + row.catalogId
+                        found[key] = com.mok.buylist.data.ReceiptCatalogOption(key, row.name, row.isWeighted,
+                            row.priceKopecks, official = true, magnit = row)
+                    }
+                    if (!response.hasMore) { complete = true; break }
+                    if (found.size == previousSize) break
+                }
+            }
+            if (complete) found.values.toList() else null
+        } ?: return "Не удалось полностью проверить каталог"
+        val option = com.mok.buylist.data.receiptCatalogMatch(line, options).options.singleOrNull()
+            ?: return "Товар не найден однозначно в каталоге"
+        if (option.price == null) return "Цена в каталоге недоступна"
+        return actionMutex.withLock {
+            if (app.lentaAddressSettings.current.value.account != account || lenta.address.value != address ||
+                app.catalogSearchSettings.forAccount(account).value != settings ||
+                repository.receiptProviderChainForProduct(product) != chain)
+                return@withLock "Карточка или магазин изменились"
+            val magnit = option.magnit
+            val lentaProduct = option.lenta
+            if (magnit != null) {
+                val saved = repository.saveMagnitProduct(magnit) ?: return@withLock "Не удалось сохранить товар Магнита"
+                saved.custom?.let {
+                    if (magnit.image.isNotBlank()) CustomProductPreviews.setFromMagnit(app, it.id, magnit.image, workspaceNamespace)
+                }
+            } else if (lentaProduct != null) {
+                lenta.save(lentaProduct)
+            } else return@withLock "Артикул не найден"
+            app.cloud.signal()
+            null
+        }
+    }
+
     fun refreshAllPrices() {
         if (batchPriceRefresh.value?.running == true || magnitPriceRefresh.value?.second == "Загрузка") return
         val ids = lenta.products.value.map { it.id }
         val magnit = customProducts.value.filter { !it.deleted &&
             com.mok.buylist.data.magnitArticleForProduct(com.mok.buylist.data.customKey(it.id), catalogRedirects.value) != null }
-        val total = ids.size + magnit.size
+        val receiptCards = customProducts.value.filter {
+            com.mok.buylist.data.receiptProviderChain(it, storeProducts.value, stores.value, customBarcodes.value) != null
+        }
+        val total = ids.size + magnit.size + receiptCards.size
         if (total == 0) return
         val address = lenta.address.value
         batchPriceRefresh.value = BatchPriceRefresh(0, total, 0, true)
@@ -301,6 +369,17 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                 if (batchPriceRefresh.value?.stopping == true) break
                 try {
                     if (updateMagnitOffer(product) != null) failed++
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { failed++ }
+                completed++
+                batchPriceRefresh.value = BatchPriceRefresh(completed, total, failed, true,
+                    missingBarcodes, missingPrices, stopping = batchPriceRefresh.value?.stopping == true)
+            }
+            if (!addressChanged) for (product in receiptCards) {
+                if (batchPriceRefresh.value?.stopping == true) break
+                if (lenta.address.value != address) { addressChanged = true; break }
+                try {
+                    if (syncReceiptProviderProduct(product) != null) failed++
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { failed++ }
                 completed++
@@ -503,8 +582,8 @@ class ShoppingViewModel internal constructor(application: Application, workspace
 
     private fun chooseProductStore(key: String, name: String, external: com.mok.buylist.data.LentaProduct? = null, add: (String?) -> Unit) {
         val catalog = (lenta.products.value + listOfNotNull(external)).distinctBy { it.id }
-        val aliases = com.mok.buylist.data.sharedCatalogIdentities(catalog, customProducts.value,
-            lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value)
+        val aliases = com.mok.buylist.data.receiptAwareCatalogIdentities(catalog, customProducts.value,
+            lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value, storeProducts.value, stores.value)
         val available = stores.value.filterNot { it.deleted }
         val prices = productShopPrices(key, stores.value, storeProducts.value,
             expensePurchases(archive.value, bought.value), aliases, catalog, lenta.address.value, magnitOffers.value)
@@ -535,7 +614,12 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             }
             onResult(added)
         }
-            if (storeId != null && stores.value.any { it.id == storeId && !it.deleted &&
+            val receiptChain = repository.receiptProviderChainForProduct(product)
+            if (receiptChain != null) {
+                try { syncReceiptProviderProduct(product) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { /* Offline: preserve the original receipt card and list. */ }
+            } else if (storeId != null && stores.value.any { it.id == storeId && !it.deleted &&
                     it.nameKey == nameKeyOf("Магнит") }) {
                 val key = com.mok.buylist.data.customKey(product.id)
                 val redirects = catalogRedirects.value

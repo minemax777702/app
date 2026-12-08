@@ -170,9 +170,11 @@ class ShoppingRepository(
         if (productKey.isBlank() || storeId.isBlank()) return null
         if (storeId != lentaStoreId() && dao.getStores().none { it.id == storeId && !it.deleted }) return null
         val lentaProducts = dao.getLentaProducts().map { it.toProduct() }
-        val aliases = sharedCatalogIdentities(
+        val links = dao.getStoreProducts()
+        val aliases = receiptAwareCatalogIdentities(
             lentaProducts, dao.getCustomProducts(),
-            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), currentCatalogRedirects())
+            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), currentCatalogRedirects(),
+            links, standardStoreDirectory(dao.getStores(), links))
         val canonical = aliases[productKey] ?: productKey
         val configured = dao.getPricedStoreProducts(storeId).filter {
             (aliases[it.productKey] ?: it.productKey) == canonical }
@@ -556,9 +558,11 @@ class ShoppingRepository(
 
     /** Find an active item by shared product identity, regardless of its source catalog. */
     private suspend fun findActiveIdentity(key: String): ShoppingItem? {
-        val identities = sharedCatalogIdentities(
+        val links = dao.getStoreProducts()
+        val identities = receiptAwareCatalogIdentities(
             dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
-            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), currentCatalogRedirects())
+            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), currentCatalogRedirects(),
+            links, standardStoreDirectory(dao.getStores(), links))
         val wanted = identities[key] ?: key
         return dao.getItems().firstOrNull { item ->
             val itemKey = when {
@@ -1099,6 +1103,16 @@ class ShoppingRepository(
         val name = normalizeName(raw)
         require(name.isNotBlank() && name.length <= 100) { "Укажите название магазина" }
         return createStore(name) ?: error("Не удалось сохранить магазин")
+    }
+
+    internal suspend fun receiptProviderChainForProduct(expected: CustomProduct): String? = db.withTransaction {
+        val product = dao.getCustomProducts().singleOrNull { it.id == expected.id && !it.deleted }
+            ?: return@withTransaction null
+        val redirects = currentCatalogRedirects()
+        if (product != expected || customKey(product.id) in redirects || customKey(product.id) in redirects.values)
+            return@withTransaction null
+        val links = dao.getStoreProducts()
+        receiptProviderChain(product, links, standardStoreDirectory(dao.getStores(), links), dao.getCustomProductBarcodes())
     }
 
     /** Read one immutable catalog projection for all lines of a receipt. */

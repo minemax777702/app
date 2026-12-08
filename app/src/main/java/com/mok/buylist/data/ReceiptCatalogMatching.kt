@@ -54,9 +54,13 @@ internal fun receiptCatalogName(name: String, weighted: Boolean): String {
         .replace(Regex("""[^\p{L}\p{N}.%]+"""), " ").trim().trimEnd('.')
 }
 
-internal fun receiptCatalogSearchQuery(line: ReceiptLine): String =
-    if (line.weighted) line.name.trim().replace(weightLabel, "").replace(kilogramLabel, "").trim()
-    else line.name.trim()
+internal fun receiptCatalogSearchQuery(line: ReceiptLine): String {
+    var query = line.name.trim()
+    if (line.weighted) repeat(2) {
+        query = query.replace(weightLabel, "").replace(kilogramLabel, "").trim()
+    }
+    return query
+}
 
 /** A receipt-created name match is not proof that the provider article has been found. */
 internal fun shouldLookupReceiptCatalog(line: ReceiptLine, match: ReceiptCatalogMatch): Boolean {

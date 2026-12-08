@@ -158,9 +158,9 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val unitLocked = "weighted" in lockedFields
     val codesLocked = "barcodes" in lockedFields
     val magnitArticle = ownProduct?.let { com.mok.buylist.data.magnitArticleForProduct("custom:" + it.id, catalogRedirects) }
-    val identities = remember(products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects) {
-        com.mok.buylist.data.sharedCatalogIdentities(
-            products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects)
+    val identities = remember(products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects, storeLinks, stores) {
+        com.mok.buylist.data.receiptAwareCatalogIdentities(
+            products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects, storeLinks, stores)
     }
     val sharedKey = identities[productKey] ?: productKey
     val rows = remember(purchases, sharedKey, identities) {

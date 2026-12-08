@@ -47,4 +47,32 @@ class CatalogIdentityTest {
         assertEquals("lenta:7", ids["lenta:7"])
         assertEquals("lenta:8", ids["lenta:8"])
     }
+
+    @Test fun receiptOnlyWeightedCardResolvesToUniqueProviderWithinItsChain() {
+        val receipt = CustomProduct("1bfcd6f4-a037-37af-b2bb-3b7ff6d67d7c", "БАНАНЫ 1кг", updatedAt = 1, isWeighted = true)
+        val magnit = CustomProduct(magnitCatalogId("123"), "Бананы", updatedAt = 2, isWeighted = true)
+        val lenta = LentaProduct(7, "Бананы, весовые", "", "", "", "", "", "", isWeighted = true)
+        val shop = ShoppingStore(stableStoreId("Магнит"), "Магнит", updatedAt = 1)
+        val links = listOf(StoreProduct(shop.id, customKey(receipt.id)), StoreProduct(shop.id, customKey(magnit.id)))
+        val ids = receiptAwareCatalogIdentities(listOf(lenta), listOf(receipt, magnit), emptyList(), emptyList(), emptyMap(), links, listOf(shop))
+        assertEquals(customKey(magnit.id), ids[customKey(receipt.id)])
+        assertEquals("lenta:7", ids["lenta:7"])
+        val second = magnit.copy(id = magnitCatalogId("124"))
+        val ambiguous = receiptAwareCatalogIdentities(listOf(lenta), listOf(receipt, magnit, second), emptyList(), emptyList(), emptyMap(),
+            links + StoreProduct(shop.id, customKey(second.id)), listOf(shop))
+        assertEquals(customKey(receipt.id), ambiguous[customKey(receipt.id)])
+    }
+
+    @Test fun receiptAliasesDoNotOverrideManualPricesOrBarcodeClaims() {
+        val receipt = CustomProduct("1bfcd6f4-a037-37af-b2bb-3b7ff6d67d7c", "БАНАНЫ 1кг", updatedAt = 1, isWeighted = true)
+        val magnit = CustomProduct(magnitCatalogId("123"), "Бананы", updatedAt = 2, isWeighted = true)
+        val shop = ShoppingStore(stableStoreId("Магнит"), "Магнит", updatedAt = 1)
+        val links = listOf(StoreProduct(shop.id, customKey(receipt.id)), StoreProduct(shop.id, customKey(magnit.id)))
+        val priced = receiptAwareCatalogIdentities(emptyList(), listOf(receipt, magnit), emptyList(), emptyList(), emptyMap(),
+            listOf(links.first().copy(priceKopecks = 10000), links.last()), listOf(shop))
+        assertEquals(customKey(receipt.id), priced[customKey(receipt.id)])
+        val coded = receiptAwareCatalogIdentities(emptyList(), listOf(receipt, magnit), emptyList(), listOf(CustomProductBarcode(receipt.id, a)),
+            emptyMap(), links, listOf(shop))
+        assertEquals(customKey(receipt.id), coded[customKey(receipt.id)])
+    }
 }

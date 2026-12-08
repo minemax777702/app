@@ -155,9 +155,9 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     val lentaById = remember(lentaProducts) { lentaProducts.associateBy { it.id } }
     val lentaBarcodes by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
-    val sharedIdentities = remember(lentaProducts, customProducts, lentaBarcodes, customBarcodes, catalogRedirects) {
-        com.mok.buylist.data.sharedCatalogIdentities(
-            lentaProducts, customProducts, lentaBarcodes, customBarcodes, catalogRedirects)
+    val sharedIdentities = remember(lentaProducts, customProducts, lentaBarcodes, customBarcodes, catalogRedirects, storeLinks, stores) {
+        com.mok.buylist.data.receiptAwareCatalogIdentities(
+            lentaProducts, customProducts, lentaBarcodes, customBarcodes, catalogRedirects, storeLinks, stores)
     }
     val recordedPurchases = remember(archive, bought) { expensePurchases(archive, bought) }
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()

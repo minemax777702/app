@@ -78,3 +78,68 @@ internal fun sharedCatalogIdentities(
     }
     return identities + redirects.mapValues { (_, target) -> identities[target] ?: target }
 }
+
+
+/**
+ * A legacy receipt-only card has a name-based UUID, unlike a manually added
+ * card or a provider article. Resolve only unpriced, barcode-free weighted
+ * cards with exactly one chain link. This projection never deletes records.
+ */
+internal fun receiptProviderChain(
+    product: CustomProduct,
+    links: List<StoreProduct>,
+    stores: List<ShoppingStore>,
+    codes: List<CustomProductBarcode>,
+): String? {
+    if (product.deleted || !product.isWeighted || product.barcode.isNotBlank() ||
+        product.estimatedPriceKopecks != null ||
+        runCatching { java.util.UUID.fromString(product.id).version() }.getOrNull() != 3 ||
+        codes.any { it.productId == product.id && !it.deleted }) return null
+    val link = links.filter { !it.deleted && it.productKey == customKey(product.id) }.singleOrNull() ?: return null
+    if (link.priceKopecks != null) return null
+    val shop = stores.singleOrNull { it.id == link.storeId && !it.deleted } ?: return null
+    return when (shop.nameKey) {
+        nameKeyOf("Магнит") -> "magnit"
+        nameKeyOf("Лента") -> "lenta"
+        else -> null
+    }
+}
+
+/** Resolve only unique same-chain weighted articles in the shared catalog.
+ * This is a reversible read projection, not a catalog merge or fiscal rewrite.
+ */
+internal fun receiptAwareCatalogIdentities(
+    lenta: List<LentaProduct>,
+    custom: List<CustomProduct>,
+    lentaBarcodes: List<StoredProductBarcode>,
+    customBarcodes: List<CustomProductBarcode>,
+    redirects: Map<String, String>,
+    links: List<StoreProduct>,
+    stores: List<ShoppingStore>,
+): Map<String, String> {
+    val base = sharedCatalogIdentities(lenta, custom, lentaBarcodes, customBarcodes, redirects)
+    val result = base.toMutableMap()
+    val magnitStores = stores.filter { !it.deleted && it.nameKey == nameKeyOf("Магнит") }.mapTo(HashSet()) { it.id }
+    val magnitKeys = links.filter { !it.deleted && it.storeId in magnitStores }.mapTo(HashSet()) {
+        base[it.productKey] ?: it.productKey
+    }
+    val magnit = custom.filter { !it.deleted && it.isWeighted &&
+        magnitArticleForProduct(customKey(it.id), redirects) != null &&
+        (base[customKey(it.id)] ?: customKey(it.id)) in magnitKeys }
+    for (product in custom) {
+        val key = customKey(product.id)
+        if (base[key] != key || key in redirects || key in redirects.values) continue
+        val chain = receiptProviderChain(product, links, stores, customBarcodes) ?: continue
+        val name = receiptCatalogName(product.name, true)
+        if (name.isBlank()) continue
+        val candidates = when (chain) {
+            "lenta" -> lenta.filter { it.isWeighted == true && receiptCatalogName(it.name, true) == name }
+                .map { "lenta:${it.id}" }
+            "magnit" -> magnit.filter { receiptCatalogName(it.name, true) == name }.map { customKey(it.id) }
+            else -> emptyList()
+        }.distinct()
+        val target = candidates.singleOrNull() ?: continue
+        if (target != key) result[key] = base[target] ?: target
+    }
+    return result
+}

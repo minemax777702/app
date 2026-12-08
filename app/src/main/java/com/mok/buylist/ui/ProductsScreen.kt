@@ -124,9 +124,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             { viewModel.refreshPrice(product.id) }
         }
     }
-    val identities = remember(products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects) {
-        com.mok.buylist.data.sharedCatalogIdentities(
-            products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects)
+    val identities = remember(products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects, storeLinks, stores) {
+        com.mok.buylist.data.receiptAwareCatalogIdentities(
+            products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects, storeLinks, stores)
     }
     val localIndex = remember(customProducts, customBarcodeRows) {
         LocalProductSearchIndex(customProducts, customBarcodeRows)
