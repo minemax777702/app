@@ -1133,7 +1133,7 @@ class ShoppingRepository(
                 listOf(product.barcode).filter { code -> aliases.none { it.code == code && it.deleted } })
                 .filter(::validProductBarcode).toSet()
             ReceiptCatalogOption(key, product.name, product.isWeighted, price(key), codes,
-                storeLinked = linked(key), official = magnitArticleForProduct(key, redirects) != null)
+                storeLinked = linked(key), official = magnitSelected && magnitArticleForProduct(key, redirects) != null)
         } + lenta.map { product ->
             val key = "lenta:" + product.id
             val aliases = lentaCodes.filter { it.productId == product.id }
@@ -1143,7 +1143,7 @@ class ShoppingRepository(
             val offer = product.takeIf { lentaStoreId() in storeIds && address.isNotBlank() &&
                 it.address == address && it.channel == "locc" }?.price?.let(::parsePriceKopecks)
             ReceiptCatalogOption(key, product.name, product.isWeighted, price(key) ?: offer, codes,
-                storeLinked = lentaStoreId() in storeIds || linked(key), official = true, pack = product.pack)
+                storeLinked = lentaStoreId() in storeIds || linked(key), official = lentaStoreId() in storeIds, pack = product.pack)
         }
         return rows.groupBy { identities[it.key] ?: it.key }.map { (key, related) ->
             val primary = related.firstOrNull { it.key == key } ?: related.first()

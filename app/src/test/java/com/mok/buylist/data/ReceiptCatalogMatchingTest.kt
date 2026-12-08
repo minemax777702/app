@@ -24,7 +24,24 @@ class ReceiptCatalogMatchingTest {
         assertTrue(shouldLookupReceiptCatalog(receipt, receiptCatalogMatch(receipt, listOf(own))))
         assertFalse(shouldLookupReceiptCatalog(receipt, receiptCatalogMatch(receipt, listOf(official))))
         assertEquals("magnit", receiptCatalogMatch(receipt, listOf(own, official)).suggested)
-        assertNull(receiptCatalogMatch(receipt, listOf(own, official.copy(price = 13999))).suggested)
+        assertEquals("magnit", receiptCatalogMatch(receipt, listOf(own, official.copy(price = 13999))).suggested)
+    }
+
+    @Test fun unpricedOfficialCardStillRequiresLookup() {
+        val receipt = line("БАНАНЫ 1кг")
+        val own = ReceiptCatalogOption("magnit", "Бананы", true, null, official = true)
+        assertTrue(shouldLookupReceiptCatalog(receipt, receiptCatalogMatch(receipt, listOf(own))))
+    }
+
+    @Test fun liveProviderResultReplacesUnpricedLocalCopy() {
+        val receipt = line("БАНАНЫ 1кг")
+        val own = ReceiptCatalogOption("magnit", "Бананы", true, null, official = true)
+        val remote = MagnitProduct("123", "Бананы", 11999, null, true, "", null)
+        val live = own.copy(price = remote.priceKopecks, magnit = remote)
+        val result = receiptCatalogMatch(receipt, listOf(own, live))
+        assertEquals("magnit", result.suggested)
+        assertEquals(11999L, result.options.single().price)
+        assertEquals(remote, result.options.single().magnit)
     }
 
     @Test fun priceCannotIdentifyAnUnrelatedProduct() {

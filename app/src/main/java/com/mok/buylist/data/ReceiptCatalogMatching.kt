@@ -61,17 +61,22 @@ internal fun receiptCatalogSearchQuery(line: ReceiptLine): String =
 /** A receipt-created name match is not proof that the provider article has been found. */
 internal fun shouldLookupReceiptCatalog(line: ReceiptLine, match: ReceiptCatalogMatch): Boolean {
     if (match.options.isEmpty()) return match.allowCreate
-    val code = line.barcode.trim().takeIf(::validProductBarcode)
     return match.options.none { option ->
-        option.official && option.storeLinked ||
-            code != null && option.codes.any { barcodeMatches(it, code) }
+        option.official && option.storeLinked && option.price != null
     }
 }
 
 internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCatalogOption>): ReceiptCatalogMatch {
     val name = receiptCatalogName(line.name, line.weighted)
     val code = line.barcode.trim().takeIf(::validProductBarcode)
-    val all = candidates.distinctBy { it.key }
+    val all = candidates.groupBy { it.key }.values.map { rows ->
+        // The live provider result must not be hidden by an unpriced local copy.
+        val primary = rows.firstOrNull { it.lenta != null || it.magnit != null }
+            ?: rows.first()
+        primary.copy(codes = rows.flatMap { it.codes }.toSet(),
+            storeLinked = rows.any { it.storeLinked },
+            official = rows.any { it.official })
+    }
     val compatible = all.filter { it.weighted == line.weighted }
     val knownCode = code?.let { value -> all.filter { row -> row.codes.any { barcodeMatches(it, value) } } }.orEmpty()
     val barcodeMatches = knownCode.filter { it.weighted == line.weighted }
@@ -96,7 +101,9 @@ internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCata
         // A provider card wins over an unpriced receipt-created duplicate,
         // but two provider articles are never treated as the same item.
         ordered.any { it.official } && ordered.any { !it.official } ->
-            priced.filter { it.official }.singleOrNull()
+            ordered.filter { it.official }.singleOrNull()
+                ?.takeIf { line.weighted && code == null }
+                ?: priced.filter { it.official }.singleOrNull()
         priced.size == 1 -> priced.single()
         else -> null
     }

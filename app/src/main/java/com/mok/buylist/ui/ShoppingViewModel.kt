@@ -356,6 +356,20 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                     journal.record("Добавлен товар", it.name, after = it)
                 }
                 onResult(added)
+                if (added && storeId == com.mok.buylist.data.lentaStoreId() &&
+                    lenta.address.value.isNotBlank()) {
+                    val saved = lenta.savedProduct(product.id)
+                    if (saved == null || saved.address != lenta.address.value ||
+                        saved.channel != "locc" || com.mok.buylist.data.parsePriceKopecks(saved.price) == null) {
+                        try {
+                            if (saved == null && product.address == lenta.address.value && product.channel == "locc")
+                                lenta.save(product)
+                            if (lenta.savedProduct(product.id) != null) lenta.refreshProduct(product.id)
+                            app.cloud.signal()
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { /* Keep the item when the storefront is unavailable. */ }
+                    }
+                }
             } }
         }
     }
@@ -520,7 +534,21 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                 journal.record("Добавлен товар", it.name, after = it)
             }
             onResult(added)
-        } }
+        }
+            if (storeId != null && stores.value.any { it.id == storeId && !it.deleted &&
+                    it.nameKey == nameKeyOf("Магнит") }) {
+                val key = com.mok.buylist.data.customKey(product.id)
+                val redirects = catalogRedirects.value
+                val canonical = redirects[key] ?: key
+                if (com.mok.buylist.data.magnitArticleForProduct(canonical, redirects) != null &&
+                    magnitOffers.value.none { (redirects[it.productKey] ?: it.productKey) == canonical }) {
+                    try {
+                        updateMagnitOffer(product)
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { /* Keep the item when the storefront is unavailable. */ }
+                }
+            }
+        }
     }
 
     fun buyScannedCustom(product: CustomProduct, price: Long?, storeName: String, weightGrams: Int?,
