@@ -294,42 +294,11 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         val settings = app.catalogSearchSettings.forAccount(account).value
         val address = lenta.address.value
         val line = com.mok.buylist.data.ReceiptLine(product.name, if (product.isWeighted) 11 else 0, java.math.BigDecimal.ONE, 0, 0, "")
-        val query = com.mok.buylist.data.receiptCatalogSearchQuery(line).take(200)
-        if (query.length < 2) return "Название товара слишком короткое"
-        val options = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
-            val found = linkedMapOf<String, com.mok.buylist.data.ReceiptCatalogOption>()
-            var complete = false
-            if (chain == "lenta" && settings.lentaEnabled && address.isNotBlank()) {
-                var page = 1
-                while (true) {
-                    val response = lenta.search(query, address, page++)
-                    if (response.isEmpty()) { complete = true; break }
-                    val previousSize = found.size
-                    response.forEach { row ->
-                        val key = "lenta:${row.id}"
-                        found[key] = com.mok.buylist.data.ReceiptCatalogOption(key, row.name, row.isWeighted,
-                            com.mok.buylist.data.parsePriceKopecks(row.price), official = true, pack = row.pack, lenta = row)
-                    }
-                    if (found.size == previousSize) break
-                }
-            } else if (chain == "magnit" && settings.magnitEnabled) {
-                var offset = 0
-                while (true) {
-                    val response = app.magnitCatalog.search(query, offset, settings.magnitStoreCode)
-                    offset += com.mok.buylist.data.MAGNIT_PAGE_SIZE
-                    val previousSize = found.size
-                    response.products.forEach { row ->
-                        val key = "custom:" + row.catalogId
-                        found[key] = com.mok.buylist.data.ReceiptCatalogOption(key, row.name, row.isWeighted,
-                            row.priceKopecks, official = true, magnit = row)
-                    }
-                    if (!response.hasMore) { complete = true; break }
-                    if (found.size == previousSize) break
-                }
-            }
-            if (complete) found.values.toList() else null
-        } ?: return "Не удалось полностью проверить каталог"
-        val option = com.mok.buylist.data.receiptCatalogMatch(line, options).options.singleOrNull()
+        val lookup = com.mok.buylist.data.lookupReceiptCatalog(line, searchBarcode = chain == "lenta") { query ->
+            searchReceiptStoreCatalog(query, chain == "lenta", chain == "magnit", address, settings.magnitStoreCode)
+        }
+        if (lookup.failed) return "Не удалось полностью проверить каталог"
+        val option = com.mok.buylist.data.receiptCatalogMatch(line, lookup.options).options.singleOrNull()
             ?: return "Товар не найден однозначно в каталоге"
         return actionMutex.withLock {
             if (app.lentaAddressSettings.current.value.account != account || lenta.address.value != address ||
@@ -847,22 +816,9 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         if (store.deleted || stores.value.none { it.id == store.id && !it.deleted }) "Магазин не найден"
         else app.cloud.rememberReceiptStoreAlias(seller, store.id)
 
-    internal suspend fun prepareReceiptCatalog(receipt: com.mok.buylist.data.ReceiptDocument, store: String,
-        units: Map<Int, Int>): com.mok.buylist.data.ReceiptCatalogPlan {
-        val lines = com.mok.buylist.data.resolvedReceiptImportLines(receipt, units)
-        val address = lenta.address.value
-        val selection = app.lentaAddressSettings.current.value.account
-        val settings = app.catalogSearchSettings.forAccount(selection).value
-        val local = repository.receiptCatalogOptions(store, address)
-        val storeKey = nameKeyOf(store)
-        // Receipt identity must be checked against its own chain even when
-        // the optional storefront search is hidden in the add-product screen.
-        val useLenta = storeKey == nameKeyOf("Лента")
-        val useMagnit = storeKey == nameKeyOf("Магнит")
-        val cache = mutableMapOf<String, List<com.mok.buylist.data.ReceiptCatalogOption>?>()
-        suspend fun searchAll(query: String): List<com.mok.buylist.data.ReceiptCatalogOption>? {
-            if (query in cache) return cache[query]
-            val found = try {
+    private suspend fun searchReceiptStoreCatalog(query: String, useLenta: Boolean, useMagnit: Boolean,
+        address: String, magnitStoreCode: String): List<com.mok.buylist.data.ReceiptCatalogOption>? {
+        return try {
                 kotlinx.coroutines.withTimeoutOrNull(45_000L) {
                     val options = linkedMapOf<String, com.mok.buylist.data.ReceiptCatalogOption>()
                     if (useLenta && address.isNotBlank()) {
@@ -883,7 +839,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                     } else if (useMagnit) {
                         var offset = 0
                         while (true) {
-                            val response = app.magnitCatalog.search(query, offset, settings.magnitStoreCode)
+                            val response = app.magnitCatalog.search(query, offset, magnitStoreCode)
                             val previous = options.size
                             response.products.forEach { product ->
                                 val originalKey = "custom:" + product.catalogId
@@ -900,8 +856,25 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { null }
-            cache[query] = found
-            return found
+    }
+
+    internal suspend fun prepareReceiptCatalog(receipt: com.mok.buylist.data.ReceiptDocument, store: String,
+        units: Map<Int, Int>): com.mok.buylist.data.ReceiptCatalogPlan {
+        val lines = com.mok.buylist.data.resolvedReceiptImportLines(receipt, units)
+        val address = lenta.address.value
+        val selection = app.lentaAddressSettings.current.value.account
+        val settings = app.catalogSearchSettings.forAccount(selection).value
+        val local = repository.receiptCatalogOptions(store, address)
+        val storeKey = nameKeyOf(store)
+        // Receipt identity must be checked against its own chain even when
+        // the optional storefront search is hidden in the add-product screen.
+        val useLenta = storeKey == nameKeyOf("Лента")
+        val useMagnit = storeKey == nameKeyOf("Магнит")
+        val cache = mutableMapOf<String, List<com.mok.buylist.data.ReceiptCatalogOption>?>()
+        suspend fun searchAll(query: String): List<com.mok.buylist.data.ReceiptCatalogOption>? {
+            if (query in cache) return cache[query]
+            return searchReceiptStoreCatalog(query, useLenta, useMagnit, address, settings.magnitStoreCode)
+                .also { cache[query] = it }
         }
         val result = lines.map { line ->
             val localMatch = com.mok.buylist.data.receiptCatalogMatch(line, local)
@@ -910,23 +883,9 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                     com.mok.buylist.data.receiptCatalogReview(line, local)
                 else localMatch
             } else {
-                val query = com.mok.buylist.data.receiptCatalogSearchQuery(line).take(200)
-                val code = line.barcode.trim().takeIf { com.mok.buylist.data.validProductBarcode(it) }
-                val queries = listOfNotNull(code, query.takeIf { it.length >= 2 }).distinct()
-                val remote = linkedMapOf<String, com.mok.buylist.data.ReceiptCatalogOption>()
-                var failed = false
-                for (term in queries) {
-                    val response = searchAll(term)
-                    if (response == null) { failed = true; continue }
-                    response.forEach { remote[it.key] = it }
-                    // A confirmed barcode from the correct chain is stronger
-                    // than the printed receipt name.
-                    if (code != null && term == code && com.mok.buylist.data.receiptCatalogMatch(line, remote.values.toList())
-                            .options.any { option -> option.codes.any { com.mok.buylist.sync.barcodeMatches(it, code) } }) break
-                }
-                val match = com.mok.buylist.data.receiptCatalogReview(line, local + remote.values)
-                if (failed || queries.isEmpty()) match.copy(lookupFailed = true,
-                    suggested = match.suggested?.takeIf { key -> match.options.any { it.key == key && it.official && it.storeLinked } })
+                val lookup = com.mok.buylist.data.lookupReceiptCatalog(line, searchBarcode = useLenta, search = ::searchAll)
+                val match = com.mok.buylist.data.receiptCatalogReview(line, local + lookup.options)
+                if (lookup.failed) match.copy(lookupFailed = true, suggested = null)
                 else match
             }
         }

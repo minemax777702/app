@@ -62,6 +62,41 @@ class ReceiptCatalogMatchingTest {
         assertTrue(shouldLookupReceiptCatalog(receipt, match))
     }
 
+    @Test fun shortSearchFindsGrapesWithHyphenAndReorderedWords() = kotlinx.coroutines.runBlocking {
+        val receipt = line("ВИНОГРАД Кишмиш белый 1кг")
+        val provider = ReceiptCatalogOption("grape", "Виноград белый Киш-Миш", true, 25000, official = true)
+        val unrelated = provider.copy(key = "black", name = "Виноград Киш-Миш черный")
+        val queries = mutableListOf<String>()
+        val lookup = lookupReceiptCatalog(receipt, false) { query ->
+            queries += query
+            if (query.equals("ВИНОГРАД Кишмиш", true)) listOf(provider, unrelated) else emptyList()
+        }
+        assertFalse(lookup.failed)
+        assertTrue(queries.size > 1)
+        assertEquals("grape", receiptCatalogMatch(receipt, lookup.options).suggested)
+    }
+
+    @Test fun galaSearchFallsBackToCultivarWithoutConfusingPackOrSort() = kotlinx.coroutines.runBlocking {
+        val receipt = line("ЯБЛОКИ Гала 1кг")
+        val provider = ReceiptCatalogOption("gala", "Яблоки Гала", true, 12999, official = true)
+        val other = provider.copy(key = "other", name = "Яблоки Гала Барон")
+        val packed = provider.copy(key = "pack", name = "Яблоки Гала", weighted = false)
+        val lookup = lookupReceiptCatalog(receipt, false) { query ->
+            if (query.equals("Гала", true)) listOf(other, packed, provider) else emptyList()
+        }
+        assertFalse(lookup.failed)
+        assertEquals("gala", receiptCatalogMatch(receipt, lookup.options).suggested)
+    }
+
+    @Test fun provisionalExactCardDoesNotHideSimilarOfficialArticle() {
+        val receipt = line("Виноград Кишмиш белый 1кг")
+        val provisional = ReceiptCatalogOption("local", receipt.name, true, null)
+        val official = ReceiptCatalogOption("remote", "Виноград Кишмиш", true, 12999, official = true)
+        val review = receiptCatalogReview(receipt, listOf(provisional, official))
+        assertNull(review.suggested)
+        assertTrue(review.options.any { it.key == "remote" })
+    }
+
     @Test fun priceCannotIdentifyAnUnrelatedProduct() {
         val other = ReceiptCatalogOption("other", "Мандарины", true, 12999, official = true)
         assertTrue(receiptCatalogMatch(line("Апельсины"), listOf(other)).options.isEmpty())

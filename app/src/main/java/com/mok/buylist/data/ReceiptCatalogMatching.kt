@@ -36,6 +36,9 @@ private val packMeasure = Regex("""(?iu)(?<![\p{L}\p{N}.,])(\d+(?:[.,]\d+)?)\s*(
  * compatible. Never strip a fixed pack, flavor, brand, or fat percentage. */
 internal fun receiptCatalogName(name: String, weighted: Boolean): String {
     var value = name.trim().lowercase(Locale.ROOT).replace('ё', 'е')
+    // The supplier and retail catalogs use both Кишмиш and Киш-Миш.
+    // Normalize only this orthographic variant, never color or cultivar.
+    value = value.replace(Regex("""(?iu)\bкиш[\s\p{Pd}]+миш\b"""), "кишмиш")
     if (weighted) {
         repeat(2) { value = value.replace(weightLabel, "").replace(kilogramLabel, "").trim() }
     }
@@ -60,6 +63,62 @@ internal fun receiptCatalogSearchQuery(line: ReceiptLine): String {
         query = query.replace(weightLabel, "").replace(kilogramLabel, "").trim()
     }
     return query
+}
+
+/** Retrieval queries are deliberately broader than identity matching. A short
+ * search finds articles even when the provider indexes a different word order.
+ * The full fiscal line is always used to validate the returned article. */
+internal fun receiptCatalogSearchQueries(line: ReceiptLine): List<String> {
+    val full = receiptCatalogSearchQuery(line).take(200).trim()
+    if (full.length < 2) return emptyList()
+    val words = Regex("""[\p{L}\p{N}]+""").findAll(full).map { it.value }.toList()
+    val alternatives = buildList {
+        add(full)
+        if (line.weighted && words.size > 1) {
+            add(words.take(2).joinToString(" "))
+            add(words.drop(1).joinToString(" "))
+            add(words.first() + " " + words.last())
+            add(words.drop(1).maxByOrNull { it.length }.orEmpty())
+            add(words.first())
+        }
+        if (line.weighted) {
+            val variant = full.replace(Regex("(?iu)киш[\\s\\p{Pd}]*миш"), "киш-миш")
+            add(variant)
+        }
+    }
+    return alternatives.filter { it.length in 2..200 }.distinctBy { it.lowercase(Locale.ROOT) }
+}
+
+internal data class ReceiptCatalogLookup(val options: List<ReceiptCatalogOption>, val failed: Boolean)
+
+/** A complete search with exact matches may stop; incomplete pages never
+ * authorize an automatic merge. Search failures stay retryable. */
+internal suspend fun lookupReceiptCatalog(
+    line: ReceiptLine,
+    searchBarcode: Boolean,
+    search: suspend (String) -> List<ReceiptCatalogOption>?,
+): ReceiptCatalogLookup {
+    val code = line.barcode.trim().takeIf(::validProductBarcode).takeIf { searchBarcode }
+    val queries = (listOfNotNull(code) + receiptCatalogSearchQueries(line)).distinct()
+    val options = linkedMapOf<String, ReceiptCatalogOption>()
+    var completed = false
+    var failed = false
+    for (query in queries) {
+        val page = search(query)
+        if (page == null) {
+            failed = true
+            continue
+        }
+        completed = true
+        page.forEach { options[it.key] = it }
+        val exact = receiptCatalogMatch(line, options.values.toList())
+        if (exact.options.any { it.official }) {
+            // Search result pages are complete for this query. Preserve all
+            // exact matches, including ambiguity, rather than picking a price.
+            return ReceiptCatalogLookup(options.values.toList(), false)
+        }
+    }
+    return ReceiptCatalogLookup(options.values.toList(), failed || !completed)
 }
 
 /** Word order may differ between fiscal and storefront labels for weighted goods.
@@ -126,7 +185,7 @@ internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCata
  * Price can break a tie between similar names; it cannot create a match alone. */
 internal fun receiptCatalogReview(line: ReceiptLine, candidates: List<ReceiptCatalogOption>): ReceiptCatalogMatch {
     val exact = receiptCatalogMatch(line, candidates)
-    if (exact.options.isNotEmpty() || !exact.allowCreate) return exact
+    if (!exact.allowCreate && (exact.options.isEmpty() || exact.options.any { it.official })) return exact
     val text = receiptCatalogName(line.name, line.weighted)
     val words = text.split(" ").filter { it.length >= 3 && it.any(Char::isLetter) }.toSet()
     if (words.isEmpty()) return exact
@@ -140,6 +199,12 @@ internal fun receiptCatalogReview(line: ReceiptLine, candidates: List<ReceiptCat
             (shared.size * 3 >= all.size * 2 || (row.price == line.price && shared.size * 2 >= all.size)))
     }.sortedWith(compareByDescending<ReceiptCatalogOption> { it.price == line.price }
         .thenByDescending { it.official }.thenBy { it.name }).take(20)
+    val officialSimilar = similar.filter { it.official && exact.options.none { exactRow -> exactRow.key == it.key } }
+    if (exact.options.isNotEmpty()) {
+        // An existing receipt-only card must not hide possible provider matches.
+        return if (officialSimilar.isEmpty()) exact else ReceiptCatalogMatch(
+            (exact.options + officialSimilar).distinctBy { it.key }, allowCreate = false)
+    }
     return if (similar.isEmpty()) exact else ReceiptCatalogMatch(similar, allowCreate = true)
 }
 
