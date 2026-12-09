@@ -287,8 +287,10 @@ class ShoppingRepository(
         if (magnitArticleForProduct(key, redirects) != remote.externalId)
             return@withTransaction "Артикул товара изменился"
         val product = dao.getCustomProducts().firstOrNull { customKey(it.id) == key && !it.deleted }
-            ?: return@withTransaction "Товар не найден"
-        if (product.isWeighted != remote.isWeighted) return@withTransaction "Единица измерения товара изменилась"
+        val lentaProduct = key.takeIf { it.startsWith("lenta:") }?.removePrefix("lenta:")?.toLongOrNull()
+            ?.let { dao.findLentaProduct(it) }
+        val weighted = product?.isWeighted ?: lentaProduct?.isWeighted ?: return@withTransaction "Товар не найден"
+        if (weighted != remote.isWeighted) return@withTransaction "Единица измерения товара изменилась"
         val price = remote.priceKopecks ?: return@withTransaction "Цена Магнита недоступна"
         val stores = dao.getStores().filter { !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
         val aliases = sharedCatalogIdentities(dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
@@ -301,7 +303,7 @@ class ShoppingRepository(
         val observation = magnitOutletObservation(remote) ?: return@withTransaction "Не удалось определить филиал и время цены"
         dao.insertOutletPrice(observation)
         val catalogName = normalizeName(remote.name)
-        if (product.isWeighted && catalogName.length in 1..MAX_CUSTOM_PRODUCT_NAME_LENGTH && product.name != catalogName &&
+        if (product != null && product.isWeighted && catalogName.length in 1..MAX_CUSTOM_PRODUCT_NAME_LENGTH && product.name != catalogName &&
             receiptCatalogNamesMatch(product.name, catalogName, true)) {
             dao.upsertCustomProduct(product.copy(name = catalogName,
                 updatedAt = maxOf(com.mok.buylist.sync.MutationClock.next(), product.updatedAt + 1)))
@@ -1165,12 +1167,13 @@ class ShoppingRepository(
             val offer = product.takeIf { lentaStoreId() in storeIds && address.isNotBlank() &&
                 it.address == address && it.channel == "locc" }?.price?.let(::parsePriceKopecks)
             ReceiptCatalogOption(key, product.name, product.isWeighted, price(key) ?: offer, codes,
-                storeLinked = lentaStoreId() in storeIds || linked(key), official = lentaStoreId() in storeIds, pack = product.pack)
+                storeLinked = lentaStoreId() in storeIds || linked(key),
+                official = lentaStoreId() in storeIds || (magnitSelected && magnitArticleForProduct(key, redirects) != null), pack = product.pack)
         }
         return rows.groupBy { identities[it.key] ?: it.key }.map { (key, related) ->
             val primary = related.firstOrNull { it.key == key } ?: related.first()
-            primary.copy(codes = related.flatMap { it.codes }.toSet(),
-                storeLinked = related.any { it.storeLinked })
+            primary.copy(key = key, codes = related.flatMap { it.codes }.toSet(),
+                storeLinked = related.any { it.storeLinked }, official = related.any { it.official })
         }
     }
 

@@ -147,11 +147,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects, storeLinks, stores)
     }
     val sharedKey = identities[productKey] ?: productKey
-    val originalOwn = customProducts.firstOrNull { !it.deleted && "custom:${it.id}" == productKey }
-    val receiptAlias = originalOwn?.let {
-        com.mok.buylist.data.receiptProviderChain(it, storeLinks, stores, customBarcodeRows) != null
-    } == true
-    val displayKey = if (receiptAlias) sharedKey else catalogRedirects[productKey] ?: productKey
+    val displayKey = sharedKey
     val product = products.firstOrNull { "lenta:${it.id}" == displayKey }
     val ownProduct = customProducts.firstOrNull { !it.deleted && "custom:${it.id}" == displayKey }
     val cloud = (LocalContext.current.applicationContext as com.mok.buylist.ShoppingApp).cloud
@@ -167,7 +163,8 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val nameLocked = "name" in lockedFields
     val unitLocked = "weighted" in lockedFields
     val codesLocked = "barcodes" in lockedFields
-    val magnitArticle = ownProduct?.let { com.mok.buylist.data.magnitArticleForProduct("custom:" + it.id, catalogRedirects) }
+    val providerAliases = identities.filterValues { it == sharedKey }
+    val magnitArticle = com.mok.buylist.data.magnitArticleForProduct(sharedKey, providerAliases)
 
     val rows = remember(purchases, sharedKey, identities) {
         purchases.filter { (identities[it.productKey] ?: it.productKey) == sharedKey }
@@ -671,7 +668,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(painterResource(R.drawable.ic_sync), null, Modifier.size(18.dp), tint = p.text)
-                                Text(if (updating) "  Обновление…" else "  Обновить информацию", color = p.text)
+                                Text(if (updating) "  Обновление…" else if (product != null && magnitArticle != null) "  Обновить информацию Ленты" else "  Обновить информацию", color = p.text)
                             }
                         }
                         CompactProductLine("Упаковка", product?.pack?.takeIf { it.isNotBlank() }
@@ -746,6 +743,9 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                                 FreshCutToolbarAction(R.drawable.ic_more, "Действия", { menu = true },
                                     quiet = true, tint = p.textSecondary, iconSize = 20.dp)
                                 AppDropdownMenu(menu, { menu = false }) {
+                                    if (product != null && shopPrice.storeId == com.mok.buylist.data.lentaStoreId())
+                                        AppDropdownMenuItem(text = { Text("Обновить цену") }, enabled = refresh?.second != "Загрузка" && batchRefresh?.running != true,
+                                            onClick = { menu = false; viewModel.refreshPrice(product.id) })
                                     if (magnitArticle != null && com.mok.buylist.data.nameKeyOf(shopPrice.storeName) == com.mok.buylist.data.nameKeyOf("Магнит"))
                                         AppDropdownMenuItem(text = { Text("Обновить цену") }, enabled = magnitRefresh?.second != "Загрузка" && batchRefresh?.running != true,
                                             onClick = { menu = false; viewModel.refreshMagnitProduct(displayKey) })

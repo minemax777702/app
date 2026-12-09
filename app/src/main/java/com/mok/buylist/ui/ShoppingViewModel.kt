@@ -233,42 +233,55 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     val batchPriceRefresh = MutableStateFlow<BatchPriceRefresh?>(null)
     internal val magnitPriceRefresh = MutableStateFlow<Pair<String, String>?>(null)
 
-    private suspend fun updateMagnitOffer(product: CustomProduct): String? {
-        val key = com.mok.buylist.data.customKey(product.id)
+    private suspend fun updateMagnitOffer(product: CustomProduct): String? =
+        updateMagnitOffer(com.mok.buylist.data.customKey(product.id), product.name, product.id)
+
+    private suspend fun updateMagnitOffer(key: String, name: String, previewId: String? = null): String? {
         val article = com.mok.buylist.data.magnitArticleForProduct(key, catalogRedirects.value)
             ?: return "Артикул Магнита не найден"
         val selection = app.lentaAddressSettings.current.value.account
         val settings = app.catalogSearchSettings.forAccount(selection)
         val storeCode = settings.value.magnitStoreCode
         val remote = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
-            app.magnitCatalog.refresh(article, product.name)
+            app.magnitCatalog.refresh(article, name)
         } ?: return "Товар Магнита не найден или истекло время ожидания"
         val issue = actionMutex.withLock {
             if (app.lentaAddressSettings.current.value.account != selection || settings.value.magnitStoreCode != storeCode)
                 return@withLock "Магазин изменился. Повторите обновление цены."
             repository.refreshMagnitPrice(key, remote).also { if (it == null) app.cloud.signal() }
         }
-        if (issue == null && remote.image.isNotBlank()) {
-            CustomProductPreviews.setFromMagnit(app, product.id, remote.image, workspaceNamespace)
+        if (issue == null && remote.image.isNotBlank() && previewId != null) {
+            CustomProductPreviews.setFromMagnit(app, previewId, remote.image, workspaceNamespace)
         }
         return issue
     }
 
     internal fun refreshMagnitProduct(productKey: String) {
         if (magnitPriceRefresh.value?.second == "Загрузка" || batchPriceRefresh.value?.running == true) return
-        val target = catalogRedirects.value[productKey] ?: productKey
-        val product = customProducts.value.firstOrNull { com.mok.buylist.data.customKey(it.id) == target && !it.deleted }
-        if (product == null) {
-            magnitPriceRefresh.value = target to "Товар Магнита не найден"
+        val redirects = catalogRedirects.value
+        val target = redirects[productKey] ?: productKey
+        val identities = com.mok.buylist.data.receiptAwareCatalogIdentities(lenta.products.value, customProducts.value,
+            lenta.barcodeRows.value, customBarcodes.value, redirects, storeProducts.value, stores.value)
+        val shared = identities[target] ?: target
+        val candidates = (listOf(target) + identities.filterValues { it == shared }.keys)
+            .map { redirects[it] ?: it }.distinct().filter {
+                com.mok.buylist.data.magnitArticleForProduct(it, redirects) != null
+            }
+        val providerKey = candidates.singleOrNull()
+        val product = customProducts.value.firstOrNull { com.mok.buylist.data.customKey(it.id) == providerKey && !it.deleted }
+        val lentaProduct = lenta.products.value.firstOrNull { "lenta:${it.id}" == providerKey }
+        val name = product?.name ?: lentaProduct?.name
+        if (providerKey == null || name == null) {
+            magnitPriceRefresh.value = shared to "Товар Магнита не найден"
             return
         }
-        magnitPriceRefresh.value = target to "Загрузка"
+        magnitPriceRefresh.value = shared to "Загрузка"
         viewModelScope.launch {
             val message = try {
-                updateMagnitOffer(product) ?: "Цена Магнита обновлена"
+                updateMagnitOffer(providerKey, name, product?.id) ?: "Цена Магнита обновлена"
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { "Не удалось обновить цену Магнита" }
-            magnitPriceRefresh.value = target to message
+            magnitPriceRefresh.value = shared to message
         }
     }
 
@@ -376,7 +389,10 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             key !in catalogRedirects.value && key !in catalogRedirects.value.values &&
                 com.mok.buylist.data.receiptProviderChain(it, storeProducts.value, stores.value, customBarcodes.value) != null
         }
-        val total = ids.size + magnit.size + receiptCards.size
+        val mergedMagnit = lenta.products.value.filter {
+            com.mok.buylist.data.magnitArticleForProduct("lenta:${it.id}", catalogRedirects.value) != null
+        }
+        val total = ids.size + magnit.size + mergedMagnit.size + receiptCards.size
         if (total == 0) return
         val address = lenta.address.value
         batchPriceRefresh.value = BatchPriceRefresh(0, total, 0, true)
@@ -406,6 +422,16 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                 if (batchPriceRefresh.value?.stopping == true) break
                 try {
                     if (updateMagnitOffer(product) != null) failed++
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { failed++ }
+                completed++
+                batchPriceRefresh.value = BatchPriceRefresh(completed, total, failed, true,
+                    missingBarcodes, missingPrices, stopping = batchPriceRefresh.value?.stopping == true)
+            }
+            if (!addressChanged) for (product in mergedMagnit) {
+                if (batchPriceRefresh.value?.stopping == true) break
+                try {
+                    if (updateMagnitOffer("lenta:${product.id}", product.name) != null) failed++
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { failed++ }
                 completed++
@@ -860,7 +886,8 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                             val response = app.magnitCatalog.search(query, offset, settings.magnitStoreCode)
                             val previous = options.size
                             response.products.forEach { product ->
-                                val key = "custom:" + product.catalogId
+                                val originalKey = "custom:" + product.catalogId
+                                val key = catalogRedirects.value[originalKey] ?: originalKey
                                 options[key] = com.mok.buylist.data.ReceiptCatalogOption(key, product.name,
                                     product.isWeighted, product.priceKopecks, official = true, magnit = product)
                             }

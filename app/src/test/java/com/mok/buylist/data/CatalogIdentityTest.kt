@@ -55,7 +55,8 @@ class CatalogIdentityTest {
         val shop = ShoppingStore(stableStoreId("Магнит"), "Магнит", updatedAt = 1)
         val links = listOf(StoreProduct(shop.id, customKey(receipt.id)), StoreProduct(shop.id, customKey(magnit.id)))
         val ids = receiptAwareCatalogIdentities(listOf(lenta), listOf(receipt, magnit), emptyList(), emptyList(), emptyMap(), links, listOf(shop))
-        assertEquals(customKey(magnit.id), ids[customKey(receipt.id)])
+        assertEquals("lenta:7", ids[customKey(receipt.id)])
+        assertEquals("lenta:7", ids[customKey(magnit.id)])
         assertEquals("lenta:7", ids["lenta:7"])
         val second = magnit.copy(id = magnitCatalogId("124"))
         val ambiguous = receiptAwareCatalogIdentities(listOf(lenta), listOf(receipt, magnit, second), emptyList(), emptyList(), emptyMap(),
@@ -114,6 +115,19 @@ class CatalogIdentityTest {
         val ids = receiptAwareCatalogIdentities(listOf(lenta), listOf(receipt, magnit), emptyList(), emptyList(),
             emptyMap(), links, listOf(lentaShop, magnitShop))
         assertEquals("lenta:7", ids[customKey(receipt.id)])
+        assertEquals("lenta:7", ids[customKey(magnit.id)])
+    }
+
+    @Test fun crossChainWeightedIdentityDoesNotJoinDifferentSortsOrAmbiguousArticles() {
+        val shop = ShoppingStore(stableStoreId("Магнит"), "Магнит", updatedAt = 1)
+        val magnit = CustomProduct(magnitCatalogId("123"), "Яблоки Гала", updatedAt = 1, isWeighted = true)
+        val lenta = LentaProduct(7, "Яблоки Симиренко", "", "", "", "", "", "", isWeighted = true)
+        val links = listOf(StoreProduct(shop.id, customKey(magnit.id)))
+        val ids = receiptAwareCatalogIdentities(listOf(lenta), listOf(magnit), emptyList(), emptyList(), emptyMap(), links, listOf(shop))
         assertEquals(customKey(magnit.id), ids[customKey(magnit.id)])
+        val same = lenta.copy(name = "Яблоки Гала, весовые")
+        val ambiguous = receiptAwareCatalogIdentities(listOf(same, same.copy(id = 8)), listOf(magnit), emptyList(), emptyList(),
+            emptyMap(), links, listOf(shop))
+        assertEquals(customKey(magnit.id), ambiguous[customKey(magnit.id)])
     }
 }

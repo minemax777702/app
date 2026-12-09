@@ -126,5 +126,24 @@ internal fun catalogDuplicateCandidates(snapshot: Snapshot): List<CatalogDuplica
                 group.first().name + " · " + activeStores.getValue(key.first).name,
                 group.map { customKey(it.id) }, group.map { it.name })
         }.distinctBy { it.keys.toSet() }
-    return (stores + products).sortedWith(compareBy<CatalogDuplicateCandidate> { it.kind }.thenBy { it.label })
+    // Cross-store and receipt duplicates must be visible to the very same
+    // durable merge action. Keep different/unknown units out of suggestions.
+    val localRows = snapshot.customProducts.filterNot { it.deleted }.map { p ->
+        Triple(customKey(p.id), p.name, p.isWeighted)
+    }
+    val lentaRows = snapshot.products.filter { it.isWeighted != null }.map { p ->
+        Triple("lenta:${p.id}", p.name, p.isWeighted == true)
+    }
+    val crossStore = (localRows + lentaRows).groupBy { (_, name, weighted) ->
+        weighted to receiptCatalogName(name, weighted).let { normalized ->
+            if (weighted) normalized.split(' ').sorted().joinToString(" ") else normalized
+        }
+    }.values.mapNotNull { group ->
+        if (group.size < 2 || group.count { it.first.startsWith("lenta:") } > 1 ||
+            group.none { it.first.startsWith("custom:") }) return@mapNotNull null
+        val ordered = group.sortedWith(compareBy<Triple<String, String, Boolean>> { it.first.startsWith("lenta:") }.thenBy { it.first })
+        CatalogDuplicateCandidate("product", ordered.last().second, ordered.map { it.first }, ordered.map { it.second })
+    }
+    return (stores + products + crossStore).distinctBy { it.kind to it.keys.toSet() }
+        .sortedWith(compareBy<CatalogDuplicateCandidate> { it.kind }.thenBy { it.label })
 }

@@ -19,7 +19,8 @@ internal fun catalogRedirects(tombs: List<SyncTomb>): Map<String, String> {
         .mapNotNull { tomb ->
             val parts = tomb.key.removePrefix(REDIRECT_PREFIX).split('>')
             if (parts.size == 2 && parts[0] != parts[1] && parts.all { it.isNotBlank() } &&
-                ((parts.all { it.startsWith("custom:") }) || (parts.all { it.startsWith("store:") })))
+                ((parts[0].startsWith("custom:") && (parts[1].startsWith("custom:") || parts[1].startsWith("lenta:"))) ||
+                    parts.all { it.startsWith("store:") }))
                 Triple(parts[0], parts[1], tomb.at) else null
         }.groupBy { it.first }.mapValues { (_, rows) ->
             // Concurrent contradictory redirects must not silently choose another identity.

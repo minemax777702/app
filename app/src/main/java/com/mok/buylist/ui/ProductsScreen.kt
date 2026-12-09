@@ -149,10 +149,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 ?: searchCatalogPrice(product, address))
         }).map { row ->
             val key = identities[row.key] ?: row.key
-            val receiptAlias = row.custom?.let {
-                com.mok.buylist.data.receiptProviderChain(it, storeLinks, stores, customBarcodeRows) != null
-            } == true || row.key in catalogRedirects
-            if (key == row.key || !receiptAlias) row else {
+            if (key == row.key) row else {
                 val officialLenta = products.firstOrNull { "lenta:${it.id}" == key }
                 val officialMagnit = customProducts.firstOrNull { !it.deleted && "custom:${it.id}" == key &&
                     com.mok.buylist.data.magnitArticleForProduct(key, catalogRedirects) != null }

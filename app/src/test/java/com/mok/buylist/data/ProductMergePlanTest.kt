@@ -23,6 +23,28 @@ class ProductMergePlanTest {
         assertEquals("custom:new", sharedCatalogIdentities(emptyList(), result.customProducts, emptyList(),
             result.customProductBarcodes, catalogRedirects(result.tombs))["custom:old"])
     }
+    @Test fun crossStoreMergeRetainsMagnitArticleAndBothStorePrices() {
+        val magnit = CustomProduct(magnitCatalogId("123"), "Апельсины", updatedAt = 1, isWeighted = true)
+        val lenta = StoredLentaProduct(7, "Апельсины, весовые", "", "", 13499, "", code, "", 0, "", 1, 1, true)
+        val shop = ShoppingStore(stableStoreId("Магнит"), "Магнит", updatedAt = 1)
+        val source = customKey(magnit.id)
+        val target = "lenta:7"
+        val snapshot = Snapshot(products = listOf(lenta), customProducts = listOf(magnit), stores = listOf(shop),
+            storeProducts = listOf(StoreProduct(shop.id, source, 12999, 2), StoreProduct(lentaStoreId(), target, 13499, 2)))
+        val plan = planProductMerge(snapshot, source, target, 30)
+        assertTrue(plan.conflictNames.isEmpty())
+        val result = plan.snapshot
+        assertTrue(result.customProducts.single().deleted)
+        assertEquals(12999L, result.storeProducts.single { it.productKey == target && it.storeId == shop.id }.priceKopecks)
+        assertEquals(13499L, result.storeProducts.single { it.productKey == target && it.storeId == lentaStoreId() }.priceKopecks)
+        assertEquals("123", magnitArticleForProduct(target, catalogRedirects(result.tombs)))
+        assertEquals(target, catalogRedirects(result.tombs)[source])
+        assertEquals(snapshot.archives, result.archives)
+        assertEquals(snapshot.items, result.items)
+        val stale = SyncMerge.merge(result, snapshot.copy(customProducts = listOf(magnit.copy(updatedAt = 99))))
+        assertTrue(stale.customProducts.single().deleted)
+    }
+
     @Test fun conflictKeepsAllOriginalData() {
         val different = original.copy(customProducts = listOf(from, to.copy(barcode = "4607078115627")))
         val plan = planProductMerge(different, "custom:old", "custom:new", 30)

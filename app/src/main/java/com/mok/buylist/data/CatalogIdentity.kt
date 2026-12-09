@@ -146,6 +146,22 @@ internal fun receiptAwareCatalogIdentities(
         val target = receiptCatalogMatch(line, candidates).options.singleOrNull()?.key ?: continue
         if (target != key) result[key] = base[target] ?: target
     }
+    // A unique weighted product with the complete same name in both chains
+    // can share its card immediately. Keep raw article IDs for independent
+    // refresh until an administrator confirms a durable merge.
+    val officialMagnit = magnit.filter { it.isWeighted && result[customKey(it.id)] == customKey(it.id) }
+    val officialLenta = lenta.filter { it.isWeighted == true }
+    for (product in officialMagnit) {
+        val key = customKey(product.id)
+        val matchingLenta = officialLenta.filter { receiptCatalogNamesMatch(it.name, product.name, true) }
+        val target = matchingLenta.singleOrNull() ?: continue
+        if (officialMagnit.count { receiptCatalogNamesMatch(it.name, target.name, true) } != 1) continue
+        if (product.barcode.isNotBlank() || customBarcodes.any { it.productId == product.id && !it.deleted }) continue
+        val targetKey = "lenta:${target.id}"
+        if (magnitArticleForProduct(targetKey, redirects) != null) continue
+        // Map the whole existing group (including receipt aliases), not just its root.
+        result.entries.filter { it.value == key }.map { it.key }.forEach { result[it] = targetKey }
+    }
     return result
 }
 
@@ -158,9 +174,9 @@ internal fun catalogDisplayNames(
     val official = lenta.associate { "lenta:${it.id}" to it.name } + custom.filter {
         !it.deleted && magnitArticleForProduct(customKey(it.id), redirects) != null
     }.associate { customKey(it.id) to it.name }
-    return identities.mapNotNull { (source, target) ->
+    return official + identities.mapNotNull { (source, target) ->
         official[target]?.let { source to it }
-    }.toMap() + official
+    }.toMap()
 }
 
 internal fun archiveWithCatalogNames(archive: ArchivedList, names: Map<String, String>): ArchivedList {

@@ -443,7 +443,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
         // Show a short identifier even when names are identical.
         val labels = choices.map { (key, name) -> "$name · ${key.takeLast(8)}" }
         var source by remember(candidate) { mutableStateOf(choices.first().first) }
-        var target by remember(candidate) { mutableStateOf(choices[1].first) }
+        var target by remember(candidate) { mutableStateOf(choices.firstOrNull { it.first.startsWith("lenta:") }?.first ?: choices[1].first) }
         var preview by remember(source, target) { mutableStateOf<ProductMergePlan?>(null) }
         AppSheet(onDismissRequest = { productMerge = null }, containerColor = p.sheet, required = busy,
             title = { SheetHeader("Объединить товары") },
@@ -451,7 +451,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
                 Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
                     FilterSelect("Перенести из", labels[choices.indexOfFirst { it.first == source }], labels) { source = choices[it].first }
                     FilterSelect("Основной товар", labels[choices.indexOfFirst { it.first == target }], labels) { target = choices[it].first }
-                    Text("Подтвердите, что это один товар и одна фасовка. Архивные покупки не будут изменены.", color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    Text("Подтвердите, что это один товар и одна фасовка. Магазины, цены, штрихкоды и история сохранятся. Для товара Ленты сохраняется её артикул.", color = p.textSecondary, style = UiTextStyles.bodySmall)
                     preview?.let { plan ->
                         Text("Связей магазинов: ${plan.movedProducts} · Штрихкодов: ${plan.movedBarcodes}", color = p.text)
                         plan.conflictNames.forEach { Text(it, color = p.error) }
@@ -461,7 +461,9 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
             },
             confirmButton = {
                 val checked = preview
-                SheetSaveAction(valid = source != target && (checked == null || checked.conflictNames.isEmpty()), busy = busy,
+                SheetSaveAction(valid = source.startsWith("custom:") && source != target &&
+                    (choices.none { it.first.startsWith("lenta:") } || target.startsWith("lenta:")) &&
+                    (checked == null || checked.conflictNames.isEmpty()), busy = busy,
                     label = if (checked == null) "Проверить" else "Объединить", onSave = {
                         val from = source; val to = target
                         perform {
