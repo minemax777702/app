@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 import java.math.BigDecimal
 
 @Composable
-internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewModel, onBack: () -> Unit, initialMissingBarcodes: Boolean = false) {
+internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewModel, onBack: () -> Unit, initialMissingBarcodes: Boolean = false, catalogNames: Map<String, String> = emptyMap()) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val archives by viewModel.archive.collectAsStateWithLifecycle()
@@ -41,6 +41,11 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
     var buyerEditor by rememberSaveable(initial.uid) { mutableStateOf(false) }
     val own by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val lenta by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
+    fun displayName(event: PurchaseEvent): String {
+        val key = event.customProductId.takeIf { it.isNotBlank() }?.let(::customKey)
+            ?: event.productId?.let { "lenta:$it" }
+        return key?.let(catalogNames::get) ?: event.name
+    }
     fun hasProduct(event: PurchaseEvent) = event.customProductId.isNotBlank() || event.productId != null
     fun codes(event: PurchaseEvent): List<String> = if (event.customProductId.isNotBlank())
         own.filter { !it.deleted && it.productId == event.customProductId }.map { it.code }
@@ -77,7 +82,7 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
             }
             items(if (onlyMissing && hasMissingBarcodes) missingProducts else events, key = { it.id }) { event ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(event.name, color = p.text, fontWeight = FontWeight.SemiBold)
+                    Text(displayName(event), color = p.text, fontWeight = FontWeight.SemiBold)
                     val amount = event.weightGrams?.let { formatUiWeight(it.toLong()) } ?: "${event.quantity} шт."
                     Text("$amount · ${event.unitPrice?.let(::receiptMoney) ?: "Без цены"} · ${purchaseStoreName(event, stores).orEmpty()}",
                         color = p.textSecondary, fontSize = 13.sp)
@@ -112,7 +117,7 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
     pendingBarcode?.let { (event, code) ->
         AppSheet(onDismissRequest = { pendingBarcode = null }, containerColor = p.sheet,
             title = { SheetHeader("Добавить штрихкод?") },
-            text = { Text(event.name + "\n" + code + "\nПредыдущие штрихкоды сохранятся.", color = p.text) },
+            text = { Text(displayName(event) + "\n" + code + "\nПредыдущие штрихкоды сохранятся.", color = p.text) },
             confirmButton = { SheetActionButton(enabled = !busy, onClick = {
                 pendingBarcode = null
                 scope.launch {
@@ -128,7 +133,7 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
     }
     if (adding || editing != null) {
         val event = editing
-        ArchivePurchaseEditor(event, viewModel, stores, defaultStore = events.mapNotNull { purchaseStoreName(it, stores) }.distinct().singleOrNull().orEmpty(),
+        ArchivePurchaseEditor(event, viewModel, stores, displayTitle = event?.let(::displayName), defaultStore = events.mapNotNull { purchaseStoreName(it, stores) }.distinct().singleOrNull().orEmpty(),
             onDismiss = { editing = null; adding = false },
             onSave = { name, code, store, price, quantity, grams, product, customId ->
                 val result = viewModel.editArchivePurchase(archive, event?.id, name, code, store, price, quantity, grams, product, customId)
@@ -137,7 +142,7 @@ internal fun ArchiveEditScreen(initial: ArchivedList, viewModel: ShoppingViewMod
             })
     }
     deleting?.let { event -> AppSheet(onDismissRequest = { deleting = null }, containerColor = p.sheet,
-        title = { SheetHeader("Удалить покупку?") }, text = { Text(event.name + "\nТовар останется в каталоге.", color = p.text) },
+        title = { SheetHeader("Удалить покупку?") }, text = { Text(displayName(event) + "\nТовар останется в каталоге.", color = p.text) },
         confirmButton = { SheetActionButton(destructive = true, onClick = {
             deleting = null
             scope.launch {
@@ -235,7 +240,7 @@ private fun ArchiveBuyerEditor(archive: ArchivedList, archives: List<ArchivedLis
 }
 
 @Composable
-private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingViewModel, stores: List<ShoppingStore>, defaultStore: String, onDismiss: () -> Unit,
+private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingViewModel, stores: List<ShoppingStore>, displayTitle: String?, defaultStore: String, onDismiss: () -> Unit,
     onSave: suspend (String, String, String, Long?, Int, Int?, LentaProduct?, String?) -> String?) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
@@ -316,7 +321,7 @@ private fun ArchivePurchaseEditor(event: PurchaseEvent?, viewModel: ShoppingView
                         trailingAction = { FreshCutToolbarAction(R.drawable.ic_camera, "Сканировать штрихкод", { scanner = true }, quiet = true) })
                 } else Text(name, color = p.text, fontWeight = FontWeight.SemiBold)
                 FreshCutSecondaryButton("Выбрать другой товар", { picker = true }, enabled = !busy)
-            } else Text(event.name, color = p.text, fontWeight = FontWeight.SemiBold)
+            } else Text(displayTitle ?: event.name, color = p.text, fontWeight = FontWeight.SemiBold)
             if (event != null && selectedStore == null && historicalStoreName != null)
                 Text("Прежний магазин: $historicalStoreName", color = p.textSecondary, fontSize = 13.sp)
             StoreSelectField(stores, selectedStore, onSelected = { store ->

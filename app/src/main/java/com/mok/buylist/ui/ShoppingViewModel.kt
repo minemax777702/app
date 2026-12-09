@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -90,6 +91,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     internal val lenta = workspace?.catalog ?: app.localCatalog
     private val journal = ActionJournal.get(application, workspaceNamespace)
     private val actionMutex = kotlinx.coroutines.sync.Mutex()
+    private val receiptLookupMutex = kotlinx.coroutines.sync.Mutex()
     private val accountJournal = workspace?.userId?.let { ActionJournal.get(application, "account-$it") }
     internal val actions = accountJournal?.let { account ->
         combine(journal.entries, account.entries) { list, shared ->
@@ -270,7 +272,10 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         }
     }
 
-    private suspend fun syncReceiptProviderProduct(product: CustomProduct): String? {
+    private suspend fun syncReceiptProviderProduct(product: CustomProduct): String? =
+        receiptLookupMutex.withLock { lookupReceiptProviderProduct(product) }
+
+    private suspend fun lookupReceiptProviderProduct(product: CustomProduct): String? {
         val chain = repository.receiptProviderChainForProduct(product) ?: return "Карточка требует ручной проверки"
         val account = app.lentaAddressSettings.current.value.account
         val settings = app.catalogSearchSettings.forAccount(account).value
@@ -330,6 +335,34 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             } else return@withLock "Артикул не найден"
             app.cloud.signal()
             null
+        }
+    }
+
+    // Process receipt-only cards arriving from local storage or shared catalog sync.
+    // Retry failures through the existing full catalog refresh, not an endless loop.
+    init {
+        viewModelScope.launch {
+            val attempted = HashSet<String>()
+            combine(customProducts, storeProducts, stores, customBarcodes, catalogRedirects) { products, links, shops, codes, redirects ->
+                products.filter { product ->
+                    val key = com.mok.buylist.data.customKey(product.id)
+                    key !in redirects && key !in redirects.values &&
+                        com.mok.buylist.data.receiptProviderChain(product, links, shops, codes) != null
+                }
+            }.collect { candidates ->
+                for (product in candidates) {
+                    if (batchPriceRefresh.value?.running == true) break
+                    if (!attempted.add(product.id)) continue
+                    val key = com.mok.buylist.data.customKey(product.id)
+                    val aliases = com.mok.buylist.data.receiptAwareCatalogIdentities(lenta.products.value,
+                        customProducts.value, lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value,
+                        storeProducts.value, stores.value)
+                    if (aliases[key] != null && aliases[key] != key) continue
+                    try { syncReceiptProviderProduct(product) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { /* Offline cards remain available for the next refresh. */ }
+                }
+            }
         }
     }
 

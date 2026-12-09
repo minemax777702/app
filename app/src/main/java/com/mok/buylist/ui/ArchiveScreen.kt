@@ -136,7 +136,7 @@ fun ArchiveScreen(
     }
     val editArchive = allArchive.firstOrNull { it.uid == editUid } ?: archive.firstOrNull { it.uid == editUid }
     if (editArchive != null) {
-        ArchiveEditScreen(editArchive, viewModel, onBack = { editUid = null; expandedId = editArchive.id }, initialMissingBarcodes = editMissingBarcodes)
+        ArchiveEditScreen(editArchive, viewModel, onBack = { editUid = null; expandedId = editArchive.id }, initialMissingBarcodes = editMissingBarcodes, catalogNames = names)
         return
     }
     val receiptArchive = allArchive.firstOrNull { it.uid == receiptUid } ?: archive.firstOrNull { it.uid == receiptUid }

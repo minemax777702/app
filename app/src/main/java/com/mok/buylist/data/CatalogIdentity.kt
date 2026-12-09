@@ -158,9 +158,9 @@ internal fun catalogDisplayNames(
     val official = lenta.associate { "lenta:${it.id}" to it.name } + custom.filter {
         !it.deleted && magnitArticleForProduct(customKey(it.id), redirects) != null
     }.associate { customKey(it.id) to it.name }
-    return official + identities.mapNotNull { (source, target) ->
+    return identities.mapNotNull { (source, target) ->
         official[target]?.let { source to it }
-    }.toMap()
+    }.toMap() + official
 }
 
 internal fun archiveWithCatalogNames(archive: ArchivedList, names: Map<String, String>): ArchivedList {

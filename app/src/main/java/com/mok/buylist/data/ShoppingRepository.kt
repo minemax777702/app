@@ -1516,12 +1516,23 @@ class ShoppingRepository(
     ): RepeatItemsResult {
         val products = dao.getLentaProducts().associateBy { it.id }
         val custom = dao.getCustomProducts().associateBy { it.id }
+        val links = dao.getStoreProducts()
+        val redirects = currentCatalogRedirects()
+        val identities = receiptAwareCatalogIdentities(products.values.map { it.toProduct() }, custom.values.toList(),
+            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), redirects,
+            links, standardStoreDirectory(dao.getStores(), links))
+        val catalogNames = catalogDisplayNames(products.values.map { it.toProduct() }, custom.values.toList(), identities, redirects)
         var added = 0
         names.forEachIndexed { index, name ->
             val event = decodePurchaseEvent(events.getOrElse(index) { "" })
             val count = quantities.getOrElse(index) { 1 }.coerceIn(1, 999)
-            val id = event?.productId
-            val savedCustom = event?.customProductId?.let(custom::get)?.takeUnless { it.deleted }
+            val originalKey = event?.customProductId?.takeIf { it.isNotBlank() }?.let(::customKey)
+                ?: event?.productId?.let { "lenta:$it" }
+            val target = originalKey?.let { key ->
+                (identities[key] ?: key).takeIf { it in catalogNames } ?: key
+            }
+            val id = target?.takeIf { it.startsWith("lenta:") }?.removePrefix("lenta:")?.toLongOrNull()
+            val savedCustom = target?.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")?.let(custom::get)?.takeUnless { it.deleted }
             val savedLenta = id?.let(products::get)
             val success = when {
                 savedCustom != null -> addCustomToList(savedCustom, count)

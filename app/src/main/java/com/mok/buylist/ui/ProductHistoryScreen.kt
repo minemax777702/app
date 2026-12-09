@@ -147,8 +147,13 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects, storeLinks, stores)
     }
     val sharedKey = identities[productKey] ?: productKey
-    val product = products.firstOrNull { "lenta:${it.id}" == sharedKey }
-    val ownProduct = customProducts.firstOrNull { !it.deleted && "custom:${it.id}" == sharedKey }
+    val originalOwn = customProducts.firstOrNull { !it.deleted && "custom:${it.id}" == productKey }
+    val receiptAlias = originalOwn?.let {
+        com.mok.buylist.data.receiptProviderChain(it, storeLinks, stores, customBarcodeRows) != null
+    } == true
+    val displayKey = if (receiptAlias) sharedKey else catalogRedirects[productKey] ?: productKey
+    val product = products.firstOrNull { "lenta:${it.id}" == displayKey }
+    val ownProduct = customProducts.firstOrNull { !it.deleted && "custom:${it.id}" == displayKey }
     val cloud = (LocalContext.current.applicationContext as com.mok.buylist.ShoppingApp).cloud
     val directory by cloud.directory.collectAsStateWithLifecycle()
     val signedIn by cloud.signedIn.collectAsStateWithLifecycle()
@@ -157,7 +162,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     LaunchedEffect(uid, signedIn) {
         if (signedIn && uid != null) cloud.restoreCatalogCardAuthority(uid)
     }
-    val actualCardKey = sharedKey
+    val actualCardKey = displayKey
     val lockedFields = authority?.takeIf { signedIn && it.account == uid }?.fields?.get(actualCardKey).orEmpty()
     val nameLocked = "name" in lockedFields
     val unitLocked = "weighted" in lockedFields
@@ -660,7 +665,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                             TextButton(
                                 onClick = {
                                     if (product != null) viewModel.refreshPrice(product.id)
-                                    else viewModel.refreshMagnitProduct(sharedKey)
+                                    else viewModel.refreshMagnitProduct(displayKey)
                                 },
                                 enabled = !updating && batchRefresh?.running != true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -743,7 +748,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                                 AppDropdownMenu(menu, { menu = false }) {
                                     if (magnitArticle != null && com.mok.buylist.data.nameKeyOf(shopPrice.storeName) == com.mok.buylist.data.nameKeyOf("Магнит"))
                                         AppDropdownMenuItem(text = { Text("Обновить цену") }, enabled = magnitRefresh?.second != "Загрузка" && batchRefresh?.running != true,
-                                            onClick = { menu = false; viewModel.refreshMagnitProduct(sharedKey) })
+                                            onClick = { menu = false; viewModel.refreshMagnitProduct(displayKey) })
                                     AppDropdownMenuItem(text = { Text("Изменить цену") }, onClick = { menu = false; editPrice() })
                                     if (shopPrice.manual && shopPrice.storeId == com.mok.buylist.data.lentaStoreId()) AppDropdownMenuItem(text = { Text("Сбросить ручную цену") }, onClick = {
                                         menu = false; viewModel.saveStoreProduct(shopPrice.storeId, productKey, null) { error -> activity?.notifyUser(error ?: "Ручная цена сброшена") }

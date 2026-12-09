@@ -141,7 +141,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val shopPrices = remember(ownRows, rows, priceIndex) {
         (ownRows.map { "custom:" + it.id } + rows.map { "lenta:" + it.id }).associateWith(priceIndex::prices)
     }
-    val catalogRows = remember(ownRows, rows, shopPrices, address, identities, customProducts, products, priceIndex, catalogRedirects) {
+    val catalogRows = remember(ownRows, rows, shopPrices, address, identities, customProducts, products, priceIndex, catalogRedirects, storeLinks, stores, customBarcodeRows) {
         (ownRows.map { product ->
             ProductSearchRow.custom(product, cheapestShopPrice(shopPrices["custom:" + product.id].orEmpty())?.priceKopecks ?: product.estimatedPriceKopecks)
         } + rows.map { product ->
@@ -149,7 +149,10 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 ?: searchCatalogPrice(product, address))
         }).map { row ->
             val key = identities[row.key] ?: row.key
-            if (key == row.key) row else {
+            val receiptAlias = row.custom?.let {
+                com.mok.buylist.data.receiptProviderChain(it, storeLinks, stores, customBarcodeRows) != null
+            } == true || row.key in catalogRedirects
+            if (key == row.key || !receiptAlias) row else {
                 val officialLenta = products.firstOrNull { "lenta:${it.id}" == key }
                 val officialMagnit = customProducts.firstOrNull { !it.deleted && "custom:${it.id}" == key &&
                     com.mok.buylist.data.magnitArticleForProduct(key, catalogRedirects) != null }
