@@ -28,6 +28,7 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
     var editing by remember { mutableStateOf<StoreAliasEntry?>(null) }
     var merge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
     var productMerge by remember { mutableStateOf<CatalogDuplicateCandidate?>(null) }
+    var verifiedMergeNotice by remember { mutableStateOf<String?>(null) }
     var cardEditor by remember { mutableStateOf<CatalogAdminProduct?>(null) }
     var selectedFamily by remember { mutableStateOf<String?>(null) }
     var editingFamilyTitle by remember { mutableStateOf<String?>(null) }
@@ -166,6 +167,15 @@ internal fun AdminCatalogPanel(cloud: SupabaseCloud) {
             if (families == null) "Группы ещё не синхронизированы" else "Группы не найдены",
             fillAvailable = false, compact = true)
     } else {
+        verifiedMergeNotice?.let { Text(it, color = p.textSecondary, style = UiTextStyles.bodySmall) }
+        if (data.verifiedProductMerges.isNotEmpty()) FreshCutSecondaryButton(
+            "Объединить подтверждённые: ${data.verifiedProductMerges.size}", {
+                perform {
+                    val (merged, skipped) = cloud.adminMergeVerifiedProducts()
+                    verifiedMergeNotice = "Объединено: $merged · Пропущено: $skipped"
+                    reload()
+                }
+            }, enabled = !busy)
         val rows = data.duplicates.filter { it.names.any { name -> name.contains(query.trim(), true) } }
         rows.take(limit).forEach { candidate ->
             AppCard {

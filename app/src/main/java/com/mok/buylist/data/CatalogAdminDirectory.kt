@@ -10,6 +10,7 @@ internal data class CatalogAdminDirectory(
     val duplicates: List<CatalogDuplicateCandidate>,
     val products: List<CatalogAdminProduct> = emptyList(),
     val revision: Long = -1,
+    val verifiedProductMerges: List<Pair<String, String>> = emptyList(),
 )
 
 internal data class CatalogAdminProduct(
@@ -146,4 +147,31 @@ internal fun catalogDuplicateCandidates(snapshot: Snapshot): List<CatalogDuplica
     }
     return (stores + products + crossStore).distinctBy { it.kind to it.keys.toSet() }
         .sortedWith(compareBy<CatalogDuplicateCandidate> { it.kind }.thenBy { it.label })
+}
+
+/** Only unambiguous provider and provisional receipt identities qualify for
+ * automatic persistence. Ordinary similar names remain manual suggestions. */
+internal fun verifiedProductMerges(snapshot: Snapshot, locked: Map<String, Set<String>> = emptyMap()): List<Pair<String, String>> {
+    val redirects = catalogRedirects(snapshot.tombs)
+    val products = snapshot.products.map { it.toProduct() }
+    val custom = snapshot.customProducts.filterNot { it.deleted }
+    val stores = standardStoreDirectory(snapshot.stores, snapshot.storeProducts)
+    val identities = receiptAwareCatalogIdentities(products, custom, snapshot.productBarcodes,
+        snapshot.customProductBarcodes, redirects, snapshot.storeProducts, stores)
+    val byKey = custom.associateBy { customKey(it.id) }
+    val lenta = products.associateBy { "lenta:${it.id}" }
+    return custom.mapNotNull { source ->
+        val key = customKey(source.id)
+        val target = identities[key]?.takeIf { it != key } ?: return@mapNotNull null
+        if (key in redirects || locked[key].orEmpty().isNotEmpty()) return@mapNotNull null
+        val receipt = receiptProviderChain(source, snapshot.storeProducts, stores, snapshot.customProductBarcodes) != null
+        val provider = magnitArticleForProduct(key, redirects) != null
+        if (!receipt && !(provider && target.startsWith("lenta:") && source.isWeighted)) return@mapNotNull null
+        val name = lenta[target]?.name ?: byKey[target]?.takeIf { magnitArticleForProduct(target, redirects) != null }?.name
+            ?: return@mapNotNull null
+        if (!receiptCatalogNamesMatch(source.name, name, source.isWeighted)) return@mapNotNull null
+        val plan = planProductMerge(snapshot, key, target, 1)
+        if (plan.conflictNames.isNotEmpty()) return@mapNotNull null
+        key to target
+    }.sortedWith(compareBy<Pair<String, String>> { magnitArticleForProduct(it.first, redirects) != null }.thenBy { it.first })
 }

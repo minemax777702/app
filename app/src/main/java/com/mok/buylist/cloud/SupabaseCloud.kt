@@ -868,7 +868,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             .sortedBy { it.name.lowercase() }
         return com.mok.buylist.data.CatalogAdminDirectory(stores, aliases.sortedBy { it.key },
             com.mok.buylist.data.catalogDuplicateCandidates(snapshot),
-            com.mok.buylist.data.catalogAdminProducts(snapshot, remote.cardProtection.fields, local, address, magnitOffers), remote.revision)
+            com.mok.buylist.data.catalogAdminProducts(snapshot, remote.cardProtection.fields, local, address, magnitOffers), remote.revision,
+            com.mok.buylist.data.verifiedProductMerges(snapshot, remote.cardProtection.fields))
     }
 
     internal suspend fun adminSaveCatalogCard(expectedRevision: Long, productKey: String, patch: JsonObject) {
@@ -940,7 +941,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
     }
 
-    suspend fun adminMergeProducts(sourceKey: String, targetKey: String, previewOnly: Boolean): com.mok.buylist.data.ProductMergePlan {
+    suspend fun adminMergeProducts(sourceKey: String, targetKey: String, previewOnly: Boolean,
+        requireVerified: Boolean = false): com.mok.buylist.data.ProductMergePlan {
         val uid = requireCatalogAdmin()
         if (!previewOnly) {
             refresh()
@@ -953,6 +955,10 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val raw = baseline.snapshot()
             val snapshot = com.mok.buylist.data.enforceCatalogRedirects(protectedCatalog(baseline, uid))
             MutationClock.observe(snapshot)
+            if (requireVerified) check((sourceKey to targetKey) in
+                com.mok.buylist.data.verifiedProductMerges(snapshot, baseline.cardProtection.fields)) {
+                "Совпадение изменилось. Проверьте карточки вручную."
+            }
             val plan = com.mok.buylist.data.planProductMerge(snapshot, sourceKey, targetKey, MutationClock.next())
             if (!previewOnly && plan.conflictNames.isEmpty()) {
                 check(requireCatalogAdmin() == uid)
@@ -968,6 +974,23 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             }
             plan
         }
+    }
+
+    /** Automatic and manual merges share the protected revision-checked RPC. */
+    suspend fun adminMergeVerifiedProducts(): Pair<Int, Int> {
+        val uid = requireCatalogAdmin()
+        val pairs = adminCatalogDirectory().verifiedProductMerges
+        var merged = 0
+        var skipped = 0
+        for ((source, target) in pairs) {
+            check(requireCatalogAdmin() == uid)
+            try {
+                val plan = adminMergeProducts(source, target, previewOnly = false, requireVerified = true)
+                if (plan.conflictNames.isEmpty()) merged++ else skipped++
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { skipped++ }
+        }
+        return merged to skipped
     }
 
     private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {}): String = withContext(Dispatchers.IO) {
