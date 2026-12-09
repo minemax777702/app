@@ -94,6 +94,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val batch by viewModel.batchPriceRefresh.collectAsStateWithLifecycle()
     val refresh by viewModel.priceRefresh.collectAsStateWithLifecycle()
     val magnitRefresh by viewModel.magnitPriceRefresh.collectAsStateWithLifecycle()
+    val receiptRefresh by viewModel.receiptProductRefresh.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     val catalogListState = rememberLazyListState()
     var addressOpen by rememberSaveable { mutableStateOf(false) }
@@ -118,6 +119,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     fun refreshAction(row: ProductSearchRow): (() -> Unit)? {
         if (batch?.running == true) return null
+        if (row.custom?.let { com.mok.buylist.data.receiptProviderChain(it, storeLinks, stores, customBarcodeRows) } != null)
+            return if (receiptRefresh?.second == "Загрузка") null else ({ viewModel.refreshReceiptProduct(row.key) })
         if (row.custom != null && com.mok.buylist.data.magnitArticleForProduct(row.key, catalogRedirects) != null)
             return if (magnitRefresh?.second == "Загрузка") null else ({ viewModel.refreshMagnitProduct(row.key) })
         return row.lenta?.takeIf { refresh?.second != "Загрузка" }?.let { product ->

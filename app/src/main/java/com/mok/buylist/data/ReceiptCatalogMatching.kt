@@ -79,11 +79,11 @@ internal fun receiptCatalogSearchQueries(line: ReceiptLine): List<String> {
             add(words.drop(1).joinToString(" "))
             add(words.first() + " " + words.last())
             add(words.drop(1).maxByOrNull { it.length }.orEmpty())
-            add(words.first())
         }
         if (line.weighted) {
             val variant = full.replace(Regex("(?iu)киш[\\s\\p{Pd}]*миш"), "киш-миш")
             add(variant)
+            if (words.size > 1) add(words.first())
         }
     }
     return alternatives.filter { it.length in 2..200 }.distinctBy { it.lowercase(Locale.ROOT) }

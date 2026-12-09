@@ -285,6 +285,22 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         }
     }
 
+    internal val receiptProductRefresh = MutableStateFlow<Pair<String, String>?>(null)
+
+    internal fun refreshReceiptProduct(productKey: String) {
+        if (receiptProductRefresh.value?.second == "Загрузка" || batchPriceRefresh.value?.running == true) return
+        val product = customProducts.value.firstOrNull { com.mok.buylist.data.customKey(it.id) == productKey && !it.deleted }
+            ?: return
+        receiptProductRefresh.value = productKey to "Загрузка"
+        viewModelScope.launch {
+            val result = try {
+                syncReceiptProviderProduct(product) ?: "Товар связан с каталогом"
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { "Не удалось проверить каталог магазина" }
+            receiptProductRefresh.value = productKey to result
+        }
+    }
+
     private suspend fun syncReceiptProviderProduct(product: CustomProduct): String? =
         receiptLookupMutex.withLock { lookupReceiptProviderProduct(product) }
 

@@ -136,6 +136,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val address by catalog.address.collectAsStateWithLifecycle()
     val refresh by viewModel.priceRefresh.collectAsStateWithLifecycle()
     val magnitRefresh by viewModel.magnitPriceRefresh.collectAsStateWithLifecycle()
+    val receiptRefresh by viewModel.receiptProductRefresh.collectAsStateWithLifecycle()
     val batchRefresh by viewModel.batchPriceRefresh.collectAsStateWithLifecycle()
     val customProducts by viewModel.customProducts.collectAsStateWithLifecycle()
     val stores by viewModel.stores.collectAsStateWithLifecycle()
@@ -165,6 +166,9 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val codesLocked = "barcodes" in lockedFields
     val providerAliases = identities.filterValues { it == sharedKey }
     val magnitArticle = com.mok.buylist.data.magnitArticleForProduct(sharedKey, providerAliases)
+    val receiptChain = ownProduct?.let {
+        com.mok.buylist.data.receiptProviderChain(it, storeLinks, stores, customBarcodeRows)
+    }
 
     val rows = remember(purchases, sharedKey, identities) {
         purchases.filter { (identities[it.productKey] ?: it.productKey) == sharedKey }
@@ -656,6 +660,15 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                         }
                     }
                     if (!historyOpen) {
+                        if (receiptChain != null) {
+                            val searching = receiptRefresh?.second == "Загрузка"
+                            FreshCutSecondaryButton(if (searching) "Поиск в каталоге…" else "Найти в каталоге магазина",
+                                { viewModel.refreshReceiptProduct(displayKey) },
+                                enabled = !searching && batchRefresh?.running != true)
+                            receiptRefresh?.takeIf { it.first == displayKey && it.second != "Загрузка" }?.let {
+                                Text(it.second, color = p.textSecondary, style = UiTextStyles.caption)
+                            }
+                        }
                         if (product != null || magnitArticle != null) {
                             val updating = if (product != null) refresh?.second == "Загрузка"
                                 else magnitRefresh?.second == "Загрузка"
