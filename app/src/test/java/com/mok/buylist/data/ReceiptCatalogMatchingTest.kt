@@ -44,6 +44,24 @@ class ReceiptCatalogMatchingTest {
         assertEquals(remote, result.options.single().magnit)
     }
 
+    @Test fun officialPackagedCardWinsOverExactReceiptDuplicateWithoutDependingOnPrice() {
+        val receipt = line("МОЛОКО 2,5% 1л", false)
+        val local = ReceiptCatalogOption("receipt", "МОЛОКО 2,5% 1л", false, 12999)
+        val official = ReceiptCatalogOption("catalog", "Молоко 2,5% 1000 мл", false, 15000, official = true)
+        val match = receiptCatalogMatch(receipt, listOf(local, official))
+        assertEquals("catalog", match.suggested)
+        assertFalse(shouldLookupReceiptCatalog(receipt, match))
+    }
+
+    @Test fun differentOfficialArticlesCannotBeChosenByReceiptPrice() {
+        val receipt = line("ЯБЛОКИ Гала 1кг")
+        val first = ReceiptCatalogOption("a", "Яблоки Гала", true, 12999, official = true)
+        val second = first.copy(key = "b", price = 14000)
+        val match = receiptCatalogMatch(receipt, listOf(first, second))
+        assertNull(match.suggested)
+        assertTrue(shouldLookupReceiptCatalog(receipt, match))
+    }
+
     @Test fun priceCannotIdentifyAnUnrelatedProduct() {
         val other = ReceiptCatalogOption("other", "Мандарины", true, 12999, official = true)
         assertTrue(receiptCatalogMatch(line("Апельсины"), listOf(other)).options.isEmpty())

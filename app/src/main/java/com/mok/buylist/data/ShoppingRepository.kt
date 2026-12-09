@@ -1228,6 +1228,13 @@ class ShoppingRepository(
         return null to id
     }
 
+    /** The fiscal spelling remains in StoredReceipt; purchases use the selected card. */
+    private suspend fun receiptPurchaseCatalogName(productId: Long?, customId: String, fallback: String): String {
+        val title = if (productId != null) dao.findLentaProduct(productId)?.name
+            else dao.getCustomProducts().firstOrNull { it.id == customId && !it.deleted }?.name
+        return normalizeName(title.orEmpty()).ifBlank { normalizeName(fallback) }
+    }
+
     internal suspend fun createArchiveFromReceipt(receipt: ReceiptDocument, rawStore: String, units: Map<Int, Int>, selections: Map<Int, String> = emptyMap()): ReceiptArchiveResult {
         val uid = receiptArchiveUid(receipt)
         val lines = resolvedReceiptImportLines(receipt, units)
@@ -1248,7 +1255,8 @@ class ShoppingRepository(
                     "receipt-product:" + receipt.key + ":" + index, line.price, selections[index])
                 val key = productId?.let { "lenta:$it" } ?: customKey(ownId)
                 attachBoughtProductToStore(store.id, key, now)
-                PurchaseEvent(receiptEntryId(receipt, index), productId, normalizeName(line.name), line.price, "receipt",
+                val catalogName = receiptPurchaseCatalogName(productId, ownId, line.name)
+                PurchaseEvent(receiptEntryId(receipt, index), productId, catalogName, line.price, "receipt",
                     line.quantity ?: 1, completed, profile.id, "", "", 0, weightGrams = line.grams,
                     customProductId = ownId, storeId = store.id, revisedAt = now)
             }
@@ -1378,7 +1386,7 @@ class ShoppingRepository(
                 (event.weightGrams != null) != weighted }) {
             error("Этот товар уже есть в архиве с другой единицей продажи. Выберите его для исправления.")
         }
-        val name = normalizeName(line.name)
+        val name = receiptPurchaseCatalogName(linkedLentaId, linkedCustomId, line.name)
         val store = attached.storeId
         val event = PurchaseEvent(eventId, linkedLentaId, name, line.price, "receipt", line.quantity ?: 1,
             current.completedAt, profile.id, "", "", 0, weightGrams = line.grams, customProductId = linkedCustomId, storeId = store, revisedAt = now)

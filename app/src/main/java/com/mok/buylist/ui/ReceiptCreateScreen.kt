@@ -35,6 +35,7 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
     var issue by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var catalogPlan by remember { mutableStateOf<ReceiptCatalogPlan?>(null) }
+    var catalogRetry by remember { mutableIntStateOf(0) }
     val selections = remember { mutableStateMapOf<Int, String>() }
     val units = remember { mutableStateMapOf<Int, Int>() }
     val stores by viewModel.stores.collectAsStateWithLifecycle()
@@ -81,6 +82,26 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
         runCatching { resolvedReceiptImportLines(receipt, units.toMap()) }.isSuccess
     val plan = catalogPlan?.takeIf { it.receiptKey == receipt?.key && it.store == store && it.units == units.toMap() }
     val resolved = plan != null && plan.lines.indices.all { selections[it] != null }
+    val chosenUnits = units.toMap()
+    LaunchedEffect(receipt?.key, store, chosenUnits, ready, catalogRetry) {
+        if (!ready || receipt == null) return@LaunchedEffect
+        if (plan != null) return@LaunchedEffect
+        busy = true; issue = null
+        selections.clear()
+        catalogPlan = null
+        try {
+            val prepared = viewModel.prepareReceiptCatalog(receipt, store, chosenUnits)
+            prepared.lines.forEachIndexed { index, match ->
+                val suggested = match.suggested ?: RECEIPT_NEW_PRODUCT.takeIf {
+                    match.options.isEmpty() && match.allowCreate && !match.lookupFailed
+                }
+                if (suggested != null) selections[index] = suggested
+            }
+            catalogPlan = prepared
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { issue = e.message?.take(200) ?: "Не удалось сопоставить товары" }
+        finally { busy = false }
+    }
     BackHandler { if (!busy) onBack() }
     Column(Modifier.fillMaxSize().background(p.background).navigationBarsPadding()) {
         SubScreenHeader("Импорт чека", { if (!busy) onBack() })
@@ -125,7 +146,11 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                 itemsIndexed(lines) { index, raw ->
                     val line = if (raw.unit == -1) raw.copy(unit = units[index] ?: -1) else raw
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(line.name, color = p.text, fontWeight = FontWeight.SemiBold)
+                        val catalogName = plan?.lines?.getOrNull(index)?.options
+                            ?.firstOrNull { it.key == selections[index] }?.name
+                        Text(catalogName ?: line.name, color = p.text, fontWeight = FontWeight.SemiBold)
+                        if (catalogName != null && catalogName != line.name)
+                            Text("В чеке: " + line.name, color = p.textSecondary, style = UiTextStyles.caption)
                         Text(line.amount.stripTrailingZeros().toPlainString() + (if (line.unit == 11) " кг" else if (line.unit == 0) " шт." else " ед.") +
                             " × " + receiptMoney(line.price) + " = " + receiptMoney(line.sum), color = p.textSecondary, style = UiTextStyles.bodySmall)
                         if (raw.unit == -1) ProductUnitSelector(when (units[index]) { 0 -> 0; 11 -> 1; else -> -1 }, { units[index] = if (it == 0) 0 else 11 })
@@ -148,7 +173,7 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
                 }
                 if (plan != null) item {
                     FreshCutSecondaryButton("Повторить поиск товаров", {
-                        catalogPlan = null; selections.clear(); issue = null
+                        catalogPlan = null; selections.clear(); issue = null; catalogRetry++
                     }, enabled = !busy)
                 }
                 item { FreshCutSecondaryButton("Выбрать другой чек", { document = null; qr = ""; units.clear(); catalogPlan = null; selections.clear() }, enabled = !busy) }
@@ -157,21 +182,8 @@ internal fun ReceiptCreateScreen(viewModel: ShoppingViewModel, onBack: () -> Uni
         }
         if (receipt != null) Column(Modifier.padding(20.dp)) {
             SheetActionButton(enabled = ready && !busy && (plan == null || resolved), onClick = {
-                if (plan != null) confirm = true else scope.launch {
-                    busy = true; issue = null
-                    try {
-                        val prepared = viewModel.prepareReceiptCatalog(receipt, store, units.toMap())
-                        selections.clear()
-                        prepared.lines.forEachIndexed { index, match ->
-                            val suggested = match.suggested ?: RECEIPT_NEW_PRODUCT.takeIf { match.options.isEmpty() && match.allowCreate && !match.lookupFailed }
-                            if (suggested != null) selections[index] = suggested
-                        }
-                        catalogPlan = prepared
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { issue = e.message?.take(200) ?: "Не удалось сопоставить товары" }
-                    finally { busy = false }
-                }
-            }) { Text(if (plan == null) "Найти товары в каталоге" else "Создать архив · ${receiptMoney(receipt.total)}") }
+                if (plan != null) confirm = true else catalogRetry++
+            }) { Text(if (plan == null) "Повторить поиск товаров" else "Создать архив · ${receiptMoney(receipt.total)}") }
         }
     }
     if (scanner) ReceiptQrSheet(onDismiss = { scanner = false }, onCode = { scanner = false; fetch(it) })

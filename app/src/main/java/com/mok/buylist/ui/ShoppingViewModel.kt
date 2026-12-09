@@ -829,40 +829,78 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         val settings = app.catalogSearchSettings.forAccount(selection).value
         val local = repository.receiptCatalogOptions(store, address)
         val storeKey = nameKeyOf(store)
-        val useLenta = storeKey == nameKeyOf("Лента") && settings.lentaEnabled
-        val useMagnit = storeKey == nameKeyOf("Магнит") && settings.magnitEnabled
+        // Receipt identity must be checked against its own chain even when
+        // the optional storefront search is hidden in the add-product screen.
+        val useLenta = storeKey == nameKeyOf("Лента")
+        val useMagnit = storeKey == nameKeyOf("Магнит")
         val cache = mutableMapOf<String, List<com.mok.buylist.data.ReceiptCatalogOption>?>()
-        val result = lines.map { line ->
-            val match = com.mok.buylist.data.receiptCatalogMatch(line, local)
-            // A provisional receipt card must not prevent discovery of the real article.
-            if (!com.mok.buylist.data.shouldLookupReceiptCatalog(line, match) || (!useLenta && !useMagnit)) {
-                if (match.options.isEmpty() && match.allowCreate) com.mok.buylist.data.receiptCatalogReview(line, local) else match
-            }
-            else {
-                val query = com.mok.buylist.data.receiptCatalogSearchQuery(line).take(200)
-                if (query.length < 2) match
-                else {
-                    val remote = if (query in cache) cache[query] else {
-                        val found = try {
-                            kotlinx.coroutines.withTimeoutOrNull(25_000L) {
-                                if (useLenta && address.isNotBlank()) lenta.search(query, address).map { product ->
-                                    com.mok.buylist.data.ReceiptCatalogOption("lenta:" + product.id, product.name,
-                                        product.isWeighted, com.mok.buylist.data.parsePriceKopecks(product.price),
-                                        setOf(product.ean).filter { com.mok.buylist.data.validProductBarcode(it) }.toSet(),
-                                        official = true, pack = product.pack, lenta = product)
-                                } else if (useMagnit) app.magnitCatalog.search(query, 0, settings.magnitStoreCode).products.map { product ->
-                                    com.mok.buylist.data.ReceiptCatalogOption("custom:" + product.catalogId, product.name,
-                                        product.isWeighted, product.priceKopecks, official = true, magnit = product)
-                                } else null
+        suspend fun searchAll(query: String): List<com.mok.buylist.data.ReceiptCatalogOption>? {
+            if (query in cache) return cache[query]
+            val found = try {
+                kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                    val options = linkedMapOf<String, com.mok.buylist.data.ReceiptCatalogOption>()
+                    if (useLenta && address.isNotBlank()) {
+                        var page = 1
+                        while (true) {
+                            val response = lenta.search(query, address, page++)
+                            if (response.isEmpty()) break
+                            val previous = options.size
+                            response.forEach { product ->
+                                val key = "lenta:${product.id}"
+                                options[key] = com.mok.buylist.data.ReceiptCatalogOption(key, product.name,
+                                    product.isWeighted, com.mok.buylist.data.parsePriceKopecks(product.price),
+                                    setOf(product.ean).filter { com.mok.buylist.data.validProductBarcode(it) }.toSet(),
+                                    official = true, pack = product.pack, lenta = product)
                             }
-                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (_: Exception) { null }
-                        cache[query] = found
-                        found
-                    }
-                    if (remote == null) com.mok.buylist.data.receiptCatalogReview(line, local).copy(lookupFailed = true)
-                    else com.mok.buylist.data.receiptCatalogReview(line, local + remote)
+                            if (options.size == previous) return@withTimeoutOrNull null
+                        }
+                    } else if (useMagnit) {
+                        var offset = 0
+                        while (true) {
+                            val response = app.magnitCatalog.search(query, offset, settings.magnitStoreCode)
+                            val previous = options.size
+                            response.products.forEach { product ->
+                                val key = "custom:" + product.catalogId
+                                options[key] = com.mok.buylist.data.ReceiptCatalogOption(key, product.name,
+                                    product.isWeighted, product.priceKopecks, official = true, magnit = product)
+                            }
+                            if (!response.hasMore) break
+                            if (options.size == previous) return@withTimeoutOrNull null
+                            offset += com.mok.buylist.data.MAGNIT_PAGE_SIZE
+                        }
+                    } else return@withTimeoutOrNull null
+                    options.values.toList()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+            cache[query] = found
+            return found
+        }
+        val result = lines.map { line ->
+            val localMatch = com.mok.buylist.data.receiptCatalogMatch(line, local)
+            if ((!useLenta && !useMagnit) || !com.mok.buylist.data.shouldLookupReceiptCatalog(line, localMatch)) {
+                if (localMatch.options.isEmpty() && localMatch.allowCreate)
+                    com.mok.buylist.data.receiptCatalogReview(line, local)
+                else localMatch
+            } else {
+                val query = com.mok.buylist.data.receiptCatalogSearchQuery(line).take(200)
+                val code = line.barcode.trim().takeIf { com.mok.buylist.data.validProductBarcode(it) }
+                val queries = listOfNotNull(code, query.takeIf { it.length >= 2 }).distinct()
+                val remote = linkedMapOf<String, com.mok.buylist.data.ReceiptCatalogOption>()
+                var failed = false
+                for (term in queries) {
+                    val response = searchAll(term)
+                    if (response == null) { failed = true; continue }
+                    response.forEach { remote[it.key] = it }
+                    // A confirmed barcode from the correct chain is stronger
+                    // than the printed receipt name.
+                    if (code != null && term == code && com.mok.buylist.data.receiptCatalogMatch(line, remote.values.toList())
+                            .options.any { option -> option.codes.any { com.mok.buylist.sync.barcodeMatches(it, code) } }) break
+                }
+                val match = com.mok.buylist.data.receiptCatalogReview(line, local + remote.values)
+                if (failed || queries.isEmpty()) match.copy(lookupFailed = true,
+                    suggested = match.suggested?.takeIf { key -> match.options.any { it.key == key && it.official && it.storeLinked } })
+                else match
             }
         }
         check(lenta.address.value == address && app.lentaAddressSettings.current.value.account == selection &&

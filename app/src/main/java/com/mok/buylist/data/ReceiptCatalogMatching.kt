@@ -73,9 +73,9 @@ internal fun receiptCatalogNamesMatch(first: String, second: String, weighted: B
 /** A receipt-created name match is not proof that the provider article has been found. */
 internal fun shouldLookupReceiptCatalog(line: ReceiptLine, match: ReceiptCatalogMatch): Boolean {
     if (match.options.isEmpty()) return match.allowCreate
-    return match.options.none { option ->
-        option.official && option.storeLinked && option.price != null
-    }
+    val official = match.options.filter { it.official && it.storeLinked }
+    return official.size != 1 || official.single().price == null ||
+        match.suggested != official.single().key
 }
 
 internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCatalogOption>): ReceiptCatalogMatch {
@@ -114,8 +114,8 @@ internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCata
         // but two provider articles are never treated as the same item.
         ordered.any { it.official } && ordered.any { !it.official } ->
             ordered.filter { it.official }.singleOrNull()
-                ?.takeIf { line.weighted && code == null }
-                ?: priced.filter { it.official }.singleOrNull()
+                ?.takeIf { code == null }
+        ordered.count { it.official } > 1 -> null
         priced.size == 1 -> priced.single()
         else -> null
     }
