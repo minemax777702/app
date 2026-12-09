@@ -62,6 +62,14 @@ internal fun receiptCatalogSearchQuery(line: ReceiptLine): String {
     return query
 }
 
+/** Word order may differ between fiscal and storefront labels for weighted goods.
+ * Compare the complete token multiset, never a partial name or just the fruit type. */
+internal fun receiptCatalogNamesMatch(first: String, second: String, weighted: Boolean): Boolean {
+    val a = receiptCatalogName(first, weighted)
+    val b = receiptCatalogName(second, weighted)
+    return a.isNotBlank() && (a == b || (weighted && a.split(' ').sorted() == b.split(' ').sorted()))
+}
+
 /** A receipt-created name match is not proof that the provider article has been found. */
 internal fun shouldLookupReceiptCatalog(line: ReceiptLine, match: ReceiptCatalogMatch): Boolean {
     if (match.options.isEmpty()) return match.allowCreate
@@ -87,7 +95,7 @@ internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCata
     if (knownCode.isNotEmpty() && barcodeMatches.isEmpty()) return ReceiptCatalogMatch(emptyList(), allowCreate = false)
     val matches = if (barcodeMatches.isNotEmpty()) barcodeMatches else compatible.filter { row ->
         row.storeLinked && (code == null || row.codes.isEmpty()) &&
-            (receiptCatalogName(row.name, line.weighted) == name &&
+            (receiptCatalogNamesMatch(row.name, line.name, line.weighted) &&
                 (line.weighted || row.pack.isBlank() || !packMeasure.containsMatchIn(row.pack) ||
                     receiptCatalogName(row.name, false).contains(receiptCatalogName(row.pack, false))) ||
                 (!line.weighted && row.pack.isNotBlank() && receiptCatalogName(row.name + " " + row.pack, false) == name))

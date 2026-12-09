@@ -275,15 +275,16 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         val account = app.lentaAddressSettings.current.value.account
         val settings = app.catalogSearchSettings.forAccount(account).value
         val address = lenta.address.value
-        val line = com.mok.buylist.data.ReceiptLine(product.name, 11, java.math.BigDecimal.ONE, 0, 0, "")
+        val line = com.mok.buylist.data.ReceiptLine(product.name, if (product.isWeighted) 11 else 0, java.math.BigDecimal.ONE, 0, 0, "")
         val query = com.mok.buylist.data.receiptCatalogSearchQuery(line).take(200)
         if (query.length < 2) return "Название товара слишком короткое"
         val options = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
             val found = linkedMapOf<String, com.mok.buylist.data.ReceiptCatalogOption>()
             var complete = false
             if (chain == "lenta" && settings.lentaEnabled && address.isNotBlank()) {
-                for (page in 1..10) {
-                    val response = lenta.search(query, address, page)
+                var page = 1
+                while (true) {
+                    val response = lenta.search(query, address, page++)
                     if (response.isEmpty()) { complete = true; break }
                     val previousSize = found.size
                     response.forEach { row ->
@@ -294,8 +295,10 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                     if (found.size == previousSize) break
                 }
             } else if (chain == "magnit" && settings.magnitEnabled) {
-                for (page in 0 until 10) {
-                    val response = app.magnitCatalog.search(query, page * com.mok.buylist.data.MAGNIT_PAGE_SIZE, settings.magnitStoreCode)
+                var offset = 0
+                while (true) {
+                    val response = app.magnitCatalog.search(query, offset, settings.magnitStoreCode)
+                    offset += com.mok.buylist.data.MAGNIT_PAGE_SIZE
                     val previousSize = found.size
                     response.products.forEach { row ->
                         val key = "custom:" + row.catalogId
@@ -310,7 +313,6 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         } ?: return "Не удалось полностью проверить каталог"
         val option = com.mok.buylist.data.receiptCatalogMatch(line, options).options.singleOrNull()
             ?: return "Товар не найден однозначно в каталоге"
-        if (option.price == null) return "Цена в каталоге недоступна"
         return actionMutex.withLock {
             if (app.lentaAddressSettings.current.value.account != account || lenta.address.value != address ||
                 app.catalogSearchSettings.forAccount(account).value != settings ||
@@ -337,7 +339,9 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         val magnit = customProducts.value.filter { !it.deleted &&
             com.mok.buylist.data.magnitArticleForProduct(com.mok.buylist.data.customKey(it.id), catalogRedirects.value) != null }
         val receiptCards = customProducts.value.filter {
-            com.mok.buylist.data.receiptProviderChain(it, storeProducts.value, stores.value, customBarcodes.value) != null
+            val key = com.mok.buylist.data.customKey(it.id)
+            key !in catalogRedirects.value && key !in catalogRedirects.value.values &&
+                com.mok.buylist.data.receiptProviderChain(it, storeProducts.value, stores.value, customBarcodes.value) != null
         }
         val total = ids.size + magnit.size + receiptCards.size
         if (total == 0) return

@@ -141,13 +141,25 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val shopPrices = remember(ownRows, rows, priceIndex) {
         (ownRows.map { "custom:" + it.id } + rows.map { "lenta:" + it.id }).associateWith(priceIndex::prices)
     }
-    val catalogRows = remember(ownRows, rows, shopPrices, address) {
+    val catalogRows = remember(ownRows, rows, shopPrices, address, identities, customProducts, products, priceIndex, catalogRedirects) {
         (ownRows.map { product ->
             ProductSearchRow.custom(product, cheapestShopPrice(shopPrices["custom:" + product.id].orEmpty())?.priceKopecks ?: product.estimatedPriceKopecks)
         } + rows.map { product ->
             ProductSearchRow.lenta(product, displayShopPrice("lenta:" + product.id, shopPrices["lenta:" + product.id].orEmpty())?.priceKopecks
                 ?: searchCatalogPrice(product, address))
-        }).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
+        }).map { row ->
+            val key = identities[row.key] ?: row.key
+            if (key == row.key) row else {
+                val officialLenta = products.firstOrNull { "lenta:${it.id}" == key }
+                val officialMagnit = customProducts.firstOrNull { !it.deleted && "custom:${it.id}" == key &&
+                    com.mok.buylist.data.magnitArticleForProduct(key, catalogRedirects) != null }
+                when {
+                    officialLenta != null -> ProductSearchRow.lenta(officialLenta, displayShopPrice(key, priceIndex.prices(key))?.priceKopecks ?: searchCatalogPrice(officialLenta, address))
+                    officialMagnit != null -> ProductSearchRow.custom(officialMagnit, cheapestShopPrice(priceIndex.prices(key))?.priceKopecks ?: officialMagnit.estimatedPriceKopecks)
+                    else -> row
+                }
+            }
+        }.distinctBy { it.key }.sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
     val familyPreferences = remember(catalog) { ProductFamilyPreferences(context) }
     var localFamilies by remember(familyPreferences) { mutableStateOf(familyPreferences.read()) }
@@ -293,7 +305,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 enabled = !familyBusy && (!signedIn || uid != null) &&
                     manualProducts.count { it.key !in excludedFamilyMembers } >= 2)
         }
-        if (!variantsOnly && (products.isNotEmpty() || customProducts.any { !it.deleted && com.mok.buylist.data.magnitArticleForProduct("custom:" + it.id, catalogRedirects) != null })) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        if (!variantsOnly && (products.isNotEmpty() || customProducts.any { !it.deleted && (com.mok.buylist.data.magnitArticleForProduct("custom:" + it.id, catalogRedirects) != null || com.mok.buylist.data.receiptProviderChain(it, storeLinks, stores, customBarcodeRows) != null) })) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(productCountLabel(ownRows.size + rows.size), color = p.textSecondary, fontSize = 12.sp)
             val running = batch?.takeIf { it.running }
@@ -387,7 +399,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 ProductFamilyRow(variants, familyTitles[key], coverKey = familyCovers[key], onClick = { selectedFamily = key })
             }
             items(ungroupedRows.take(shownCount), key = { it.key }) { row ->
-                CatalogProductManagementRow(row, shopPrices[row.key].orEmpty(),
+                CatalogProductManagementRow(row, priceIndex.prices(row.key),
                     onOpen = { onProductClick(row.key) },
                     onAdd = {
                         row.custom?.let { product ->

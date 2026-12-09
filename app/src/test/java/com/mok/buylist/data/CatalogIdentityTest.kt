@@ -63,6 +63,34 @@ class CatalogIdentityTest {
         assertEquals(customKey(receipt.id), ambiguous[customKey(receipt.id)])
     }
 
+    @Test fun allWeightedReceiptLabelsResolveAndArchiveNamesUseProviderWithoutChangingEvents() {
+        val pairs = listOf("ГРУШИ Китайские 1кг" to "Груши китайские", "БАНАНЫ 1кг" to "Бананы",
+            "ЯБЛОКИ Гала 1кг" to "Яблоки Гала", "ЯБЛОКИ Смиренко 1кг" to "Яблоки Смиренко",
+            "ВИНОГРАД Кишмиш белый 1кг" to "Виноград белый Кишмиш", "КАПУСТА 1кг" to "Капуста")
+        val shop = ShoppingStore(stableStoreId("Магнит"), "Магнит", updatedAt = 1)
+        val receipts = pairs.map { (raw, _) ->
+            CustomProduct(java.util.UUID.nameUUIDFromBytes(raw.toByteArray()).toString(), raw, updatedAt = 1, isWeighted = true)
+        }
+        val official = pairs.mapIndexed { index, (_, title) ->
+            CustomProduct(magnitCatalogId((index + 100).toString()), title, updatedAt = 2, isWeighted = true)
+        }
+        val all = receipts + official
+        val links = all.map { StoreProduct(shop.id, customKey(it.id)) }
+        val ids = receiptAwareCatalogIdentities(emptyList(), all, emptyList(), emptyList(), emptyMap(), links, listOf(shop))
+        val names = catalogDisplayNames(emptyList(), all, ids, emptyMap())
+        receipts.zip(official).forEach { (receipt, provider) ->
+            assertEquals(customKey(provider.id), ids[customKey(receipt.id)])
+            assertEquals(provider.name, names[customKey(receipt.id)])
+        }
+        val event = PurchaseEvent("purchase", null, receipts.first().name, 12345, "receipt",
+            1, 100, "", "", "", 0, weightGrams = 750, customProductId = receipts.first().id, storeId = shop.id)
+        val original = ArchivedList(completedAt = 100, itemCount = 1, items = event.name,
+            purchaseEvents = encodePurchaseEvent(event))
+        val display = archiveWithCatalogNames(original, names)
+        assertEquals(official.first().name, display.names.single())
+        assertEquals(original.purchaseEvents, display.purchaseEvents)
+    }
+
     @Test fun receiptAliasesDoNotOverrideManualPricesOrBarcodeClaims() {
         val receipt = CustomProduct("1bfcd6f4-a037-37af-b2bb-3b7ff6d67d7c", "БАНАНЫ 1кг", updatedAt = 1, isWeighted = true)
         val magnit = CustomProduct(magnitCatalogId("123"), "Бананы", updatedAt = 2, isWeighted = true)

@@ -110,6 +110,21 @@ fun ArchiveScreen(
     val allArchive by viewModel.archive.collectAsStateWithLifecycle()
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val bought by viewModel.bought.collectAsStateWithLifecycle()
+    val products by viewModel.lenta.products.collectAsStateWithLifecycle()
+    val customProducts by viewModel.customProducts.collectAsStateWithLifecycle()
+    val codes by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
+    val customCodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
+    val links by viewModel.storeProducts.collectAsStateWithLifecycle()
+    val redirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
+    val identities = remember(products, customProducts, codes, customCodes, links, stores, redirects) {
+        com.mok.buylist.data.receiptAwareCatalogIdentities(products, customProducts, codes, customCodes, redirects, links, stores)
+    }
+    val names = remember(products, customProducts, identities, redirects) {
+        com.mok.buylist.data.catalogDisplayNames(products, customProducts, identities, redirects)
+    }
+    val displayArchive = remember(archive, names) {
+        archive.map { com.mok.buylist.data.archiveWithCatalogNames(it, names) }
+    }
     val now = remember { System.currentTimeMillis() }
     val userNames = remember(users) { users.associate { it.id to it.name } }
     val multiUser = users.size > 1
@@ -135,8 +150,8 @@ fun ArchiveScreen(
         return
     }
     details?.let { (list, index) ->
-        ArchiveProductDetails(list, index, userNames, meId, multiUser, stores,
-            onProduct = { id -> selectedProduct = id },
+        ArchiveProductDetails(com.mok.buylist.data.archiveWithCatalogNames(list, names), index, userNames, meId, multiUser, stores,
+            onProduct = { id -> selectedProduct = identities[id] ?: id },
             onDismiss = { details = null }, navigation = navigation)
         return
     }
@@ -172,7 +187,7 @@ fun ArchiveScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                itemsIndexed(archive, key = { _, list -> list.id }) { index, list ->
+                itemsIndexed(displayArchive, key = { _, list -> list.id }) { index, list ->
                     ArchiveCard(
                         list = list,
                         now = now,
@@ -417,7 +432,7 @@ private fun ArchiveProductDetails(list: ArchivedList, index: Int, userNames: Map
     val total = price?.let { if (event.weightGrams != null) com.mok.buylist.data.priceForWeight(it, event.weightGrams)
         else runCatching { Math.multiplyExact(it, event.quantity.toLong()) }.getOrNull() }
     fun money(value: Long): String = formatUiMoney(value)
-    val name = event?.name ?: list.names.getOrNull(index).orEmpty()
+    val name = list.names.getOrNull(index) ?: event?.name.orEmpty()
     val buyerId = event?.buyer?.ifBlank { null } ?: list.buyerIds.getOrNull(index).orEmpty()
     val buyer = if (buyerId == meId) stringResource(R.string.archive_buyer_you)
         else userNames[buyerId].orEmpty()

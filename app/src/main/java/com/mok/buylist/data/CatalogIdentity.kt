@@ -91,18 +91,21 @@ internal fun receiptProviderChain(
     stores: List<ShoppingStore>,
     codes: List<CustomProductBarcode>,
 ): String? {
-    if (product.deleted || !product.isWeighted || product.barcode.isNotBlank() ||
+    if (product.deleted || product.barcode.isNotBlank() ||
         product.estimatedPriceKopecks != null ||
         runCatching { java.util.UUID.fromString(product.id).version() }.getOrNull() != 3 ||
         codes.any { it.productId == product.id && !it.deleted }) return null
-    val link = links.filter { !it.deleted && it.productKey == customKey(product.id) }.singleOrNull() ?: return null
-    if (link.priceKopecks != null) return null
-    val shop = stores.singleOrNull { it.id == link.storeId && !it.deleted } ?: return null
-    return when (shop.nameKey) {
-        nameKeyOf("Магнит") -> "magnit"
-        nameKeyOf("Лента") -> "lenta"
-        else -> null
-    }
+    val activeStores = stores.filterNot { it.deleted }.associateBy { it.id }
+    val productLinks = links.filter { !it.deleted && it.productKey == customKey(product.id) &&
+        it.storeId in activeStores }
+    if (productLinks.isEmpty() || productLinks.any { it.priceKopecks != null }) return null
+    return productLinks.map { link ->
+        when (activeStores.getValue(link.storeId).nameKey) {
+            nameKeyOf("Магнит") -> "magnit"
+            nameKeyOf("Лента") -> "lenta"
+            else -> null
+        }
+    }.distinct().singleOrNull()
 }
 
 /** Resolve only unique same-chain weighted articles in the shared catalog.
@@ -123,23 +126,49 @@ internal fun receiptAwareCatalogIdentities(
     val magnitKeys = links.filter { !it.deleted && it.storeId in magnitStores }.mapTo(HashSet()) {
         base[it.productKey] ?: it.productKey
     }
-    val magnit = custom.filter { !it.deleted && it.isWeighted &&
+    val magnit = custom.filter { !it.deleted &&
         magnitArticleForProduct(customKey(it.id), redirects) != null &&
         (base[customKey(it.id)] ?: customKey(it.id)) in magnitKeys }
     for (product in custom) {
         val key = customKey(product.id)
         if (base[key] != key || key in redirects || key in redirects.values) continue
         val chain = receiptProviderChain(product, links, stores, customBarcodes) ?: continue
-        val name = receiptCatalogName(product.name, true)
-        if (name.isBlank()) continue
+        if (receiptCatalogName(product.name, product.isWeighted).isBlank()) continue
         val candidates = when (chain) {
-            "lenta" -> lenta.filter { it.isWeighted == true && receiptCatalogName(it.name, true) == name }
-                .map { "lenta:${it.id}" }
-            "magnit" -> magnit.filter { receiptCatalogName(it.name, true) == name }.map { customKey(it.id) }
+            "lenta" -> lenta.map { ReceiptCatalogOption("lenta:${it.id}", it.name, it.isWeighted,
+                null, official = true, pack = it.pack) }
+            "magnit" -> magnit.map { ReceiptCatalogOption(customKey(it.id), it.name, it.isWeighted,
+                null, official = true) }
             else -> emptyList()
-        }.distinct()
-        val target = candidates.singleOrNull() ?: continue
+        }
+        val line = ReceiptLine(product.name, if (product.isWeighted) 11 else 0,
+            java.math.BigDecimal.ONE, -1, -1, "")
+        val target = receiptCatalogMatch(line, candidates).options.singleOrNull()?.key ?: continue
         if (target != key) result[key] = base[target] ?: target
     }
     return result
+}
+
+
+/** Resolve display names without rewriting fiscal receipt lines or purchase amounts. */
+internal fun catalogDisplayNames(
+    lenta: List<LentaProduct>, custom: List<CustomProduct>, identities: Map<String, String>,
+    redirects: Map<String, String>,
+): Map<String, String> {
+    val official = lenta.associate { "lenta:${it.id}" to it.name } + custom.filter {
+        !it.deleted && magnitArticleForProduct(customKey(it.id), redirects) != null
+    }.associate { customKey(it.id) to it.name }
+    return official + identities.mapNotNull { (source, target) ->
+        official[target]?.let { source to it }
+    }.toMap()
+}
+
+internal fun archiveWithCatalogNames(archive: ArchivedList, names: Map<String, String>): ArchivedList {
+    val titles = archive.names.mapIndexed { index, original ->
+        val event = decodePurchaseEvent(archive.events[index])
+        val key = event?.customProductId?.takeIf { it.isNotBlank() }?.let(::customKey)
+            ?: event?.productId?.let { "lenta:$it" }
+        names[key] ?: original
+    }
+    return archive.copy(items = titles.joinToString("\n"))
 }

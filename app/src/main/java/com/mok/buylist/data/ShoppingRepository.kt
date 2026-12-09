@@ -262,6 +262,8 @@ class ShoppingRepository(
                 val product = when {
                     existing == null -> CustomProduct(id = id, name = name, updatedAt = now, isWeighted = remote.isWeighted)
                     existing.deleted -> existing.copy(deleted = false, updatedAt = maxOf(now, existing.updatedAt + 1))
+                    existing.isWeighted && remote.isWeighted && existing.name != name &&
+                        receiptCatalogNamesMatch(existing.name, name, true) -> existing.copy(name = name, updatedAt = maxOf(now, existing.updatedAt + 1))
                     else -> existing
                 }
                 if (product != existing) dao.upsertCustomProduct(product)
@@ -298,6 +300,12 @@ class ShoppingRepository(
             ?: return@withTransaction "Товар не связан с одним магазином Магнит"
         val observation = magnitOutletObservation(remote) ?: return@withTransaction "Не удалось определить филиал и время цены"
         dao.insertOutletPrice(observation)
+        val catalogName = normalizeName(remote.name)
+        if (product.isWeighted && catalogName.length in 1..MAX_CUSTOM_PRODUCT_NAME_LENGTH && product.name != catalogName &&
+            receiptCatalogNamesMatch(product.name, catalogName, true)) {
+            dao.upsertCustomProduct(product.copy(name = catalogName,
+                updatedAt = maxOf(com.mok.buylist.sync.MutationClock.next(), product.updatedAt + 1)))
+        }
         null
     }
 
