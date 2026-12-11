@@ -17,64 +17,70 @@ internal fun sharedCatalogIdentities(
     customBarcodes: List<CustomProductBarcode>,
     redirects: Map<String, String> = emptyMap(),
 ): Map<String, String> {
-    val nodes = (lenta.map { "lenta:${it.id}" } +
-        custom.filterNot { it.deleted }.map { "custom:${it.id}" }).distinct().sorted()
-    val parent = nodes.associateWith { it }.toMutableMap()
-    val lentaCount = nodes.associateWith { if (it.startsWith("lenta:")) 1 else 0 }.toMutableMap()
-    fun root(key: String): String {
-        var current = key
-        while (parent[current] != current) current = parent.getValue(current)
-        return current
-    }
-    fun join(first: String, second: String) {
-        val a = root(first)
-        val b = root(second)
-        if (a == b || lentaCount.getValue(a) + lentaCount.getValue(b) > 1) return
-        val canonical = minOf(a, b)
-        val other = maxOf(a, b)
-        parent[other] = canonical
-        lentaCount[canonical] = lentaCount.getValue(a) + lentaCount.getValue(b)
-    }
+    val units = lenta.associate { "lenta:${it.id}" to it.isWeighted } +
+        custom.filterNot { it.deleted }.associate { "custom:${it.id}" to it.isWeighted }
+    val nodes = units.keys.sorted()
+    val neighbors = nodes.associateWith { sortedSetOf<String>() }
     val associations = sortedMapOf<String, MutableSet<String>>()
-    fun assign(code: String, node: String) {
-        if (node in parent && validProductBarcode(code)) {
-            associations.getOrPut(code) { sortedSetOf() }.add(node)
-        }
+
+    // A globally unique GTIN is independent of its zero-padded representation.
+    // Restricted-circulation labels require a store/provider namespace, which
+    // this legacy read projection does not have.
+    fun globalCode(raw: String): String? {
+        val code = raw.trim()
+        if (!validProductBarcode(code)) return null
+        val normalized = code.padStart(14, '0')
+        if (normalized.first() == '0' &&
+            com.mok.buylist.sync.isVariableMeasureBarcode(normalized.drop(1))) return null
+        return normalized
     }
-    val deletedLentaCodes = lentaBarcodes.filter { it.deleted }.mapTo(HashSet()) { it.productId to it.code }
+    fun assign(code: String, node: String) {
+        if (node !in neighbors) return
+        val gtin = globalCode(code) ?: return
+        associations.getOrPut(gtin) { sortedSetOf() }.add(node)
+    }
+    val deletedLentaCodes = lentaBarcodes.filter { it.deleted }
+        .mapNotNull { row -> globalCode(row.code)?.let { row.productId to it } }.toSet()
     lenta.forEach { product ->
-        if ((product.id to product.ean) !in deletedLentaCodes) assign(product.ean, "lenta:${product.id}")
+        val gtin = globalCode(product.ean)
+        if (gtin != null && (product.id to gtin) !in deletedLentaCodes) assign(product.ean, "lenta:${product.id}")
     }
     lentaBarcodes.filterNot { it.deleted }.forEach { assign(it.code, "lenta:${it.productId}") }
 
-    val deletedOwnCodes = customBarcodes.filter { it.deleted }.mapTo(HashSet()) { it.productId to it.code }
+    val deletedOwnCodes = customBarcodes.filter { it.deleted }
+        .mapNotNull { row -> globalCode(row.code)?.let { row.productId to it } }.toSet()
     custom.filterNot { it.deleted }.forEach { product ->
-        if ((product.id to product.barcode) !in deletedOwnCodes)
-            assign(product.barcode, "custom:${product.id}")
+        val gtin = globalCode(product.barcode)
+        if (gtin != null && (product.id to gtin) !in deletedOwnCodes) assign(product.barcode, "custom:${product.id}")
     }
     customBarcodes.filterNot { it.deleted }.forEach { assign(it.code, "custom:${it.productId}") }
 
-    // A custom entry with codes associated with more than one distinct Lenta
-    // product is an unresolved conflict. Do not arbitrarily choose a winner.
-    val conflictingCustoms = custom.filterNot { it.deleted }.mapNotNull { product ->
-        val key = "custom:${product.id}"
-        val linked = associations.values.filter { key in it }
-            .flatMap { members -> members.filter { it.startsWith("lenta:") } }.toSet()
-        if (linked.size > 1) key else null
-    }.toSet()
-
+    // Build complete connected components before deciding identity. Greedy
+    // union can otherwise assign a chain of ambiguous claims to whichever
+    // Lenta article sorts first.
     associations.values.forEach { keys ->
-        // A code used by multiple distinct external catalog entries cannot
-        // identify a single physical product reliably.
-        if (keys.count { it.startsWith("lenta:") } > 1) return@forEach
-        val ordered = keys.filterNot { it in conflictingCustoms }.sorted()
-        for (key in ordered.drop(1)) join(ordered.first(), key)
+        val first = keys.first()
+        keys.drop(1).forEach { key ->
+            neighbors.getValue(first).add(key)
+            neighbors.getValue(key).add(first)
+        }
     }
-    val grouped = nodes.groupBy(::root)
-    val identities = nodes.associateWith { node ->
-        val related = grouped.getValue(root(node))
-        related.filter { it.startsWith("lenta:") }.minOrNull()
-            ?: related.minOrNull() ?: node
+    val identities = mutableMapOf<String, String>()
+    val visited = hashSetOf<String>()
+    for (node in nodes) {
+        if (!visited.add(node)) continue
+        val component = mutableListOf(node)
+        var index = 0
+        while (index < component.size) {
+            for (neighbor in neighbors.getValue(component[index++])) {
+                if (visited.add(neighbor)) component.add(neighbor)
+            }
+        }
+        val lentaKeys = component.filter { it.startsWith("lenta:") }
+        val knownUnits = component.mapNotNull { units[it] }.distinct()
+        val conflicted = lentaKeys.size > 1 || knownUnits.size > 1
+        val canonical = lentaKeys.singleOrNull() ?: component.minOrNull() ?: node
+        component.forEach { key -> identities[key] = if (conflicted) key else canonical }
     }
     return identities + redirects.mapValues { (_, target) -> identities[target] ?: target }
 }

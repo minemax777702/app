@@ -48,6 +48,41 @@ class CatalogIdentityTest {
         assertEquals("lenta:8", ids["lenta:8"])
     }
 
+    @Test fun equivalentGtinRepresentationsShareOneIdentity() {
+        val lenta = listOf(LentaProduct(7, "Молоко", "", "", "", "", b, ""))
+        val own = CustomProduct("own", "Молоко", "0$b", 10)
+        val ids = sharedCatalogIdentities(lenta, listOf(own), emptyList(), emptyList())
+        assertEquals("lenta:7", ids["custom:own"])
+        val deleted = listOf(CustomProductBarcode("own", b, deleted = true))
+        assertEquals("custom:own", sharedCatalogIdentities(lenta, listOf(own), emptyList(), deleted)["custom:own"])
+    }
+
+    @Test fun transitiveConflictDoesNotArbitrarilyPickOneProviderArticle() {
+        val lenta = listOf(
+            LentaProduct(7, "Первый", "", "", "", "", a, ""),
+            LentaProduct(8, "Второй", "", "", "", "", c, "")
+        )
+        val custom = listOf(CustomProduct("x", "Первый", a, 10), CustomProduct("y", "Второй", c, 10))
+        val aliases = listOf(CustomProductBarcode("x", b), CustomProductBarcode("y", b))
+        val identities = sharedCatalogIdentities(lenta, custom, emptyList(), aliases)
+        assertEquals(mapOf("lenta:7" to "lenta:7", "lenta:8" to "lenta:8",
+            "custom:x" to "custom:x", "custom:y" to "custom:y"), identities)
+        assertEquals(identities, sharedCatalogIdentities(lenta.reversed(), custom.reversed(), emptyList(), aliases.reversed()))
+    }
+
+    @Test fun conflictingSaleUnitsAndRestrictedLabelsAreNotGlobalIdentities() {
+        val weighted = LentaProduct(7, "Товар", "", "", "", "", a, "", isWeighted = true)
+        val piece = CustomProduct("own", "Товар", a, 10, isWeighted = false)
+        assertEquals("custom:own", sharedCatalogIdentities(listOf(weighted), listOf(piece),
+            emptyList(), emptyList())["custom:own"])
+
+        val restricted = "2441111003388"
+        val first = weighted.copy(ean = restricted)
+        val second = piece.copy(barcode = restricted, isWeighted = true)
+        assertEquals("custom:own", sharedCatalogIdentities(listOf(first), listOf(second),
+            emptyList(), emptyList())["custom:own"])
+    }
+
     @Test fun receiptOnlyWeightedCardResolvesToUniqueProviderWithinItsChain() {
         val receipt = CustomProduct("1bfcd6f4-a037-37af-b2bb-3b7ff6d67d7c", "БАНАНЫ 1кг", updatedAt = 1, isWeighted = true)
         val magnit = CustomProduct(magnitCatalogId("123"), "Бананы", updatedAt = 2, isWeighted = true)
