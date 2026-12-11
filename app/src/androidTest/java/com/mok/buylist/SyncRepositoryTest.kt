@@ -704,7 +704,45 @@ class SyncRepositoryTest {
             val reopened = com.mok.buylist.data.AccountCatalogStore(context)
             assertEquals(catalog, reopened.merge(account, emptyList()))
             assertTrue(reopened.merge(other, emptyList()).customProducts.isEmpty())
-            b.applySharedCatalog(catalog)
+
+            val sent = reopened.capture(account, emptyList())
+            assertTrue(sent.watermark > 0L)
+            val membership = catalog.storeProducts.single {
+                it.storeId == product.storeId && it.productKey == product.key
+            }
+            val edited = catalog.copy(storeProducts = catalog.storeProducts.map {
+                if (it == membership) it.copy(priceKopecks = 15000L, updatedAt = it.updatedAt + 1) else it
+            })
+            val later = reopened.capture(account, listOf(edited))
+            assertTrue(later.watermark > sent.watermark)
+            reopened.acknowledge(account, 1, sent.watermark)
+
+            // Проверяем долговечность очереди после фактического закрытия Room.
+            val hub = AppDatabase.create(context, names.first())
+            try {
+                val dao = hub.shoppingDao()
+                val remaining = dao.getListOutboxChanges()
+                assertTrue(remaining.isNotEmpty())
+                assertTrue(remaining.all { it.sequence > sent.watermark && it.entityType == "store_products" })
+                assertEquals(account, dao.getListOutboxScope()!!.accountId)
+                assertEquals("account-catalog", dao.getListOutboxScope()!!.listId)
+                assertEquals(1L, dao.getListOutboxScope()!!.acknowledgedRevision)
+                assertTrue(dao.getAllItems().isEmpty() && dao.getArchives().isEmpty() && dao.getReceipts().isEmpty())
+            } finally {
+                hub.close()
+            }
+            val recovered = com.mok.buylist.data.AccountCatalogStore(context)
+            assertEquals(later, recovered.capture(account, emptyList()))
+            recovered.acknowledge(account, 2, later.watermark)
+            val acknowledged = AppDatabase.create(context, names.first())
+            try {
+                assertTrue(acknowledged.shoppingDao().getListOutboxChanges().isEmpty())
+                assertEquals(2L, acknowledged.shoppingDao().getListOutboxScope()!!.acknowledgedRevision)
+            } finally {
+                acknowledged.close()
+            }
+            assertTrue(recovered.merge(other, emptyList()).customProducts.isEmpty())
+            b.applySharedCatalog(later.snapshot)
             assertTrue(b.exportSnapshot().items.isEmpty())
             assertTrue(b.exportSharedCatalog().customProducts.any { it.id == product.custom!!.id })
         } finally {
