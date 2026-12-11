@@ -537,16 +537,22 @@ begin
     end;
     perform set_config('request.jwt.claims',{admin_claims},true);
     family_reply := public.mutate_catalog_family('exclude',{json_sql([variant_key])});
-    if not (family_reply->'excluded' @> {json_sql([variant_key])})
-        or family_reply->'groups'->family_id @> {json_sql([variant_key])} then raise exception 'Admin exclusion failed'; end if;
+    -- Contextual exclusion removes this variant from the selected family,
+    -- but does not globally exclude it from unrelated future families.
+    if (family_reply->>'accepted')::boolean is not true
+        or (family_reply->'rejected' @> {json_sql([[product_key,variant_key],[third_key,variant_key]])}) is not true
+        or (family_reply->'groups'->family_id @> {json_sql([product_key,third_key])}) is not true
+        or (family_reply->'groups'->family_id @> {json_sql([variant_key])}) is true
+        or (family_reply->'excluded' @> {json_sql([variant_key])}) is true
+        then raise exception 'Contextual admin exclusion failed'; end if;
     perform set_config('request.jwt.claims',{member_claims},true);
     family_reply := public.mutate_catalog_family('confirm',{json_sql([product_key,variant_key])});
-    if family_reply->>'reason' <> 'excluded' then raise exception 'Stale confirmation resurrected excluded variant'; end if;
+    if family_reply->>'reason' is distinct from 'rejected' then raise exception 'Stale confirmation resurrected rejected variants'; end if;
     perform set_config('request.jwt.claims',{admin_claims},true);
     family_reply := public.mutate_catalog_family('ungroup','[]'::jsonb,family_id);
     if family_reply->'groups' ? family_id then raise exception 'Ungroup failed'; end if;
     family_reply := public.mutate_catalog_family('restore','[]'::jsonb);
-    if family_reply->'excluded' @> {json_sql([variant_key])} then raise exception 'Restore failed'; end if;
+    if family_reply->'excluded' is distinct from '[]'::jsonb or family_reply->'rejected' is distinct from '[]'::jsonb then raise exception 'Restore failed'; end if;
     rev := (public.read_catalog_rows_v2(-1,'')->>'revision')::bigint;
     if not public.admin_save_catalog_card(rev,{quote(product_key)},{json_sql(dict(release_fields=["name"]))})
         then raise exception 'Release field failed'; end if;
