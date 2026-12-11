@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -154,7 +155,8 @@ interface ShoppingDao {
     suspend fun getReceipts(): List<StoredReceipt>
     @Query("SELECT * FROM archive_receipts")
     fun observeReceipts(): Flow<List<StoredReceipt>>
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // REPLACE удаляет старую строку и создаёт ложную ревизию удаления чека.
+    @Upsert
     suspend fun upsertReceipts(rows: List<StoredReceipt>)
     @Query("DELETE FROM archive_receipts")
     suspend fun clearReceipts()
@@ -162,7 +164,7 @@ interface ShoppingDao {
     suspend fun getReceiptLinks(): List<StoredReceiptLink>
     @Query("SELECT * FROM receipt_links")
     fun observeReceiptLinks(): Flow<List<StoredReceiptLink>>
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertReceiptLinks(rows: List<StoredReceiptLink>)
     @Query("DELETE FROM receipt_links")
     suspend fun clearReceiptLinks()
