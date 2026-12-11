@@ -90,6 +90,8 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     var conditionalListReadSupported: Boolean = true
     var replaySafeListWriteSupported: Boolean = true
     var listRowsSupported: Boolean = true
+    var listRowsActive: Boolean = false
+    var listRowsRetryAt: Long = 0L
 }
 
 // PostgREST returns a JSON array even for one row. Avoid generic KType/reflection
@@ -231,7 +233,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             check(sessionRpc("manage_expense_directory", buildJsonObject {
                 put("category", category); put("entry_id", row.id); put("title", name)
                 put("description", detail); put("available", active)
-            }).trim().toBooleanStrict())
+            }, expectedAccount = uid).trim().toBooleanStrict())
             check(requireCatalogAdmin() == uid)
             syncExpenseConfig(uid)
         }
@@ -394,7 +396,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             signal()
             return@withLock null
         }
-        val reply = familyRpc("undo_confirm", emptySet())
+        val reply = familyRpc(uid, "undo_confirm", emptySet())
         check(authenticated(uid))
         val accepted = reply["accepted"]?.jsonPrimitive?.booleanOrNull == true
         synchronized(familyLock) {
@@ -408,7 +410,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     internal suspend fun resetPersonalFamilyRejections(): String? = refreshMutex.withLock {
         val uid = account ?: return@withLock "Войдите в аккаунт"
         if (!authenticated(uid)) return@withLock "Войдите в аккаунт"
-        val reply = familyRpc("restore_personal", emptySet())
+        val reply = familyRpc(uid, "restore_personal", emptySet())
         check(authenticated(uid))
         if (reply["accepted"]?.jsonPrimitive?.booleanOrNull != true) return@withLock "Не удалось восстановить предложения"
         synchronized(familyLock) {
@@ -419,12 +421,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         null
     }
 
-    private suspend fun familyRpc(action: String, members: Set<String>, family: String? = null): JsonObject =
+    private suspend fun familyRpc(uid: String, action: String, members: Set<String>, family: String? = null): JsonObject =
         Json.parseToJsonElement(sessionRpc("mutate_catalog_family", buildJsonObject {
             put("action", action)
             put("product_keys", JsonArray(members.sorted().map(::JsonPrimitive)))
             if (family != null) put("family_key", family)
-        })).jsonObject
+        }, expectedAccount = uid)).jsonObject
 
     private suspend fun syncCatalogFamilies(uid: String) {
         if (!authenticated(uid)) return
@@ -448,7 +450,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             knownRevision != null && current.server?.revision == knownRevision &&
             planned?.pending == current.pending && planned?.processed == imported) return
         try {
-            var server = decodeCatalogFamilies(Json.parseToJsonElement(sessionRpc("read_catalog_families")).jsonObject)
+            var server = decodeCatalogFamilies(Json.parseToJsonElement(sessionRpc("read_catalog_families", expectedAccount = uid)).jsonObject)
             check(authenticated(uid))
             val sending = synchronized(familyLock) {
                 val latest = _catalogFamilies.value?.takeIf { it.account == uid } ?: loadFamilyState(uid)
@@ -461,7 +463,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val feedback = synchronized(familyLock) { _catalogFamilies.value?.takeIf { it.account == uid }?.pendingRejections.orEmpty() }
             for (members in feedback) {
                 check(authenticated(uid))
-                val reply = familyRpc("reject_personal", members)
+                val reply = familyRpc(uid, "reject_personal", members)
                 server = decodeCatalogFamilies(reply)
                 if (reply["accepted"]?.jsonPrimitive?.booleanOrNull != true) issue = "Некоторые варианты больше недоступны"
                 synchronized(familyLock) {
@@ -471,7 +473,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             }
             for (members in sending) {
                 check(authenticated(uid))
-                val reply = familyRpc("confirm", members)
+                val reply = familyRpc(uid, "confirm", members)
                 server = decodeCatalogFamilies(reply)
                 if (reply["accepted"]?.jsonPrimitive?.booleanOrNull != true) {
                     issue = if (reply["reason"]?.jsonPrimitive?.contentOrNull == "excluded")
@@ -506,7 +508,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         require(action in setOf("exclude", "ungroup", "restore", "reject", "detach", "rename", "move", "confirm_override", "set_cover", "clear_cover", "set_variant_title", "clear_variant_title"))
         refreshMutex.withLock {
             check(requireCatalogAdmin() == uid)
-            val reply = familyRpc(action, members, family)
+            val reply = familyRpc(uid, action, members, family)
             check(reply["accepted"]?.jsonPrimitive?.booleanOrNull == true)
             check(requireCatalogAdmin() == uid)
             synchronized(familyLock) {
@@ -790,7 +792,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     /** Read the complete protected ledger; no REST row-limit or silent fallback. */
     private suspend fun readCatalogRedirects(uid: String): List<com.mok.buylist.sync.SyncTomb> {
         check(authenticated(uid))
-        val response = Json.parseToJsonElement(sessionRpc("read_catalog_redirects")).jsonArray
+        val response = Json.parseToJsonElement(sessionRpc("read_catalog_redirects", expectedAccount = uid)).jsonArray
         val rows = response.map { element ->
             val row = element.jsonObject
             com.mok.buylist.data.catalogRedirect(
@@ -843,7 +845,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 put("expected_revision", expectedRevision)
                 put("target_key", productKey)
                 put("patch", patch)
-            }).trim().toBooleanStrict()
+            }, expectedAccount = uid).trim().toBooleanStrict()
             check(saved) { "Каталог изменился. Обновите список товаров." }
             check(requireCatalogAdmin() == uid)
             signal()
@@ -895,7 +897,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     put("wire_meta", catalogWireMetadataDelta(raw, plan.snapshot))
                     put("p_source_key", "store:$sourceId"); put("p_target_key", "store:$targetId")
                     put("p_source_alias", com.mok.buylist.data.receiptNameKey(source.name))
-                }).trim().toBooleanStrict()
+                }, expectedAccount = uid).trim().toBooleanStrict()
                 check(saved) { "Каталог изменился. Повторите объединение." }
                 check(requireCatalogAdmin() == uid)
                 signal()
@@ -930,7 +932,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     put("changes", catalogProjectionDelta(raw, plan.snapshot))
                     put("wire_meta", catalogWireMetadataDelta(raw, plan.snapshot))
                     put("p_source_key", sourceKey); put("p_target_key", targetKey)
-                }).trim().toBooleanStrict()
+                }, expectedAccount = uid).trim().toBooleanStrict()
                 check(saved) { "Каталог изменился. Повторите объединение." }
                 check(requireCatalogAdmin() == uid)
                 signal()
@@ -959,8 +961,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private class SessionRpcException(val status: Int) : IllegalStateException("Session request failed: $status")
 
     private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {},
-        expectedAccount: String? = account): String = withContext(Dispatchers.IO) {
-        val owner = requireNotNull(expectedAccount) { "Войдите в аккаунт" }
+        expectedAccount: String): String = withContext(Dispatchers.IO) {
+        val owner = expectedAccount
         check(authenticated(owner)) { "Аккаунт изменился" }
         val token = requireNotNull(api().auth.currentAccessTokenOrNull())
         check(tokenBelongsToAccount(token, owner) && authenticated(owner)) { "Аккаунт изменился" }
@@ -974,6 +976,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             connection.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
             connection.setRequestProperty("Authorization", "Bearer $token")
             connection.setRequestProperty("Content-Type", "application/json")
+            check(authenticated(owner)) { "Аккаунт изменился" }
             connection.outputStream.use { it.write(args.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             if (status !in 200..299) throw SessionRpcException(status)
@@ -1144,7 +1147,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
 
     private suspend fun refreshAccount(uid: String) {
         if (!BuildConfig.UI_CAPTURE) {
-            val valid = sessionRpc("buylist_session_valid").trim().toBooleanStrict()
+            val valid = sessionRpc("buylist_session_valid", expectedAccount = uid).trim().toBooleanStrict()
             if (!authenticated(uid)) return
             if (!valid) { signOut(); return }
         }
@@ -1394,7 +1397,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     put("since_revision", baseline?.revision ?: -1L)
                     put("since_digest", baseline?.digest.orEmpty())
                     if (manifest != null) put("known_rows", manifest)
-                }
+                }, expectedAccount = uid
             )).jsonObject
         // A transport failure is reported once; invalid replies retry a full V2 read.
         val rows = requestRows(cached, cached?.manifest)
@@ -1447,7 +1450,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     put("expected_revision", revision)
                     put("changes", catalogProjectionDelta(rawRemote, merged))
                     put("wire_meta", catalogWireMetadataDelta(rawRemote, merged))
-                })).jsonPrimitive.content
+                }, expectedAccount = uid)).jsonPrimitive.content
                 when (response) {
                     "conflict" -> return@repeat
                     "projected" -> {
@@ -1536,13 +1539,13 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
         check(authenticated(uid))
         val response = try {
-            Json.parseToJsonElement(sessionRpc("sync_catalog_outlet_prices_v2", args))
+            Json.parseToJsonElement(sessionRpc("sync_catalog_outlet_prices_v2", args, expectedAccount = uid))
         } catch (missing: SessionRpcException) {
             // Deployable with older servers. Permission errors, timeouts and
             // malformed responses must never be treated as an acknowledgement.
             if (missing.status != 404) throw missing
             check(authenticated(uid))
-            Json.parseToJsonElement(sessionRpc("sync_catalog_outlet_prices", args))
+            Json.parseToJsonElement(sessionRpc("sync_catalog_outlet_prices", args, expectedAccount = uid))
         }
         fun decode(rows: JsonArray): List<OutletPriceObservation> = rows.map { element ->
             val row = element.jsonObject
@@ -1573,7 +1576,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun readListSnapshot(cache: CloudWorkspace): RemoteListSnapshot {
         check(authenticated(cache.userId) && cache.job.isActive)
         val observation = cache.syncObservation
-        if (cache.listRowsSupported) {
+        if (cache.listRowsSupported || android.os.SystemClock.elapsedRealtime() >= cache.listRowsRetryAt) {
             val known = observation.knownRemote()
             val reply = try {
                 Json.parseToJsonElement(sessionRpc("read_list_rows_v3", buildJsonObject {
@@ -1584,29 +1587,35 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             } catch (missing: SessionRpcException) {
                 if (missing.status != 404) throw missing
                 // Never downgrade an already-active V3 workspace.
-                check(known?.rows == null) { "V3 list protocol unavailable" }
+                check(!cache.listRowsActive && known?.rows == null) { "V3 list protocol unavailable" }
                 cache.listRowsSupported = false
+                cache.listRowsRetryAt = android.os.SystemClock.elapsedRealtime() + 60_000L
                 null
             }
             if (reply != null) {
                 check(authenticated(cache.userId) && cache.job.isActive)
+                cache.listRowsSupported = true
                 try {
                     val revision = reply.getValue("revision").jsonPrimitive.long
                     when (reply.string("mode")) {
                         "legacy_unchanged" -> {
-                            check(known?.rows == null)
+                            check(!cache.listRowsActive && known?.rows == null)
                             return observation.unchangedRemote(revision)
                         }
                         "legacy_full" -> {
                             val encoded = reply.getValue("payload").jsonPrimitive.content
-                            return observation.rememberRemote(revision,
-                                if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP)))
+                            val snapshot = if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP))
+                            cache.listRowsActive = false // Подтверждённый сервером откат протокола.
+                            return observation.rememberRemote(revision, snapshot)
                         }
                         "rows_unchanged" -> {
                             check(known?.rows?.digest == reply.string("digest"))
+                            cache.listRowsActive = true
                             return observation.unchangedRemote(revision)
                         }
                         "rows_full", "rows_delta" -> {
+                            // Даже повреждённый ответ V3 не разрешает переход к старой записи.
+                            cache.listRowsActive = true
                             val digest = requireNotNull(reply.string("digest"))
                             val manifest = if (reply.string("mode") == "rows_full") {
                                 ListWireManifest.fromRows(decodeListWireChanges(reply.getValue("rows").jsonArray), digest)
@@ -1718,6 +1727,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         check(revision == expected.revision + 1 && requireCatalogAdmin() == uid)
         current?.syncObservation?.forgetRemote()
         current?.listRowsSupported = true
+        current?.listRowsActive = !expected.active
         signal()
     }
 
