@@ -1796,7 +1796,11 @@ class ShoppingRepository(
 
     internal suspend fun applyProtectedSharedCatalog(
         remote: Snapshot, protection: com.mok.buylist.sync.CatalogCardProtection, onChange: () -> Unit = {},
-        serverRedirects: List<SyncTomb> = emptyList(),
+    ) = applyProtectedSharedCatalog(remote, protection, onChange, emptyList())
+
+    internal suspend fun applyProtectedSharedCatalog(
+        remote: Snapshot, protection: com.mok.buylist.sync.CatalogCardProtection, onChange: () -> Unit = {},
+        serverRedirects: List<SyncTomb>,
     ) = db.withTransaction {
         val local = buildCatalogSnapshot()
         val cleanRemote = SharedCatalog.only(remote)
