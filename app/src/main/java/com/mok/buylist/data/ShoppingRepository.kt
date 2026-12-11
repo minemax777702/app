@@ -61,9 +61,13 @@ class ShoppingRepository(
     internal suspend fun outletPrices(provider: String, outletId: String): List<OutletPriceObservation> =
         latestOutletObservations(dao.getOutletPrices(provider, outletId), provider, outletId)
     internal suspend fun applyOutletPrices(sent: List<OutletPriceObservation>, remote: List<OutletPriceObservation>, address: String) = db.withTransaction {
-        val rows = (sent + remote).distinctBy { listOf(it.provider, it.outletId, it.productKey, it.observedAt) }
+        // The server keeps the first observation for an exact primary key.
+        // Prefer its returned value over a conflicting local pending copy.
+        val rows = (remote + sent).distinctBy { listOf(it.provider, it.outletId, it.productKey, it.observedAt) }
         if (rows.isNotEmpty()) dao.upsertOutletPrices(rows.map { it.copy(synced = true) })
-        val latest = remote.filter { it.provider == "lenta" }.associateBy { it.outletId to it.productKey }
+        val latest = remote.filter { it.provider == "lenta" }
+            .groupBy { it.outletId to it.productKey }
+            .mapValues { (_, offers) -> offers.maxBy { it.observedAt } }
         for (product in dao.getLentaProducts()) {
             if (address.isBlank() || product.address != address || product.channel != "locc" || product.storeId <= 0) continue
             val offer = latest[product.storeId.toString() to ("lenta:" + product.id)] ?: continue
@@ -181,7 +185,8 @@ class ShoppingRepository(
             .maxByOrNull { it.updatedAt }?.priceKopecks
         val magnitStore = dao.getStores().any { it.id == storeId && !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
         if (magnitStore) {
-            val live = latestOutletObservations(dao.getOutletPrices("magnit", selectedMagnitOutlet()), "magnit", selectedMagnitOutlet())
+            val outlet = selectedMagnitOutlet()
+            val live = latestOutletObservations(dao.getOutletPrices("magnit", outlet), "magnit", outlet)
                 .filter { (aliases[it.productKey] ?: it.productKey) == canonical }.maxByOrNull { it.observedAt }
             if (live != null) return live.priceKopecks
         }

@@ -104,7 +104,8 @@ class SyncRepositoryTest {
         assertEquals(null, a.deleteStore(magnet.id))
         assertTrue(a.observeStores().first().single { it.id == magnet.id }.deleted)
         val remote = com.mok.buylist.data.MagnitProduct(
-            "1000334343", "Колбаса 350 г", 13999L, 22999L, false, "", 8)
+            "1000334343", "Колбаса 350 г", 13999L, 22999L, false, "", 8,
+            outletId = "992105", observedAt = 100L)
         val saved = a.saveMagnitProduct(remote)!!
         assertEquals(magnet.id, saved.storeId)
         val product = saved.custom!!
@@ -112,13 +113,25 @@ class SyncRepositoryTest {
         assertTrue(a.addCustomToList(product, plannedStoreId = saved.storeId))
         assertTrue(a.containsActiveProduct(saved.key))
         assertTrue(!a.addCustomToList(product, plannedStoreId = saved.storeId))
-        val repeated = a.saveMagnitProduct(remote.copy(priceKopecks = 11999L))!!
+        val repeated = a.saveMagnitProduct(remote.copy(priceKopecks = 11999L, observedAt = 200L))!!
         assertEquals(saved.key, repeated.key)
-        assertEquals(11999L, a.latestStorePrice(saved.key, magnet.id))
+        assertEquals(11999L, a.outletPrices("magnit", "992105").single().priceKopecks)
         assertEquals(null, a.latestStorePrice(saved.key, com.mok.buylist.data.lentaStoreId()))
+        assertTrue(a.outletPrices("magnit", "992106").isEmpty())
+        val incompatible = runCatching { a.saveMagnitProduct(remote.copy(isWeighted = true, observedAt = 300L)) }
+        assertTrue(incompatible.isFailure)
+        assertEquals(11999L, a.outletPrices("magnit", "992105").single().priceKopecks)
+        // List snapshots carry identity and membership, not public outlet prices.
         sync()
         assertEquals(magnet.id, b.getItems().single().plannedStoreId)
-        assertEquals(11999L, b.latestStorePrice(saved.key, magnet.id))
+        assertTrue(b.outletPrices("magnit", "992105").isEmpty())
+        // Simulate the independent catalog outlet feed with a server-confirmed value.
+        val localOffer = a.outletPrices("magnit", "992105").single()
+        val serverOffer = localOffer.copy(priceKopecks = 11899L, synced = true)
+        a.applyOutletPrices(listOf(localOffer), listOf(serverOffer), "")
+        b.applyOutletPrices(emptyList(), listOf(serverOffer), "")
+        assertEquals(11899L, a.outletPrices("magnit", "992105").single().priceKopecks)
+        assertEquals(11899L, b.outletPrices("magnit", "992105").single().priceKopecks)
         assertEquals(1, b.observeCustomProducts().first().count { !it.deleted && it.id == product.id })
         assertTrue(!b.observeStores().first().single { it.id == magnet.id }.deleted)
     }
@@ -138,10 +151,12 @@ class SyncRepositoryTest {
             com.mok.buylist.data.customKey(product.id), 9900L, 10L))
         assertEquals(id, a.observeStores().first().single { !it.deleted && it.name == name }.id)
         val saved = a.saveMagnitProduct(com.mok.buylist.data.MagnitProduct(
-            "1000334343", "Колбаса 350 г", 13999L, null, false, "", 8))!!
+            "1000334343", "Колбаса 350 г", 13999L, null, false, "", 8,
+            outletId = "992105", observedAt = 100L))!!
         assertEquals(id, saved.storeId)
         assertTrue(a.addCustomToList(saved.custom!!, plannedStoreId = saved.storeId))
-        assertEquals(13999L, a.latestStorePrice(saved.key, id))
+        assertEquals(13999L, a.outletPrices("magnit", "992105").single().priceKopecks)
+        assertEquals(null, dao.getStoreProducts().single { it.storeId == id && it.productKey == saved.key }.priceKopecks)
         assertEquals(9900L, a.latestStorePrice(com.mok.buylist.data.customKey(product.id), id))
         assertTrue(dao.getStores().any { it.id == stable })
     }
@@ -331,11 +346,13 @@ class SyncRepositoryTest {
         val beforeArchives = dao.getArchives()
         val beforeReceipts = dao.getReceipts()
         val beforeReceiptLinks = dao.getReceiptLinks()
+        val beforePrices = a.outletPrices("magnit", "992105")
         var saved = false
         val failure = runCatching {
             a.createArchiveFromReceipt(receipt, "Магнит", emptyMap(), persistSelectedProducts = {
                 val remote = com.mok.buylist.data.MagnitProduct(
-                    "1000334343", "Колбаса 350 г", 13999L, null, false, "", 8)
+                    "1000334343", "Колбаса 350 г", 13999L, null, false, "", 8,
+                    outletId = "992105", observedAt = 100L)
                 checkNotNull(a.saveMagnitProduct(remote))
                 saved = true
                 mapOf(0 to "custom:missing")
@@ -349,6 +366,7 @@ class SyncRepositoryTest {
         assertEquals(beforeArchives, dao.getArchives())
         assertEquals(beforeReceipts, dao.getReceipts())
         assertEquals(beforeReceiptLinks, dao.getReceiptLinks())
+        assertEquals(beforePrices, a.outletPrices("magnit", "992105"))
     }
 
     @Test
