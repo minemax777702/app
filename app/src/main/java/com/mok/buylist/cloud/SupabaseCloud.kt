@@ -19,6 +19,9 @@ import com.mok.buylist.sync.MutationClock
 import com.mok.buylist.sync.SyncCodec
 import com.mok.buylist.sync.SyncMerge
 import com.mok.buylist.sync.SharedCatalog
+import com.mok.buylist.sync.ListWireKey
+import com.mok.buylist.sync.ListWireChange
+import com.mok.buylist.sync.ListWireManifest
 import com.mok.buylist.widget.ShoppingWidget
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
@@ -83,6 +86,7 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     var outletPendingOffset: Int = 0
     var conditionalListReadSupported: Boolean = true
     var replaySafeListWriteSupported: Boolean = true
+    var listRowsSupported: Boolean = true
 }
 
 // PostgREST returns a JSON array even for one row. Avoid generic KType/reflection
@@ -1516,6 +1520,59 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun readListSnapshot(cache: CloudWorkspace): RemoteListSnapshot {
         check(authenticated(cache.userId) && cache.job.isActive)
         val observation = cache.syncObservation
+        if (cache.listRowsSupported) {
+            val known = observation.knownRemote()
+            val reply = try {
+                Json.parseToJsonElement(sessionRpc("read_list_rows_v3", buildJsonObject {
+                    put("p_list_id", cache.listId)
+                    put("p_known_revision", known?.revision ?: -1L)
+                    put("p_known_digest", known?.rows?.digest.orEmpty())
+                })).jsonObject
+            } catch (missing: SessionRpcException) {
+                if (missing.status != 404) throw missing
+                // Never downgrade an already-active V3 workspace.
+                check(known?.rows == null) { "V3 list protocol unavailable" }
+                cache.listRowsSupported = false
+                null
+            }
+            if (reply != null) {
+                check(authenticated(cache.userId) && cache.job.isActive)
+                try {
+                    val revision = reply.getValue("revision").jsonPrimitive.long
+                    when (reply.string("mode")) {
+                        "legacy_unchanged" -> {
+                            check(known?.rows == null)
+                            return observation.unchangedRemote(revision)
+                        }
+                        "legacy_full" -> {
+                            val encoded = reply.getValue("payload").jsonPrimitive.content
+                            return observation.rememberRemote(revision,
+                                if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP)))
+                        }
+                        "rows_unchanged" -> {
+                            check(known?.rows?.digest == reply.string("digest"))
+                            return observation.unchangedRemote(revision)
+                        }
+                        "rows_full", "rows_delta" -> {
+                            val digest = requireNotNull(reply.string("digest"))
+                            val manifest = if (reply.string("mode") == "rows_full") {
+                                ListWireManifest.fromRows(decodeListWireChanges(reply.getValue("rows").jsonArray), digest)
+                            } else {
+                                val base = checkNotNull(known?.rows)
+                                check(known.revision == reply.getValue("base_revision").jsonPrimitive.long)
+                                base.apply(decodeListWireChanges(reply.getValue("changes").jsonArray), digest)
+                            }
+                            return observation.rememberRemote(revision, manifest.snapshot(), manifest)
+                        }
+                        else -> error("Unknown V3 list response")
+                    }
+                } catch (failure: Exception) {
+                    // A broken delta is not a successful sync. Force full read next time.
+                    observation.forgetRemote()
+                    throw failure
+                }
+            }
+        }
         if (cache.conditionalListReadSupported) {
             val reply = try {
                 Json.parseToJsonElement(sessionRpc("read_list_snapshot_v2", buildJsonObject {
@@ -1548,6 +1605,41 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val encoded = row.string("payload").orEmpty()
         return observation.rememberRemote(revision,
             if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP)))
+    }
+
+    private fun decodeListWireChanges(rows: JsonArray): List<ListWireChange> = rows.map { element ->
+        val row = element.jsonObject
+        ListWireChange(ListWireKey(requireNotNull(row.string("section")), requireNotNull(row.string("row_key"))),
+            row.string("payload"))
+    }
+
+    private suspend fun commitListRows(cache: CloudWorkspace, server: RemoteListSnapshot,
+        next: ListWireManifest): Boolean {
+        val base = checkNotNull(server.rows)
+        val changes = base.changesTo(next)
+        check(changes.isNotEmpty())
+        check(authenticated(cache.userId) && cache.job.isActive)
+        val reply = Json.parseToJsonElement(sessionRpc("commit_list_rows_v3", buildJsonObject {
+            put("p_list_id", cache.listId)
+            put("p_expected_revision", server.revision)
+            put("p_base_digest", base.digest)
+            put("p_next_digest", next.digest)
+            put("p_changes", JsonArray(changes.map { change -> buildJsonObject {
+                put("section", change.identity.section)
+                put("row_key", change.identity.key)
+                put("payload", change.payload?.let(::JsonPrimitive) ?: JsonNull)
+            } }))
+        })).jsonObject
+        check(authenticated(cache.userId) && cache.job.isActive)
+        return when (reply.string("status")) {
+            "committed", "replayed" -> {
+                check(reply.getValue("revision").jsonPrimitive.long == server.revision + 1 &&
+                    reply.string("digest") == next.digest)
+                true
+            }
+            "conflict" -> false
+            else -> error("Unknown V3 list commit response")
+        }
     }
 
     /** Replay-safe CAS. A lost response cannot advance a revision twice.
@@ -1613,14 +1705,18 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 return
             }
             markSyncChanges()
-            val data = Base64.encodeToString(SyncCodec.encode(outgoing), Base64.NO_WRAP)
-            require(data.length <= 8388608)
-            check(authenticated(cache.userId) && cache.job.isActive)
-            if (commitListSnapshot(cache, revision, data)) {
+            val nextRows = server.rows?.let { ListWireManifest.fromSnapshot(outgoing, it) }
+            val saved = if (nextRows != null) commitListRows(cache, server, nextRows)
+            else {
+                val data = Base64.encodeToString(SyncCodec.encode(outgoing), Base64.NO_WRAP)
+                require(data.length <= 8388608)
+                commitListSnapshot(cache, revision, data)
+            }
+            if (saved) {
                 // A failed request or a closed workspace leaves the outbox pending.
                 // Only the exact exported watermark is acknowledged, not later edits.
                 check(authenticated(cache.userId) && cache.job.isActive)
-                cache.syncObservation.rememberRemote(revision + 1, outgoing)
+                cache.syncObservation.rememberRemote(revision + 1, outgoing, nextRows)
                 outbox.acknowledge(revision + 1, envelope.watermark)
                 cache.syncObservation.acknowledge(outgoing)
                 return

@@ -7,7 +7,8 @@ import com.mok.buylist.sync.SyncMerge
  * Отличает изменения Room от уведомлений о уже подтверждённых данных.
  * Экземпляр принадлежит одной локальной копии списка; операции атомарны. Периодический опрос остаётся резервом после сбоев сети.
  */
-internal data class RemoteListSnapshot(val revision: Long, val snapshot: Snapshot)
+internal data class RemoteListSnapshot(val revision: Long, val snapshot: Snapshot,
+    val rows: com.mok.buylist.sync.ListWireManifest? = null)
 
 internal class CloudSyncObservation {
     private var remote: RemoteListSnapshot? = null
@@ -17,10 +18,14 @@ internal class CloudSyncObservation {
      * Local pending edits must never stand in for the server payload.
      */
     @Synchronized
-    fun rememberRemote(revision: Long, snapshot: Snapshot): RemoteListSnapshot {
+    fun rememberRemote(revision: Long, snapshot: Snapshot,
+        rows: com.mok.buylist.sync.ListWireManifest? = null): RemoteListSnapshot {
         require(revision >= 0)
-        return RemoteListSnapshot(revision, snapshot).also { remote = it }
+        return RemoteListSnapshot(revision, snapshot, rows).also { remote = it }
     }
+
+    @Synchronized
+    fun forgetRemote() { remote = null }
 
     @Synchronized
     fun knownRemote(): RemoteListSnapshot? = remote

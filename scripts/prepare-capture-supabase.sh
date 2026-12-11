@@ -85,6 +85,9 @@ while IFS= read -r migration; do
     echo "Applying migration: ${migration##*/}"
     psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$migration"
 done <<< "$migration_order"
+if [[ "${BUYLIST_ARCHITECTURE_STAGING:-0}" == 1 ]]; then
+    psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$workspace/supabase/staged/list_rows_v3.sql"
+fi
 python3 "$workspace/scripts/seed-ui-supabase.py"
 psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$workspace/supabase/checks/catalog_uuid_preflight.sql"
 if [[ "${BUYLIST_ARCHITECTURE_STAGING:-0}" == 1 ]]; then

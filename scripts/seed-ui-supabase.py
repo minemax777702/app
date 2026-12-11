@@ -741,6 +741,82 @@ rollback;""")
 denied(lambda: catalog_rpc(inactive_token,"commit_list_snapshot_v2",dict(p_list_id=shared_list,p_expected_revision=full_list["revision"],p_payload=payload)))
 print("List CAS V2: lost-response replay, conflicts, private list isolation and RLS verified")
 
+
+# The V3 candidate is installed only in smoke CI, never in the release stack.
+if os.environ.get("BUYLIST_ARCHITECTURE_STAGING")=="1":
+    import hashlib
+    def sha256_text(value):
+        return hashlib.sha256(value.encode("utf-8")).hexdigest()
+    def row_digest(rows):
+        return sha256_text("".join(sorted(sha256_text(r["section"])+sha256_text(r["row_key"])+sha256_text(r["payload"]) for r in rows)))
+    # Opaque codec records are validated by the Android wire tests. Here use
+    # compact distinct base64 fixtures to exercise database transport semantics.
+    row_a=dict(section="items",row_key="молоко",payload="YWJj")
+    row_b=dict(section="archives",row_key="trip",payload="ZGVm")
+    row_c=dict(row_a,payload="Z2hp")
+    base_rows=[row_a,row_b]
+    base_digest=row_digest(base_rows)
+    next_digest=row_digest([row_c,row_b])
+    final_digest=row_digest([row_c])
+    rev=full_list["revision"]
+    legacy_digest=hashlib.md5(payload.encode()).hexdigest()
+    sql(f"""begin;
+set local role authenticated;
+do $list_rows_v3$
+declare answer jsonb; revision bigint := {rev};
+begin
+    perform set_config('request.jwt.claims',{member_claims},true);
+    if public.read_list_rows_v3({quote(shared_list)},revision,'')->>'mode'<>'legacy_unchanged'
+        then raise exception 'Legacy conditional mode changed'; end if;
+    begin
+        perform public.activate_list_rows_v3({quote(shared_list)},revision,{quote(legacy_digest)},{json_sql(base_rows)},{quote(base_digest)});
+        raise exception 'Nonadmin cutover allowed';
+    exception when insufficient_privilege then null;
+    end;
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    revision:=public.activate_list_rows_v3({quote(shared_list)},revision,{quote(legacy_digest)},{json_sql(base_rows)},{quote(base_digest)});
+    perform set_config('request.jwt.claims',{member_claims},true);
+    if exists(select 1 from public.list_states where list_id={quote(shared_list)}) then raise exception 'Legacy read still visible after cutover'; end if;
+    if public.read_list_rows_v3({quote(shared_list)},-1,'')->>'digest'<>{quote(base_digest)}
+        then raise exception 'V3 full read failed'; end if;
+    begin
+        perform public.commit_list_snapshot_v2({quote(shared_list)},revision,{quote(payload)});
+        raise exception 'Legacy write accepted after cutover';
+    exception when insufficient_privilege then null;
+    end;
+    answer:=public.commit_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)},{quote(next_digest)},{json_sql([row_c])});
+    if answer->>'status'<>'committed' then raise exception 'V3 commit failed'; end if;
+    answer:=public.commit_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)},{quote(next_digest)},{json_sql([row_c])});
+    if answer->>'status'<>'replayed' then raise exception 'V3 replay failed'; end if;
+    answer:=public.read_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)});
+    if answer->>'mode'<>'rows_delta' or answer->'changes' is distinct from {json_sql([row_c])}
+        then raise exception 'V3 delta did not isolate changed row'; end if;
+    begin
+        perform public.commit_list_rows_v3({quote(shared_list)},revision+1,{quote(next_digest)},{quote("0"*64)},{json_sql([dict(row_b,payload=None)])});
+        raise exception 'Bad digest committed';
+    exception when invalid_parameter_value then null;
+    end;
+    answer:=public.commit_list_rows_v3({quote(shared_list)},revision+1,{quote(next_digest)},{quote(final_digest)},{json_sql([dict(row_b,payload=None)])});
+    if answer->>'status'<>'committed' then raise exception 'V3 delete failed'; end if;
+    answer:=public.read_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)});
+    if answer->>'digest'<>{quote(final_digest)} or jsonb_array_length(answer->'changes')<>2
+        then raise exception 'V3 multi-revision feed failed'; end if;
+    begin
+        perform public.read_list_rows_v3({quote(private_admin_list)},-1,'');
+        raise exception 'Private list read allowed';
+    exception when insufficient_privilege then null;
+    end;
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    revision:=public.rollback_list_rows_v3({quote(shared_list)},revision+2,{quote(final_digest)},{quote(payload)});
+    perform set_config('request.jwt.claims',{member_claims},true);
+    if public.read_list_rows_v3({quote(shared_list)},-1,'')->>'payload' is distinct from {quote(payload)}
+        or not exists(select 1 from public.list_states where list_id={quote(shared_list)} and revision=revision)
+        then raise exception 'Legacy rollback failed'; end if;
+end $list_rows_v3$;
+rollback;""".replace("and revision=revision",""))
+    denied(lambda: catalog_rpc(inactive_token,"read_list_rows_v3",dict(p_list_id=shared_list,p_known_revision=-1,p_known_digest="")))
+    print("List rows V3: legacy cutover, restricted old writes, digest, delta, replay, rollback and RLS verified")
+
 # Verify revocation against real JWTs, rather than only an inactive profile.
 second_member=request("/auth/v1/token?grant_type=password",{"email":"member@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
 assert catalog_rpc(second_member,"buylist_session_valid",{}) is True
@@ -752,6 +828,8 @@ denied(lambda: catalog_rpc(second_member,"read_catalog_rows_v2",v2_read))
 denied(lambda: catalog_rpc(second_member,"sync_catalog_outlet_prices_v2",dict(p_observations=[],p_scopes=[])))
 denied(lambda: catalog_rpc(second_member,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=full_list["revision"])))
 denied(lambda: catalog_rpc(second_member,"commit_list_snapshot_v2",dict(p_list_id=shared_list,p_expected_revision=full_list["revision"],p_payload=payload)))
+if os.environ.get("BUYLIST_ARCHITECTURE_STAGING")=="1":
+    denied(lambda: catalog_rpc(second_member,"read_list_rows_v3",dict(p_list_id=shared_list,p_known_revision=-1,p_known_digest="")))
 assert catalog_rpc(token,"buylist_revoke_sessions",dict(target=member,keep_current=False))>=1
 assert catalog_rpc(member_token,"buylist_session_valid",{}) is False
 denied(lambda: catalog_rpc(member_token,"read_catalog_rows_v2",v2_read))
