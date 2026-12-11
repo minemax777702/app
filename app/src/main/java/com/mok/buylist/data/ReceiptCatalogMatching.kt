@@ -38,7 +38,7 @@ internal fun receiptCatalogName(name: String, weighted: Boolean): String {
     var value = name.trim().lowercase(Locale.ROOT).replace('ё', 'е')
     // The supplier and retail catalogs use both Кишмиш and Киш-Миш.
     // Normalize only this orthographic variant, never color or cultivar.
-    value = value.replace(Regex("""(?iu)\bкиш[\s\p{Pd}]+миш\b"""), "кишмиш")
+    value = value.replace(Regex("""(?iu)(?<![\p{L}\p{N}])киш[\s\p{Pd}]+миш(?![\p{L}\p{N}])"""), "кишмиш")
     if (weighted) {
         repeat(2) { value = value.replace(weightLabel, "").replace(kilogramLabel, "").trim() }
     }

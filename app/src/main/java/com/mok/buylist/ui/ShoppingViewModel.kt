@@ -953,7 +953,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                         }
                     } else if (lentaProduct != null) {
                         lenta.savePrepared(preparedLenta.getValue(lentaProduct.id))
-                        resolved[index] = option.key
+                        resolved[index] = checkNotNull(option).key
                     } else {
                         resolved[index] = option?.key ?: com.mok.buylist.data.RECEIPT_NEW_PRODUCT
                     }
