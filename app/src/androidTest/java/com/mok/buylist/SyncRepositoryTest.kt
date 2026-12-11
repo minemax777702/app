@@ -19,7 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Два «телефона» — два репозитория на двух отдельных базах Room (в памяти). Обмен идёт теми же снимками,
+ * Два «телефона» — два репозитория на двух отдельных временных базах Room. Обмен идёт теми же снимками,
  * что передаются по QR: проверяем запись в БД, надгробия и сходимость списков, а не только чистое слияние.
  */
 @RunWith(AndroidJUnit4::class)
@@ -37,8 +37,11 @@ class SyncRepositoryTest {
         context = InstrumentationRegistry.getInstrumentation().targetContext
         context.getSharedPreferences("test-profile-a", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("test-profile-b", Context.MODE_PRIVATE).edit().clear().commit()
-        dbA = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
-        dbB = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        context.deleteDatabase("sync-repository-test-a.db")
+        context.deleteDatabase("sync-repository-test-b.db")
+        // Используем production-фабрику: она устанавливает триггеры истории и миграции.
+        dbA = AppDatabase.create(context, "sync-repository-test-a.db")
+        dbB = AppDatabase.create(context, "sync-repository-test-b.db")
         profileA = UserProfile(context, "test-profile-a")
         profileB = UserProfile(context, "test-profile-b")
         a = ShoppingRepository(context, dbA, profileA)
@@ -53,6 +56,8 @@ class SyncRepositoryTest {
     fun tearDown() {
         dbA.close()
         dbB.close()
+        context.deleteDatabase("sync-repository-test-a.db")
+        context.deleteDatabase("sync-repository-test-b.db")
         context.getSharedPreferences("test-profile-a", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("test-profile-b", Context.MODE_PRIVATE).edit().clear().commit()
     }
@@ -674,7 +679,7 @@ class SyncRepositoryTest {
             "123", "456", "789", "2026-12-01T10:00:00", "Магнит", 100,
             listOf(com.mok.buylist.data.ReceiptLine("Молоко", 0, java.math.BigDecimal.ONE, 100, 100))
         )
-        val result = a.createArchiveFromReceipt(document, "Магнит", emptyMap())
+        a.createArchiveFromReceipt(document, "Магнит", emptyMap())
         val dao = dbA.shoppingDao()
         val archive = dao.getArchives().single()
         val original = dao.getHistoryRevisions("receipt", document.key).single()
