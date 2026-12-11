@@ -76,3 +76,39 @@ class CloudSyncObservationTest {
         assertTrue(state.shouldSignal(changed))
     }
 }
+
+class ListProtocolGuardTest {
+    @Test fun missingLegacyEndpointIsRetriedAfterOneMinute() {
+        val guard = ListProtocolGuard()
+        assertTrue(guard.shouldProbe(100))
+        guard.missing(100, false)
+        assertFalse(guard.shouldProbe(60_099))
+        guard.requireLegacy()
+        assertTrue(guard.shouldProbe(60_100))
+        assertTrue(runCatching { guard.missing(60_100, true) }.isFailure)
+    }
+
+    @Test fun persistedRowsProtocolNeverFallsBackAfterRestartOrMissingEndpoint() {
+        var persisted = false
+        val guard = ListProtocolGuard()
+        guard.confirmedRows { persisted = it }
+        assertTrue(persisted)
+        val reopened = ListProtocolGuard(persisted)
+        assertTrue(reopened.shouldProbe(0))
+        assertTrue(runCatching { reopened.missing(0, false) }.isFailure)
+        assertTrue(runCatching { reopened.requireLegacy() }.isFailure)
+        reopened.confirmedLegacy { persisted = it }
+        assertFalse(persisted)
+        reopened.requireLegacy()
+        assertTrue(reopened.shouldProbe(0))
+    }
+
+    @Test fun failedPersistenceNeverEnablesLegacyWrites() {
+        val guard = ListProtocolGuard()
+        assertTrue(runCatching { guard.confirmedRows { error("Disk unavailable") } }.isFailure)
+        assertTrue(guard.active)
+        assertTrue(runCatching { guard.confirmedLegacy { error("Disk unavailable") } }.isFailure)
+        assertTrue(guard.active)
+        assertTrue(runCatching { guard.requireLegacy() }.isFailure)
+    }
+}
