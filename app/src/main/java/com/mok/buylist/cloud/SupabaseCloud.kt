@@ -81,7 +81,7 @@ internal data class CloudDirectory(
 }
 internal data class CloudWorkspace(val namespace: String, val userId: String, val listId: String,
     val db: AppDatabase, val profile: UserProfile, val repository: ShoppingRepository, val catalog: LentaCatalog,
-    val job: Job) {
+    val job: Job, val listProtocol: ListProtocolGuard) {
     // Доступ только под refreshMutex: подтверждение и проверка Room не гоняются.
     val syncObservation = CloudSyncObservation()
     // Access only under refreshMutex. A rejected historical quote must not
@@ -89,9 +89,6 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     var outletPendingOffset: Int = 0
     var conditionalListReadSupported: Boolean = true
     var replaySafeListWriteSupported: Boolean = true
-    var listRowsSupported: Boolean = true
-    var listRowsActive: Boolean = false
-    var listRowsRetryAt: Long = 0L
 }
 
 // PostgREST returns a JSON array even for one row. Avoid generic KType/reflection
@@ -1297,7 +1294,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val profile = UserProfile(context, "profile-$namespace").apply { adopt(me.id, me.name) }
         val catalog = LentaCatalog(context, db, cacheScope, lentaSettings, me.id)
         val repository = ShoppingRepository(context, db, profile, catalog, me.id)
-        val value = CloudWorkspace(namespace, me.id, list.id, db, profile, repository, catalog, job)
+        val value = CloudWorkspace(namespace, me.id, list.id, db, profile, repository, catalog, job,
+            ListProtocolGuard(prefs.getBoolean(listProtocolKey(me.id, list.id), false)))
         try {
             repository.listChangeOutbox(me.id, list.id).enable()
             val metadata = accountCatalog.merge(me.id, listOf(repository.exportSharedCatalog()))
@@ -1573,10 +1571,22 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         if (pending.size >= 200 && confirmed.isNotEmpty() && confirmed.size == pending.size) signal()
     }
 
+    private fun listProtocolKey(userId: String, listId: String): String = "list_rows_active_${userId}_${listId}"
+
+    private fun persistListProtocol(userId: String, listId: String, active: Boolean) {
+        check(authenticated(userId)) { "Аккаунт изменился" }
+        val key = listProtocolKey(userId, listId)
+        if (prefs.getBoolean(key, false) != active) {
+            check(prefs.edit().putBoolean(key, active).commit()) { "Не удалось сохранить протокол списка" }
+        }
+    }
+
     private suspend fun readListSnapshot(cache: CloudWorkspace): RemoteListSnapshot {
         check(authenticated(cache.userId) && cache.job.isActive)
         val observation = cache.syncObservation
-        if (cache.listRowsSupported || android.os.SystemClock.elapsedRealtime() >= cache.listRowsRetryAt) {
+        val protocol = cache.listProtocol
+        fun persist(active: Boolean) = persistListProtocol(cache.userId, cache.listId, active)
+        if (protocol.shouldProbe(android.os.SystemClock.elapsedRealtime())) {
             val known = observation.knownRemote()
             val reply = try {
                 Json.parseToJsonElement(sessionRpc("read_list_rows_v3", buildJsonObject {
@@ -1587,35 +1597,33 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             } catch (missing: SessionRpcException) {
                 if (missing.status != 404) throw missing
                 // Never downgrade an already-active V3 workspace.
-                check(!cache.listRowsActive && known?.rows == null) { "V3 list protocol unavailable" }
-                cache.listRowsSupported = false
-                cache.listRowsRetryAt = android.os.SystemClock.elapsedRealtime() + 60_000L
+                protocol.missing(android.os.SystemClock.elapsedRealtime(), known?.rows != null)
                 null
             }
             if (reply != null) {
                 check(authenticated(cache.userId) && cache.job.isActive)
-                cache.listRowsSupported = true
+                protocol.available()
                 try {
+                    val mode = reply.string("mode")
+                    if (mode in setOf("rows_full", "rows_delta", "rows_unchanged")) protocol.confirmedRows(::persist)
                     val revision = reply.getValue("revision").jsonPrimitive.long
-                    when (reply.string("mode")) {
+                    require(revision >= 0)
+                    when (mode) {
                         "legacy_unchanged" -> {
-                            check(!cache.listRowsActive && known?.rows == null)
+                            protocol.requireLegacy(known?.rows != null)
                             return observation.unchangedRemote(revision)
                         }
                         "legacy_full" -> {
                             val encoded = reply.getValue("payload").jsonPrimitive.content
                             val snapshot = if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP))
-                            cache.listRowsActive = false // Подтверждённый сервером откат протокола.
+                            protocol.confirmedLegacy(::persist)
                             return observation.rememberRemote(revision, snapshot)
                         }
                         "rows_unchanged" -> {
                             check(known?.rows?.digest == reply.string("digest"))
-                            cache.listRowsActive = true
                             return observation.unchangedRemote(revision)
                         }
                         "rows_full", "rows_delta" -> {
-                            // Даже повреждённый ответ V3 не разрешает переход к старой записи.
-                            cache.listRowsActive = true
                             val digest = requireNotNull(reply.string("digest"))
                             val manifest = if (reply.string("mode") == "rows_full") {
                                 ListWireManifest.fromRows(decodeListWireChanges(reply.getValue("rows").jsonArray), digest)
@@ -1635,6 +1643,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 }
             }
         }
+        protocol.requireLegacy(observation.knownRemote()?.rows != null)
         if (cache.conditionalListReadSupported) {
             val reply = try {
                 Json.parseToJsonElement(sessionRpc("read_list_snapshot_v2", buildJsonObject {
@@ -1726,8 +1735,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val revision = sessionRpc(method, args, expectedAccount = uid).trim().toLong()
         check(revision == expected.revision + 1 && requireCatalogAdmin() == uid)
         current?.syncObservation?.forgetRemote()
-        current?.listRowsSupported = true
-        current?.listRowsActive = !expected.active
+        fun persist(active: Boolean) = persistListProtocol(uid, expected.listId, active)
+        val protocol = current?.listProtocol ?: ListProtocolGuard(prefs.getBoolean(listProtocolKey(uid, expected.listId), false))
+        if (expected.active) protocol.confirmedLegacy(::persist) else protocol.confirmedRows(::persist)
         signal()
     }
 
@@ -1773,6 +1783,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
      */
     private suspend fun commitListSnapshot(cache: CloudWorkspace, revision: Long, data: String): Boolean {
         check(authenticated(cache.userId) && cache.job.isActive)
+        cache.listProtocol.requireLegacy(cache.syncObservation.knownRemote()?.rows != null)
         if (cache.replaySafeListWriteSupported) {
             val reply = try {
                 Json.parseToJsonElement(sessionRpc("commit_list_snapshot_v2", buildJsonObject {
