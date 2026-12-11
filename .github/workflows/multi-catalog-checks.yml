@@ -5,12 +5,19 @@ on:
     branches: [beta]
     paths:
       - 'supabase/migrations/**'
+      - 'supabase/checks/**'
+      - 'scripts/supabase-migration-order.sh'
+      - 'scripts/test-supabase-migration-order.sh'
       - 'scripts/prepare-capture-supabase.sh'
       - 'scripts/seed-ui-supabase.py'
       - '.github/workflows/multi-catalog-checks.yml'
   pull_request:
     paths:
       - "app/**"
+      - "supabase/migrations/**"
+      - "supabase/checks/**"
+      - "scripts/supabase-migration-order.sh"
+      - "scripts/test-supabase-migration-order.sh"
       - "scripts/ci-scope.py"
       - "scripts/ci-member-scope.py"
       - "scripts/ci-evidence-transitions.json"
@@ -51,6 +58,7 @@ jobs:
           python3 scripts/capture-supabase.py --self-test
           python3 scripts/cache-manager.py --self-test
           bash -n scripts/prepare-capture-supabase.sh
+          bash scripts/test-supabase-migration-order.sh
       - name: Detect Android source changes
         id: android_scope
         env:
@@ -111,10 +119,13 @@ jobs:
           required=false
           if [[ "${{ github.event_name }}" == "push" ]]; then
             required=true
-          elif git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -E '^(supabase/migrations/|scripts/(capture-supabase[^/]*|prepare-capture-supabase\.sh|seed-ui-supabase\.py)|\.github/workflows/figma-redesign-apk\.yml)' >/dev/null; then
+          elif git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -E '^(supabase/(migrations|checks)/|scripts/(capture-supabase[^/]*|prepare-capture-supabase\.sh|seed-ui-supabase\.py|supabase-migration-order\.sh|test-supabase-migration-order\.sh)|\.github/workflows/(figma-redesign-apk|multi-catalog-checks)\.yml)' >/dev/null; then
             required=true
           fi
           echo "required=$required" >> "$GITHUB_OUTPUT"
+      - name: Validate complete migration order
+        if: steps.scope.outputs.required == 'true'
+        run: bash scripts/test-supabase-migration-order.sh
       - uses: supabase/setup-cli@v3.2.0
         if: steps.scope.outputs.required == 'true'
         with:
