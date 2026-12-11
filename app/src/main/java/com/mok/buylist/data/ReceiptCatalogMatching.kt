@@ -163,19 +163,14 @@ internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCata
     val ordered = matches.sortedWith(compareByDescending<ReceiptCatalogOption> { it.official }
         .thenByDescending { it.price == line.price }.thenBy { it.key })
     if (ordered.size == 1) return ReceiptCatalogMatch(ordered, ordered.single().key)
-    val priced = ordered.filter { it.price == line.price }
     val chosen = when {
-        barcodeMatches.isNotEmpty() -> {
-            val inStore = ordered.filter { it.storeLinked }
-            inStore.singleOrNull() ?: inStore.filter { it.price == line.price }.singleOrNull()
-        }
+        // Several compatible claims for the same GTIN are a conflict, not a price comparison.
+        barcodeMatches.isNotEmpty() -> null
         // A provider card wins over an unpriced receipt-created duplicate,
         // but two provider articles are never treated as the same item.
         ordered.any { it.official } && ordered.any { !it.official } ->
             ordered.filter { it.official }.singleOrNull()
                 ?.takeIf { code == null }
-        ordered.count { it.official } > 1 -> null
-        priced.size == 1 -> priced.single()
         else -> null
     }
     return ReceiptCatalogMatch(ordered, chosen?.key)

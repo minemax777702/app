@@ -914,35 +914,65 @@ class ShoppingViewModel internal constructor(application: Application, workspace
 
     internal suspend fun createArchiveFromReceipt(receipt: com.mok.buylist.data.ReceiptDocument, store: String,
         units: Map<Int, Int>, plan: com.mok.buylist.data.ReceiptCatalogPlan,
-        selections: Map<Int, String>): com.mok.buylist.data.ReceiptArchiveResult = actionMutex.withLock {
-        check(plan.receiptKey == receipt.key && plan.store == store && plan.units == units &&
-            plan.lines.size == selections.size && plan.account == app.lentaAddressSettings.current.value.account &&
-            plan.lentaAddress == lenta.address.value &&
-            plan.magnitOutlet == app.catalogSearchSettings.forAccount(plan.account).value.magnitStoreCode) { "Проверьте сопоставление товаров повторно: магазин или чек изменился" }
-        val resolved = linkedMapOf<Int, String>()
-        plan.lines.forEachIndexed { index, match ->
+        selections: Map<Int, String>): com.mok.buylist.data.ReceiptArchiveResult {
+        fun validatePlan() {
+            check(plan.receiptKey == receipt.key && plan.store == store && plan.units == units &&
+                plan.lines.size == selections.size && plan.account == app.lentaAddressSettings.current.value.account &&
+                plan.lentaAddress == lenta.address.value &&
+                plan.magnitOutlet == app.catalogSearchSettings.forAccount(plan.account).value.magnitStoreCode) {
+                "Проверьте сопоставление товаров повторно: магазин или чек изменился"
+            }
+        }
+        validatePlan()
+        // Validate every selection before making any network request or catalog write.
+        val selected = plan.lines.mapIndexed { index, match ->
             val choice = selections[index] ?: error("Выберите товар для позиции " + (index + 1))
             if (choice == com.mok.buylist.data.RECEIPT_NEW_PRODUCT) {
                 check(match.allowCreate) { "Для позиции уже найден товар в каталоге" }
-                resolved[index] = choice
-            } else {
-                val option = match.options.firstOrNull { it.key == choice } ?: error("Выбранный товар недоступен")
-                val magnit = option.magnit
-                val lentaProduct = option.lenta
-                if (magnit != null) {
-                    val saved = repository.saveMagnitProduct(magnit) ?: error("Не удалось сохранить товар Магнита")
-                    resolved[index] = saved.key
-                    saved.custom?.let { custom ->
-                        if (magnit.image.isNotBlank()) CustomProductPreviews.setFromMagnit(app, custom.id, magnit.image, workspaceNamespace)
+                null
+            } else match.options.firstOrNull { it.key == choice } ?: error("Выбранный товар недоступен")
+        }
+        val preparedLenta = selected.mapNotNull { it?.lenta }.distinctBy { it.id }.associate { product ->
+            check(product.address == plan.lentaAddress) { "Адрес Ленты изменился" }
+            product.id to lenta.prepareForSave(product)
+        }
+        val previews = linkedMapOf<String, String>()
+        val result = actionMutex.withLock {
+            validatePlan()
+            repository.createArchiveFromReceipt(receipt, store, units, persistSelectedProducts = {
+                validatePlan()
+                val resolved = linkedMapOf<Int, String>()
+                selected.forEachIndexed { index, option ->
+                    val magnit = option?.magnit
+                    val lentaProduct = option?.lenta
+                    if (magnit != null) {
+                        val saved = repository.saveMagnitProduct(magnit) ?: error("Не удалось сохранить товар Магнита")
+                        resolved[index] = saved.key
+                        saved.custom?.let { custom ->
+                            if (magnit.image.isNotBlank()) previews[custom.id] = magnit.image
+                        }
+                    } else if (lentaProduct != null) {
+                        lenta.savePrepared(preparedLenta.getValue(lentaProduct.id))
+                        resolved[index] = option.key
+                    } else {
+                        resolved[index] = option?.key ?: com.mok.buylist.data.RECEIPT_NEW_PRODUCT
                     }
-                } else if (lentaProduct != null) {
-                    check(lentaProduct.address == lenta.address.value) { "Адрес Ленты изменился" }
-                    lenta.save(lentaProduct)
-                    resolved[index] = choice
-                } else resolved[index] = choice
+                }
+                validatePlan()
+                resolved
+            }).also { app.cloud.signal() }
+        }
+        // Preview files are not transactional. Never write them before the receipt commits.
+        for ((id, image) in previews) {
+            try {
+                CustomProductPreviews.setFromMagnit(app, id, image, workspaceNamespace)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed preview must not turn a committed receipt into a failed import.
             }
         }
-        repository.createArchiveFromReceipt(receipt, store, units, resolved).also { app.cloud.signal() }
+        return result
     }
     internal suspend fun replaceArchiveBuyer(archives: List<ArchivedList>, sourceId: String, targetId: String): String? =
         actionMutex.withLock {

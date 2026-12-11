@@ -133,6 +133,25 @@ class ReceiptCatalogMatchingTest {
         assertEquals("other", receiptCatalogMatch(line("Молоко Бренд 1л", false), listOf(other.copy(storeLinked = true))).suggested)
     }
 
+    @Test fun equalNamesWithoutProviderEvidenceRequireExplicitSelection() {
+        val first = ReceiptCatalogOption("a", "Апельсины", true, 12999)
+        val second = first.copy(key = "b", price = 14000)
+        val match = receiptCatalogMatch(line("Апельсины"), listOf(first, second))
+        assertEquals(2, match.options.size)
+        assertNull(match.suggested)
+        assertFalse(match.allowCreate)
+    }
+
+    @Test fun competingBarcodeClaimsCannotBeResolvedByPriceOrStore() {
+        val code = "4607078115627"
+        val first = ReceiptCatalogOption("a", "Молоко", false, 12999, setOf(code))
+        val second = first.copy(key = "b", price = 14000, storeLinked = false)
+        val match = receiptCatalogMatch(line("Молоко", false, code = code), listOf(first, second))
+        assertEquals(2, match.options.size)
+        assertNull(match.suggested)
+        assertFalse(match.allowCreate)
+    }
+
     @Test fun aKnownBarcodeWithIncompatibleUnitBlocksNewCard() {
         val other = ReceiptCatalogOption("other", "Апельсины", false, 12999, codes = setOf("4607078115627"))
         val result = receiptCatalogMatch(line("Апельсины 1кг", code = "4607078115627"), listOf(other))

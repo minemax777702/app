@@ -252,6 +252,7 @@ class ShoppingRepository(
             key.startsWith("lenta:") -> {
                 val id = key.removePrefix("lenta:").toLongOrNull() ?: return@withTransaction null
                 val product = dao.findLentaProduct(id)?.toProduct() ?: return@withTransaction null
+                require(product.isWeighted == null || product.isWeighted == remote.isWeighted) { "Единица измерения товара изменилась" }
                 MagnitSavedProduct(key, store.id, lenta = product)
             }
             key.startsWith("custom:") -> {
@@ -259,6 +260,7 @@ class ShoppingRepository(
                 val existing = dao.getCustomProducts().firstOrNull { it.id == id }
                 // Follow a confirmed merge; never recreate a redirected product.
                 if (key != originalKey && (existing == null || existing.deleted)) return@withTransaction null
+                require(existing == null || existing.isWeighted == remote.isWeighted) { "Единица измерения товара изменилась" }
                 val product = when {
                     existing == null -> CustomProduct(id = id, name = name, updatedAt = now, isWeighted = remote.isWeighted)
                     existing.deleted -> existing.copy(deleted = false, updatedAt = maxOf(now, existing.updatedAt + 1))
@@ -1238,7 +1240,13 @@ class ShoppingRepository(
         return normalizeName(title.orEmpty()).ifBlank { normalizeName(fallback) }
     }
 
-    internal suspend fun createArchiveFromReceipt(receipt: ReceiptDocument, rawStore: String, units: Map<Int, Int>, selections: Map<Int, String> = emptyMap()): ReceiptArchiveResult {
+    internal suspend fun createArchiveFromReceipt(
+        receipt: ReceiptDocument,
+        rawStore: String,
+        units: Map<Int, Int>,
+        selections: Map<Int, String> = emptyMap(),
+        persistSelectedProducts: suspend () -> Map<Int, String> = { selections },
+    ): ReceiptArchiveResult {
         val uid = receiptArchiveUid(receipt)
         val lines = resolvedReceiptImportLines(receipt, units)
         val completed = receiptDateMillis(receipt.date) ?: error("Не удалось определить дату и время чека")
@@ -1251,11 +1259,14 @@ class ShoppingRepository(
             val ids = lines.indices.map { receiptEntryId(receipt, it) }.toSet()
             require(archives.none { a -> a.events.any { decodePurchaseEvent(it)?.id in ids } }) { "Позиции чека уже есть в архиве" }
             require(dao.getTombstones().none { it.kind == TombKind.ARCHIVE.code && ids.any { id -> it.target == com.mok.buylist.sync.archivePurchaseDeletionKey(id) } }) { "Позиции этого чека уже удалялись из архива" }
+            // The caller supplies only prepared database writes. Nested Room transactions
+            // use the same transaction context, so a failed import rolls back the catalog too.
+            val resolvedSelections = persistSelectedProducts()
             val store = receiptStore(rawStore)
             val now = com.mok.buylist.sync.MutationClock.next()
             val events = lines.mapIndexed { index, line ->
                 val (productId, ownId) = archiveCatalogProduct(line.name.take(MAX_CUSTOM_PRODUCT_NAME_LENGTH), line.barcode, line.weighted, store.id,
-                    "receipt-product:" + receipt.key + ":" + index, line.price, selections[index])
+                    "receipt-product:" + receipt.key + ":" + index, line.price, resolvedSelections[index])
                 val key = productId?.let { "lenta:$it" } ?: customKey(ownId)
                 attachBoughtProductToStore(store.id, key, now)
                 val catalogName = receiptPurchaseCatalogName(productId, ownId, line.name)

@@ -318,6 +318,40 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun receiptImportRollsBackPreparedCatalogOnInvalidSelection() = runBlocking {
+        val receipt = com.mok.buylist.data.ReceiptDocument(
+            "123", "456", "789", "2026-12-01T10:00:00", "Магнит", 13999L,
+            listOf(com.mok.buylist.data.ReceiptLine("Колбаса 350 г", 0,
+                java.math.BigDecimal.ONE, 13999L, 13999L))
+        )
+        val dao = dbA.shoppingDao()
+        val beforeProducts = dao.getCustomProducts()
+        val beforeLinks = dao.getStoreProducts()
+        val beforeStores = dao.getStores()
+        val beforeArchives = dao.getArchives()
+        val beforeReceipts = dao.getReceipts()
+        val beforeReceiptLinks = dao.getReceiptLinks()
+        var saved = false
+        val failure = runCatching {
+            a.createArchiveFromReceipt(receipt, "Магнит", emptyMap(), persistSelectedProducts = {
+                val remote = com.mok.buylist.data.MagnitProduct(
+                    "1000334343", "Колбаса 350 г", 13999L, null, false, "", 8)
+                checkNotNull(a.saveMagnitProduct(remote))
+                saved = true
+                mapOf(0 to "custom:missing")
+            })
+        }
+        assertTrue("Prepared catalog write must have been reached", saved)
+        assertTrue(failure.isFailure)
+        assertEquals(beforeProducts, dao.getCustomProducts())
+        assertEquals(beforeLinks, dao.getStoreProducts())
+        assertEquals(beforeStores, dao.getStores())
+        assertEquals(beforeArchives, dao.getArchives())
+        assertEquals(beforeReceipts, dao.getReceipts())
+        assertEquals(beforeReceiptLinks, dao.getReceiptLinks())
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(

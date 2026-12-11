@@ -124,6 +124,12 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
 
     suspend fun save(product: LentaProduct, scannedBarcode: String? = null) {
         if (product.id <= 0 || product.name.isBlank()) return
+        savePrepared(prepareForSave(product, scannedBarcode), scannedBarcode)
+    }
+
+    /** Network enrichment happens before opening a database write transaction. */
+    internal suspend fun prepareForSave(product: LentaProduct, scannedBarcode: String? = null): LentaProduct {
+        require(product.id > 0 && product.name.isNotBlank())
         // Поисковая выдача не всегда содержит EAN. Запрашиваем карточку только при отсутствии известных кодов.
         val stored = dao.findLentaProduct(product.id)
         val known = catalogBarcode(product.ean) != null || catalogBarcode(scannedBarcode) != null ||
@@ -137,6 +143,13 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
                 throw e
             } catch (_: Exception) { product }
         } else product
+        return enriched
+    }
+
+    /** Only database writes; safe to call inside the receipt import transaction. */
+    internal suspend fun savePrepared(enriched: LentaProduct, scannedBarcode: String? = null) {
+        require(enriched.id > 0 && enriched.name.isNotBlank())
+        val product = enriched
         db.withTransaction {
             val previous = dao.findLentaProduct(product.id)
             val old = previous?.toProduct()
