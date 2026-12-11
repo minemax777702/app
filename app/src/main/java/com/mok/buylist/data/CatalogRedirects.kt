@@ -15,17 +15,27 @@ internal fun catalogRedirect(source: String, target: String, at: Long): SyncTomb
 }
 
 internal fun catalogRedirects(tombs: List<SyncTomb>): Map<String, String> {
-    val edges = tombs.filter { it.kind == TombKind.PRODUCT && it.key.startsWith(REDIRECT_PREFIX) }
+    val candidates = tombs.filter { it.kind == TombKind.PRODUCT && it.key.startsWith(REDIRECT_PREFIX) }
         .mapNotNull { tomb ->
-            val parts = tomb.key.removePrefix(REDIRECT_PREFIX).split('>')
-            if (parts.size == 2 && parts[0] != parts[1] && parts.all { it.isNotBlank() } &&
-                ((parts[0].startsWith("custom:") && (parts[1].startsWith("custom:") || parts[1].startsWith("lenta:"))) ||
-                    parts.all { it.startsWith("store:") }))
-                Triple(parts[0], parts[1], tomb.at) else null
-        }.groupBy { it.first }.mapValues { (_, rows) ->
-            // Concurrent contradictory redirects must not silently choose another identity.
-            rows.map { it.second }.distinct().singleOrNull()
-        }.filterValues { it != null }.mapValues { it.value!! }
+            val raw = tomb.key.removePrefix(REDIRECT_PREFIX)
+            val source = raw.substringBefore('>')
+            if ('>' !in raw || !(source.startsWith("custom:") || source.startsWith("store:"))) null
+            else source to raw.substringAfter('>')
+        }.groupBy({ it.first }, { it.second })
+
+    // Неоднозначный, повреждённый или циклический редирект не является
+    // конечной карточкой. Блокируем также все ведущие к нему цепочки.
+    val edges = candidates.mapNotNull { (source, targets) ->
+        val target = targets.distinct().singleOrNull() ?: return@mapNotNull null
+        val valid = source != target && '>' !in target &&
+            ((source.startsWith("custom:") && source.removePrefix("custom:").isNotBlank() &&
+                ((target.startsWith("custom:") && target.removePrefix("custom:").isNotBlank()) ||
+                    (target.startsWith("lenta:") && target.removePrefix("lenta:").isNotBlank()))) ||
+                (source.startsWith("store:") && source.removePrefix("store:").isNotBlank() &&
+                    target.startsWith("store:") && target.removePrefix("store:").isNotBlank()))
+        if (valid) source to target else null
+    }.toMap()
+    val rejected = candidates.keys - edges.keys
     return edges.keys.mapNotNull { source ->
         val visited = hashSetOf(source)
         var current = edges.getValue(source)
@@ -33,7 +43,7 @@ internal fun catalogRedirects(tombs: List<SyncTomb>): Map<String, String> {
             if (!visited.add(current)) return@mapNotNull null
             current = edges.getValue(current)
         }
-        if (current in visited) null else source to current
+        if (current in visited || current in rejected) null else source to current
     }.toMap()
 }
 
