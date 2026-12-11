@@ -48,6 +48,24 @@ class CatalogUuidInventoryTest {
         assertFalse(inventory.readyForReferenceMigration)
     }
 
+    @Test fun unknownTombstonesAndAmbiguousStoreRedirectsBlockMigration() {
+        val unknown = com.mok.buylist.sync.SyncTomb(com.mok.buylist.sync.TombKind.PRODUCT, "unknown:legacy", 1)
+        val first = catalogRedirect("store:source", "store:first", 2)
+        val second = catalogRedirect("store:source", "store:second", 3)
+        val inventory = catalogUuidInventory(Snapshot(tombs = listOf(unknown, first, second)))
+        assertEquals(setOf("tombstone:unknown:legacy:unknown-product-key",
+            "redirect:${first.key}", "redirect:${second.key}"), inventory.unresolvedReferences)
+        assertFalse(inventory.readyForReferenceMigration)
+        assertTrue(catalogUuidInventory(Snapshot(tombs = listOf(first))).readyForReferenceMigration)
+    }
+
+    @Test fun malformedLegacyCustomKeysDoNotGetUuidReservations() {
+        assertNull(candidateCatalogUuid("custom:two words"))
+        assertNull(candidateCatalogUuid("custom:a\tb"))
+        assertNull(candidateCatalogUuid("custom: "))
+        assertNotNull(candidateCatalogUuid("custom:receipt-product:123:0"))
+    }
+
     @Test fun permanentRedirectDoesNotOverwriteHistoricalId() {
         val source = "custom:a22d1e8a-0acd-4bea-9e44-a30d27e7d0cd"
         val target = "custom:b22d1e8a-0acd-4bea-9e44-a30d27e7d0cd"
