@@ -757,7 +757,9 @@ class SyncRepositoryTest {
             val server = com.mok.buylist.data.catalogRedirect(sourceKey, targetKey, 20)
             val metadata = com.mok.buylist.sync.Snapshot(customProducts = listOf(source, target, wrong))
             b.applySharedCatalog(metadata.copy(tombs = listOf(stale)))
+            b.addFixture("Личная позиция")
             val privateBefore = b.exportSnapshot()
+            assertTrue(privateBefore.items.any { it.name == "Личная позиция" })
             b.applyProtectedSharedCatalog(metadata.copy(tombs = listOf(server)),
                 com.mok.buylist.sync.CatalogCardProtection(), serverRedirects = listOf(server))
             val protected = b.exportSharedCatalog()
