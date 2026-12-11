@@ -84,7 +84,7 @@ internal fun mergeRows(active: List<ShoppingItem>, recent: List<ListRow>): List<
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class ShoppingViewModel internal constructor(application: Application, workspace: com.mok.buylist.cloud.CloudWorkspace?) : AndroidViewModel(application) {
+class ShoppingViewModel internal constructor(application: Application, private val workspace: com.mok.buylist.cloud.CloudWorkspace?) : AndroidViewModel(application) {
     constructor(application: Application) : this(application, (application as com.mok.buylist.ShoppingApp).cloud.workspace.value)
     private val app = application as com.mok.buylist.ShoppingApp
     private val workspaceNamespace = workspace?.namespace.orEmpty()
@@ -201,7 +201,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         val (catalogInput, offers) = input
         val (products, address, aliases) = catalogInput
         val purchases = expensePurchases(history, items.filter { it.deleted })
-        val index = ProductShopPriceIndex(shops, links, purchases, aliases, products, address, offers)
+        val index = ProductShopPriceIndex(shops, links, purchases, aliases, products, address, offers, custom)
         val lines = items.map { item ->
             val key = if (item.customProductId.isNotBlank()) "custom:${item.customProductId}" else "lenta:${item.productId}"
             val selected = planned[item.id]?.let { aliases["store:$it"]?.removePrefix("store:") ?: it }
@@ -695,7 +695,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value, storeProducts.value, stores.value)
         val available = stores.value.filterNot { it.deleted }
         val prices = productShopPrices(key, stores.value, storeProducts.value,
-            expensePurchases(archive.value, bought.value), aliases, catalog, lenta.address.value, magnitOffers.value)
+            expensePurchases(archive.value, bought.value), aliases, catalog, lenta.address.value, magnitOffers.value, customProducts.value)
             .filter { price -> price.storeId == com.mok.buylist.data.lentaStoreId() || available.any { it.id == price.storeId } }
         if (prices.size > 1) customStoreRequest.value = ProductStoreRequest(name, prices, add)
         else add(prices.singleOrNull()?.storeId)

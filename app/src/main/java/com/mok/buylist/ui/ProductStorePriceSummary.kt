@@ -2,6 +2,14 @@ package com.mok.buylist.ui
 
 import com.mok.buylist.data.ShoppingStore
 import com.mok.buylist.data.StoreProduct
+import com.mok.buylist.data.CustomProduct
+import com.mok.buylist.data.StoreQuote
+import com.mok.buylist.data.StoreQuoteOrigin
+import com.mok.buylist.data.chooseStoreQuote
+import com.mok.buylist.data.savedStoreQuote
+import com.mok.buylist.data.outletStoreQuote
+import com.mok.buylist.data.lentaStoreQuote
+import com.mok.buylist.data.catalogPriceCondition
 
 /** Сохранённая цена магазина не означает, что пользователь ввёл её вручную. */
 internal enum class ProductShopPriceSource(val label: String) {
@@ -21,7 +29,14 @@ internal data class ProductShopPrice(
     // Null means the displayed price is only a historical purchase fallback.
     val catalogPriceAt: Long? = null,
     val source: ProductShopPriceSource = ProductShopPriceSource.UNKNOWN,
-)
+    val priceType: String = "",
+    val outletId: String? = null,
+) {
+    val sourceLabel: String get() =
+        if (source == ProductShopPriceSource.CATALOG)
+            listOfNotNull(source.label, catalogPriceCondition(priceType)).joinToString(" · ")
+        else source.label
+}
 
 /**
  * Use the same projection in the shopping list and product database.
@@ -39,8 +54,9 @@ internal fun productShopPrices(
     catalog: List<com.mok.buylist.data.LentaProduct> = emptyList(),
     address: String = "",
     magnitOffers: List<com.mok.buylist.data.OutletPriceObservation> = emptyList(),
+    customProducts: List<CustomProduct> = emptyList(),
 ): List<ProductShopPrice> {
-    return ProductShopPriceIndex(stores, links, purchases, aliases, catalog, address, magnitOffers).prices(productKey)
+    return ProductShopPriceIndex(stores, links, purchases, aliases, catalog, address, magnitOffers, customProducts).prices(productKey)
 }
 
 /** Index the same price projection once per catalog snapshot, not once per product. */
@@ -52,6 +68,7 @@ internal class ProductShopPriceIndex(
     catalog: List<com.mok.buylist.data.LentaProduct> = emptyList(),
     private val address: String = "",
     magnitOffers: List<com.mok.buylist.data.OutletPriceObservation> = emptyList(),
+    customProducts: List<CustomProduct> = emptyList(),
 ) {
     private fun canonical(key: String) = aliases[key] ?: key
     private fun canonicalStore(id: String) = aliases["store:$id"]?.removePrefix("store:") ?: id
@@ -61,52 +78,58 @@ internal class ProductShopPriceIndex(
     private val purchasesByKey = purchases.asSequence()
         .filter { it.storeId.isNotBlank() && isAvailable(canonicalStore(it.storeId)) }.groupBy { canonical(it.productKey) }
     private val lentaByKey = catalog.distinctBy { canonical("lenta:${it.id}") }.associateBy { canonical("lenta:${it.id}") }
-    private val magnitByKey = magnitOffers.filter { it.provider == "magnit" }.groupBy { canonical(it.productKey) }
-        .mapValues { (_, rows) -> rows.maxBy { it.observedAt } }
+    private val units = (catalog.mapNotNull { product -> product.isWeighted?.let { canonical("lenta:${product.id}") to it } } +
+        customProducts.filterNot { it.deleted }.map { canonical("custom:${it.id}") to it.isWeighted })
+        .groupBy({ it.first }, { it.second }).mapValues { (_, values) -> values.distinct().singleOrNull() }
+    // Callers supply one selected outlet; fail closed if a mixed batch arrives.
+    private val magnitByKey = magnitOffers.filter { it.provider == "magnit" }
+        .takeIf { rows -> rows.map { it.outletId }.distinct().size <= 1 }.orEmpty()
+        .groupBy { canonical(it.productKey) }
 
     fun prices(productKey: String, preferredStoreId: String? = null): List<ProductShopPrice> {
         val key = canonical(productKey)
         val linked = linksByKey[key].orEmpty().groupBy { it.storeId }
-            .mapValues { (_, rows) -> rows.maxWith(compareBy<StoreProduct> { it.updatedAt }.thenBy { it.productKey }) }
+        val weighted = units[key]
         val paid = purchasesByKey[key].orEmpty().groupBy { canonicalStore(it.storeId) }
             .mapValues { (_, rows) ->
-                rows.filter { it.unitPrice != null }
+                rows.filter { it.unitPrice?.let { price -> price >= 0 } == true &&
+                    (weighted == null || (it.weightGrams != null) == weighted) }
                     .maxWithOrNull(compareBy<ExpensePurchase> { it.at }.thenBy { it.id })?.unitPrice
             }
         val lenta = lentaByKey[key]
         val lentaId = com.mok.buylist.data.lentaStoreId()
-        val currentPrice = lenta?.takeIf { address.isNotBlank() && it.address == address && it.channel == "locc" }
-            ?.price?.let { com.mok.buylist.data.parsePriceKopecks(it) }
+        val currentPrice = lentaStoreQuote(lenta, address, weighted)
         val catalogStore = if (lenta != null) listOf(lentaId) else emptyList()
         val planned = preferredStoreId?.let(::canonicalStore)?.takeIf { id ->
             id == lentaId || storesById[id]?.deleted == false
         }?.let { listOf(it) }.orEmpty()
         return (linked.keys + paid.keys + catalogStore + planned).distinct().map { storeId ->
-            val link = linked[storeId]
-            val explicitPrice = link?.priceKopecks
+            val memberships = linked[storeId].orEmpty()
+            val link = memberships.filter { it.priceKopecks != null }
+                .maxWithOrNull(compareBy<StoreProduct> { it.updatedAt }.thenBy { it.productKey })
             val isMagnit = storesById[storeId]?.nameKey == com.mok.buylist.data.nameKeyOf("Магнит")
-            val magnit = magnitByKey[key]?.takeIf { isMagnit && link != null }
-            val storefrontPrice = currentPrice.takeIf { storeId == lentaId }
-            val catalogPriceAt = when {
-                magnit != null -> magnit.observedAt
-                explicitPrice != null -> link?.updatedAt?.takeIf { it > 0L }
-                storefrontPrice != null -> lenta?.fetchedAt?.takeIf { it > 0L }
-                else -> null
-            }
-            // Только Лента имеет отдельное ручное переопределение цены витрины.
-            // У остальных магазинов происхождение сохранённой цены пока не записывается.
-            val source = when {
-                explicitPrice != null && storeId == lentaId -> ProductShopPriceSource.LENTA_OVERRIDE
-                magnit != null || storefrontPrice != null -> ProductShopPriceSource.CATALOG
-                explicitPrice != null && isMagnit -> ProductShopPriceSource.SAVED
-                explicitPrice != null -> ProductShopPriceSource.CATALOG
-                paid[storeId] != null -> ProductShopPriceSource.PURCHASE
-                else -> ProductShopPriceSource.UNKNOWN
+            val magnit = magnitByKey[key].orEmpty()
+                .filter { weighted == null || it.weighted == weighted }
+                .maxWithOrNull(compareBy<com.mok.buylist.data.OutletPriceObservation> { it.observedAt }.thenBy { it.productKey })
+                .takeIf { isMagnit && memberships.isNotEmpty() }
+            val storefront = if (isMagnit) outletStoreQuote(magnit, weighted) else currentPrice.takeIf { storeId == lentaId }
+            val saved = savedStoreQuote(link)
+            val historical = paid[storeId]?.let { StoreQuote(it, StoreQuoteOrigin.PURCHASE) }
+            val quote = chooseStoreQuote(isMagnit, saved, storefront, historical)
+            val source = when (quote?.origin) {
+                StoreQuoteOrigin.SAVED -> when {
+                    storeId == lentaId -> ProductShopPriceSource.LENTA_OVERRIDE
+                    isMagnit -> ProductShopPriceSource.SAVED
+                    else -> ProductShopPriceSource.CATALOG
+                }
+                StoreQuoteOrigin.OUTLET -> ProductShopPriceSource.CATALOG
+                StoreQuoteOrigin.PURCHASE -> ProductShopPriceSource.PURCHASE
+                null -> ProductShopPriceSource.UNKNOWN
             }
             ProductShopPrice(storeId, storesById[storeId]?.name ?: if (storeId == lentaId) "Лента" else "Магазин",
-                magnit?.priceKopecks ?: explicitPrice ?: storefrontPrice ?: paid[storeId],
-                manual = source == ProductShopPriceSource.LENTA_OVERRIDE, catalogPriceAt = catalogPriceAt,
-                source = source)
+                quote?.priceKopecks, manual = source == ProductShopPriceSource.LENTA_OVERRIDE,
+                catalogPriceAt = quote?.at, source = source,
+                priceType = quote?.priceType.orEmpty(), outletId = quote?.outletId)
         }.sortedWith(compareBy<ProductShopPrice> { it.priceKopecks == null }
             .thenBy { it.priceKopecks ?: Long.MAX_VALUE }
             .thenBy { it.storeName.lowercase() })

@@ -161,8 +161,8 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     }
     val recordedPurchases = remember(archive, bought) { expensePurchases(archive, bought) }
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
-    val priceIndex = remember(stores, storeLinks, recordedPurchases, sharedIdentities, lentaProducts, lentaAddress, magnitOffers) {
-        ProductShopPriceIndex(stores, storeLinks, recordedPurchases, sharedIdentities, lentaProducts, lentaAddress, magnitOffers)
+    val priceIndex = remember(stores, storeLinks, recordedPurchases, sharedIdentities, lentaProducts, lentaAddress, magnitOffers, customProducts) {
+        ProductShopPriceIndex(stores, storeLinks, recordedPurchases, sharedIdentities, lentaProducts, lentaAddress, magnitOffers, customProducts)
     }
     val shopPricesByKey = remember(rows, priceIndex, plannedStores, catalogRedirects) {
         rows.orEmpty().mapNotNull { row ->

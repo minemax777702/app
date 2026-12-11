@@ -175,8 +175,8 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             .sortedByDescending { it.at }
     }
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
-    val shopPrices = remember(sharedKey, stores, storeLinks, rows, identities, products, address, magnitOffers) {
-        productShopPrices(productKey, stores, storeLinks, rows, identities, products, address, magnitOffers)
+    val shopPrices = remember(sharedKey, stores, storeLinks, rows, identities, products, address, magnitOffers, customProducts) {
+        productShopPrices(productKey, stores, storeLinks, rows, identities, products, address, magnitOffers, customProducts)
     }
     val barcodes = remember(product?.id, ownProduct?.id, barcodeRows, customBarcodeRows) {
         if (product != null) barcodeRows.filter { it.productId == product.id && !it.deleted }.map { it.code }.sorted()
@@ -739,8 +739,8 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                     val purchaseAt = rows.filter { it.storeId == shopPrice.storeId && it.unitPrice != null }.maxOfOrNull { it.at }
                     val date = purchaseAt?.let { formatter.format(Instant.ofEpochMilli(it).atZone(zone)) }
                     val priceLabel = if (shopPrice.source == ProductShopPriceSource.PURCHASE)
-                        date?.let { "Покупка от $it" } ?: shopPrice.source.label
-                    else shopPrice.source.label
+                        date?.let { "Покупка от $it" } ?: shopPrice.sourceLabel
+                    else shopPrice.sourceLabel
                     var menu by remember { mutableStateOf(false) }
                     fun editPrice() {
                         linkedStore = stores.firstOrNull { it.id == shopPrice.storeId }

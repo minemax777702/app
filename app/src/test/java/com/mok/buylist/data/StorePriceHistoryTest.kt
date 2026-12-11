@@ -66,6 +66,15 @@ class StorePriceHistoryTest {
         assertEquals("Новый магазин", purchaseStoreName(event, listOf(deleted)))
     }
 
+    @Test fun historicalPriceNeverCrossesKnownSalesUnits() {
+        val events = listOf(
+            purchase("weighted", "kb", 32999, 100, customId = "apples", grams = 750),
+            purchase("piece", "kb", 500, 200, customId = "apples"),
+        )
+        assertEquals(32999L, lastStorePurchasePrice(events, "custom:apples", "kb", expectedWeighted = true))
+        assertEquals(500L, lastStorePurchasePrice(events, "custom:apples", "kb", expectedWeighted = false))
+    }
+
     @Test fun weightedPriceIsPerKilogramNotTotalAndOtherProductsDoNotLeak() {
         val events = listOf(
             purchase("a", "kb", 32999, 100, customId = "apples", grams = 750),

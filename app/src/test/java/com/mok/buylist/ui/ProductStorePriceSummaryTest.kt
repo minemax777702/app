@@ -19,6 +19,28 @@ class ProductStorePriceSummaryTest {
         quantity = 1, unitPrice = price, storeId = shop,
     )
 
+    @Test fun pricesKeepConditionAndRejectWrongUnitOrMixedOutlets() {
+        val lenta = com.mok.buylist.data.lentaStoreId()
+        val magnit = com.mok.buylist.data.stableStoreId("Магнит")
+        val key = "lenta:100"
+        val product = com.mok.buylist.data.LentaProduct(100L, "Апельсины", "", "",
+            "134.99", "card", "", "address", storeId = 50, channel = "locc", fetchedAt = 300, isWeighted = true)
+        val shops = stores + ShoppingStore(magnit, "Магнит", updatedAt = 1)
+        val links = listOf(StoreProduct(magnit, key, 10000, 100))
+        val wrongUnit = com.mok.buylist.data.OutletPriceObservation("magnit", "50", key, 300, 999, false, "storefront")
+        val rows = productShopPrices(key, shops, links, listOf(receipt(key, "store-a", 500L, 400)),
+            catalog = listOf(product), address = "address", magnitOffers = listOf(wrongUnit))
+        val current = rows.first { it.storeId == lenta }
+        assertEquals("card", current.priceType)
+        assertEquals("50", current.outletId)
+        assertEquals("Цена каталога · По карте", current.sourceLabel)
+        assertEquals(10000L, rows.first { it.storeId == magnit }.priceKopecks)
+        assertNull(rows.first { it.storeId == "store-a" }.priceKopecks)
+        val mixed = listOf(wrongUnit.copy(weighted = true), wrongUnit.copy(outletId = "51", weighted = true))
+        assertEquals(10000L, productShopPrices(key, shops, links, emptyList(), catalog = listOf(product),
+            address = "address", magnitOffers = mixed).first { it.storeId == magnit }.priceKopecks)
+    }
+
     @Test fun weightedOrangeChartIncludesCurrentCatalogPriceWithoutChangingPurchase() {
         val lenta = com.mok.buylist.data.lentaStoreId()
         val zone = java.time.ZoneOffset.UTC

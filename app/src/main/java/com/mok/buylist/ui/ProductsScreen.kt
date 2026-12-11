@@ -138,8 +138,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         localIndex.search(query, showAllWhenBlank = true).sortedBy { nameKeyOf(it.name) }
     }
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
-    val priceIndex = remember(stores, storeLinks, knownPurchases, identities, products, address, magnitOffers) {
-        ProductShopPriceIndex(stores, storeLinks, knownPurchases, identities, products, address, magnitOffers)
+    val priceIndex = remember(stores, storeLinks, knownPurchases, identities, products, address, magnitOffers, customProducts) {
+        ProductShopPriceIndex(stores, storeLinks, knownPurchases, identities, products, address, magnitOffers, customProducts)
     }
     val shopPrices = remember(ownRows, rows, priceIndex) {
         (ownRows.map { "custom:" + it.id } + rows.map { "lenta:" + it.id }).associateWith(priceIndex::prices)

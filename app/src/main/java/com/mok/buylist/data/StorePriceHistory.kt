@@ -14,6 +14,7 @@ internal fun lastStorePurchasePrice(
     aliases: Map<String, String> = emptyMap(),
     excludedEventId: String? = null,
     redirects: Map<String, String> = emptyMap(),
+    expectedWeighted: Boolean? = null,
 ): Long? {
     if (storeId.isBlank()) return null
     val target = aliases[productKey] ?: productKey
@@ -23,7 +24,8 @@ internal fun lastStorePurchasePrice(
             val legacyLenta = storeId == lentaStoreId() && it.storeId.isBlank() &&
                 it.productId != null && it.customProductId.isBlank()
             (canonicalStore(it.storeId) == canonicalStore(storeId) || legacyLenta) &&
-                it.id != excludedEventId && it.unitPrice != null
+                it.id != excludedEventId && it.unitPrice?.let { price -> price >= 0 } == true &&
+                (expectedWeighted == null || (it.weightGrams != null) == expectedWeighted)
         }
         .filter { event ->
             val key = when {
