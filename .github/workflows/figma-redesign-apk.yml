@@ -59,6 +59,7 @@ jobs:
     outputs:
       screens: ${{ steps.plan.outputs.screens }}
       ui_required: ${{ steps.plan.outputs.ui_required }}
+      room_required: ${{ steps.room.outputs.required }}
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       version_code: ${{ steps.version.outputs.code }}
@@ -78,6 +79,22 @@ jobs:
           python3 scripts/cache-manager.py --self-test
           bash -n scripts/prepare-capture-supabase.sh
           python3 scripts/ci-scope.py plan
+      - name: Determine independent Room migration scope
+        id: room
+        env:
+          BEFORE: ${{ github.event.before }}
+          RELEASE_GATE: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.candidate)) || contains(github.event.head_commit.message, '[release]') || contains(github.event.head_commit.message, '[beta-candidate]') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=true
+          if [[ "$RELEASE_GATE" != true && -n "$BEFORE" ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+            if ! grep -Eq '^(app/|gradle/|gradlew($|\.bat$)|gradle\.properties$|settings\.gradle\.kts$|build\.gradle\.kts$|scripts/(ci-scope\.py|test-ci-scope\.py|run-room-migration-tests\.sh)$|\.github/workflows/)' <<< "$changed"; then
+              required=false
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
       - name: Determine version and channel
         id: version
         env:
@@ -238,8 +255,8 @@ jobs:
 
   # Stable requires full capture; beta runs UI only when explicitly requested.
   publish:
-    needs: [scope, build, ui-handoff]
-    if: ${{ always() && !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]')) && (needs.ui-handoff.result == 'success' || (github.ref == 'refs/heads/beta' && needs.scope.outputs.ui_required == 'false' && needs.ui-handoff.result == 'skipped')) }}
+    needs: [scope, build, room-migrations, ui-handoff]
+    if: ${{ always() && !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' && needs.room-migrations.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]')) && (needs.ui-handoff.result == 'success' || (github.ref == 'refs/heads/beta' && needs.scope.outputs.ui_required == 'false' && needs.ui-handoff.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -316,6 +333,90 @@ jobs:
             GH_TOKEN="$RELEASE_TOKEN" gh release delete "$tag" --repo "$repo" --cleanup-tag --yes
           done < "$RUNNER_TEMP/old-beta-tags"
 
+  room-migrations:
+    needs: scope
+    if: ${{ needs.scope.result == 'success' && needs.scope.outputs.room_required == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      # Hosted runners already provide SDK packages. Never extract a tar cache
+      # over their system-owned directories; install missing packages only.
+      - name: Install required Android SDK packages
+        shell: bash
+        run: |
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk_root"
+          sdkmanager="$(command -v sdkmanager || true)"
+          if [ -z "$sdkmanager" ]; then
+            sdkmanager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          test -x "$sdkmanager"
+          if [ ! -x "$sdk_root/cmdline-tools/latest/bin/sdkmanager" ]; then
+            "$sdkmanager" --sdk_root="$sdk_root" --install "cmdline-tools;latest"
+          fi
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          packages=()
+          [ -x "$sdk_root/platform-tools/adb" ] || packages+=("platform-tools")
+          [ -f "$sdk_root/platforms/android-37.0/android.jar" ] || packages+=("platforms;android-37.0")
+          [ -x "$sdk_root/build-tools/37.0.0/apksigner" ] || packages+=("build-tools;37.0.0")
+          if [ "${#packages[@]}" -gt 0 ]; then
+            "$sdkmanager" --sdk_root="$sdk_root" --install "${packages[@]}"
+          fi
+          test -f "$sdk_root/platforms/android-37.0/android.jar"
+          test -x "$sdk_root/build-tools/37.0.0/apksigner"
+          test -x "$sdk_root/build-tools/37.0.0/aapt"
+          test -x "$sdk_root/platform-tools/adb"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          echo "$sdk_root/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$sdk_root/platform-tools" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+      - name: Build migration fixtures and export current Room schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleUiCapture :app:assembleUiCaptureAndroidTest -Pbuylist.roomMigrationCheck=true --build-cache
+          test -s app/schemas/com.mok.buylist.data.AppDatabase/28.json
+          mkdir -p room-migration-evidence
+          cp app/schemas/com.mok.buylist.data.AppDatabase/28.json room-migration-evidence/
+          git rev-parse HEAD > room-migration-evidence/commit.txt
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Execute Room and repository integration tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash scripts/run-room-migration-tests.sh
+      - name: Upload migration evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: room-migration-evidence
+          path: room-migration-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+
   ui-handoff:
     permissions:
       contents: read
@@ -324,8 +425,6 @@ jobs:
     if: ${{ needs.scope.result == 'success' && (github.ref == 'refs/heads/main' || needs.scope.outputs.ui_required == 'true' || (github.event_name == 'workflow_dispatch' && inputs.adaptive_audit)) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.adaptive_audit && 75 || 45 }}
-    env:
-      ROOM_MIGRATION_CHECK: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.candidate)) || contains(github.event.head_commit.message, '[release]') || contains(github.event.head_commit.message, '[beta-candidate]') }}
     concurrency:
       group: ui-handoff-${{ github.ref }}
       cancel-in-progress: true
@@ -433,7 +532,7 @@ jobs:
           path: app/build/outputs/apk/uiCapture/app-uiCapture.apk
           key: ui-capture-apk-${{ runner.os }}-${{ steps.capture-fingerprint.outputs.hash }}
       - uses: gradle/actions/setup-gradle@v5
-        if: steps.capture-apk-cache.outputs.cache-hit != 'true' || env.ROOM_MIGRATION_CHECK == 'true'
+        if: steps.capture-apk-cache.outputs.cache-hit != 'true'
         with:
           cache-read-only: false
       - name: Build isolated capture APK only on cache miss
@@ -441,12 +540,6 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleUiCapture --build-cache
-      - name: Build isolated Room migration tests for release gate
-        if: env.ROOM_MIGRATION_CHECK == 'true'
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleUiCaptureAndroidTest -Pbuylist.roomMigrationCheck=true --build-cache
-          test -s app/build/outputs/apk/androidTest/uiCapture/app-uiCapture-androidTest.apk
       - name: Verify capture APK before installation
         shell: bash
         run: |
@@ -492,7 +585,7 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: adb install -g app/build/outputs/apk/uiCapture/app-uiCapture.apk && ( [ "$ROOM_MIGRATION_CHECK" != "true" ] || ( adb install -g app/build/outputs/apk/androidTest/uiCapture/app-uiCapture-androidTest.apk && adb shell am instrument -w -e class com.mok.buylist.RoomMigrationTest,com.mok.buylist.SyncRepositoryTest#plannedShopSyncAndArchiveCorrectionDoNotRestoreDeletedShop,com.mok.buylist.SyncRepositoryTest#magnitImportRestoresSelectedStoreAndSyncsPriceWithoutBarcode,com.mok.buylist.SyncRepositoryTest#standardDirectoryPrefersExistingStoreAndKeepsLinkedPrice com.mok.buylist.capture.test/androidx.test.runner.AndroidJUnitRunner > "$RUNNER_TEMP/room-migration-tests.txt" && cat "$RUNNER_TEMP/room-migration-tests.txt" && grep -F 'OK (5 tests)' "$RUNNER_TEMP/room-migration-tests.txt" && adb shell am force-stop com.mok.buylist.capture ) ) && ( [ -z "$CAPTURE_SCREENS" ] || CAPTURE_FIXTURE=1 python3 scripts/capture-ui.py ) && ( [ "$ADAPTIVE_AUDIT" != "true" ] || CAPTURE_SCREENS= CAPTURE_FIXTURE=1 python3 scripts/capture-adaptive-ui.py )
+          script: adb install -g app/build/outputs/apk/uiCapture/app-uiCapture.apk && ( [ -z "$CAPTURE_SCREENS" ] || CAPTURE_FIXTURE=1 python3 scripts/capture-ui.py ) && ( [ "$ADAPTIVE_AUDIT" != "true" ] || CAPTURE_SCREENS= CAPTURE_FIXTURE=1 python3 scripts/capture-adaptive-ui.py )
       - name: Archive PostgreSQL image on cache miss
         id: archive-postgres
         if: ${{ !cancelled() && github.ref == 'refs/heads/beta' && steps.wait-supabase.outcome == 'success' && steps.postgres-cache.outputs.cache-hit != 'true' }}
@@ -579,7 +672,7 @@ jobs:
           retention-days: 30
 
   cache-manager:
-    needs: [scope, build, ui-handoff, publish]
+    needs: [scope, build, room-migrations, ui-handoff, publish]
     if: ${{ always() && !cancelled() && (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main') }}
     permissions:
       contents: read

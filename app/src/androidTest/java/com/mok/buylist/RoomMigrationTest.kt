@@ -9,42 +9,84 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Реальная SQLite-база v24 и штатная проверка итоговой схемы Room. */
+/** Исторические экспорты Room и явно реконструированные SQLite fixtures. */
 @RunWith(AndroidJUnit4::class)
 class RoomMigrationTest {
-    @Test fun v24PreservesCatalogPricesAndArchive() = checkUpgrade(false)
-    @Test fun simulatedV25PreservesWeightedFlag() = checkUpgrade(true)
+    @Test fun v24PreservesCatalogPricesAndArchive() = checkUpgrade(24)
+    @Test fun simulatedV25PreservesWeightedFlag() = checkUpgrade(25)
+    @Test fun simulatedV26PreservesReceipts() = checkUpgrade(26)
+    @Test fun simulatedV27PreservesPlannedStore() = checkUpgrade(27)
 
-    private fun checkUpgrade(from25: Boolean) {
+    @Test fun historicalVersionsPreserveListItem() {
+        for (version in 1..23) {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val name = "migration-test-$version.db"
+            context.deleteDatabase(name)
+            val file = context.getDatabasePath(name)
+            file.parentFile?.mkdirs()
+            try {
+                SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+                    createHistoricalSchema(db, if (version == 13) 12 else version)
+                    // v13 is reconstructed from the committed v12 export and migration 12→13.
+                    if (version == 13) {
+                        db.execSQL("ALTER TABLE items ADD COLUMN productId INTEGER NOT NULL DEFAULT 0")
+                    }
+                    db.execSQL("INSERT INTO items (id,name,nameKey,createdAt) VALUES ('item-fixture','Молоко','молоко',100)")
+                    db.version = version
+                }
+                AppDatabase.create(context, name).use { migrated ->
+                    val db = migrated.openHelper.writableDatabase
+                    assertEquals("Migration from v$version", 28, db.version)
+                    db.query("SELECT name,createdAt FROM items WHERE id='item-fixture'").use {
+                        assertTrue("Item from v$version", it.moveToFirst())
+                        assertEquals("Молоко", it.getString(0))
+                        assertEquals(100L, it.getLong(1))
+                    }
+                    db.query("PRAGMA integrity_check").use {
+                        assertTrue(it.moveToFirst())
+                        assertEquals("v$version", "ok", it.getString(0))
+                    }
+                }
+            } catch (failure: Exception) {
+                throw AssertionError("Migration from v$version failed", failure)
+            } finally {
+                context.deleteDatabase(name)
+            }
+        }
+    }
+
+    @Test fun cleanInstallHasCurrentSchema() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "migration-test-clean.db"
+        context.deleteDatabase(name)
+        try {
+            AppDatabase.create(context, name).use { migrated ->
+                val db = migrated.openHelper.writableDatabase
+                assertEquals(28, db.version)
+                db.query("SELECT count(*) FROM outlet_price_observations").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(0, it.getInt(0))
+                }
+                db.query("PRAGMA integrity_check").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("ok", it.getString(0))
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    private fun checkUpgrade(version: Int) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val name = if (from25) "migration-test-25.db" else "migration-test-24.db"
+        val name = "migration-test-$version.db"
         context.deleteDatabase(name)
         val file = context.getDatabasePath(name)
         file.parentFile?.mkdirs()
         try {
-            val schema = instrumentation.context.assets
-                .open("com.mok.buylist.data.AppDatabase/24.json").bufferedReader().use {
-                    JSONObject(it.readText()).getJSONObject("database")
-                }
-            assertEquals(24, schema.getInt("version"))
             SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-                val entities = schema.getJSONArray("entities")
-                for (i in 0 until entities.length()) {
-                    val entity = entities.getJSONObject(i)
-                    val table = entity.getString("tableName")
-                    val placeholder = "\$" + "{TABLE_NAME}"
-                    db.execSQL(entity.getString("createSql").replace(placeholder, table))
-                    // Room omits the indices property for tables without secondary indices.
-                    val indices = entity.optJSONArray("indices")
-                    if (indices != null) {
-                        for (j in 0 until indices.length()) {
-                            db.execSQL(indices.getJSONObject(j).getString("createSql").replace(placeholder, table))
-                        }
-                    }
-                }
-                val setup = schema.getJSONArray("setupQueries")
-                for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
+                createHistoricalSchema(db, 24)
                 db.execSQL("INSERT INTO items (id,name,nameKey,createdAt) VALUES ('item-fixture','Молоко','молоко',100)")
                 db.execSQL("INSERT INTO custom_products (id,name,barcode,updatedAt,deleted,estimatedPriceKopecks,isWeighted) VALUES ('custom-fixture','Молоко','4607078115610',100,0,12999,0)")
                 db.execSQL("INSERT INTO stores (id,name,nameKey,updatedAt,deleted) VALUES ('store-fixture','Магазин','магазин',100,0)")
@@ -52,19 +94,35 @@ class RoomMigrationTest {
                 db.execSQL("INSERT INTO custom_product_barcodes (productId,code,updatedAt,deleted) VALUES ('custom-fixture','4607078115627',101,0)")
                 db.execSQL("INSERT INTO lenta_products (id,name,image,pack,priceKopecks,priceType,ean,address,storeId,channel,fetchedAt,updatedAt) VALUES (10,'Яблоки','','1 кг',9999,'card','','',50,'locc',100,101)")
                 db.execSQL("INSERT INTO archived_lists (id,completedAt,itemCount,items,uid) VALUES (1,100,1,'Молоко','archive-fixture')")
-                if (from25) {
-                    // v25 has one nullable column more than v24; no committed v25 export exists.
+                db.execSQL("INSERT INTO tombstones (kind,target,deletedAt) VALUES (1,'deleted-fixture',102)")
+                // v25–27 are reconstructed fixtures, not historical KSP exports.
+                if (version >= 25) {
                     db.execSQL("ALTER TABLE lenta_products ADD COLUMN isWeighted INTEGER")
                     db.execSQL("UPDATE lenta_products SET isWeighted=1 WHERE id=10")
+                    db.execSQL("INSERT INTO lenta_products (id,name,image,pack,priceKopecks,priceType,ean,address,storeId,channel,fetchedAt,updatedAt,isWeighted) VALUES (11,'Unknown unit','','',200,'card','','',50,'locc',100,101,NULL), (12,'Wrong outlet','','',300,'card','','',0,'locc',100,101,0), (13,'Wrong channel','','',400,'card','','',50,'delivery',100,101,0), (14,'Unknown time','','',500,'card','','',50,'locc',0,101,0), (15,'Invalid price','','',-1,'card','','',50,'locc',100,101,0)")
                 }
-                db.version = if (from25) 25 else 24
+                if (version >= 26) {
+                    db.execSQL("CREATE TABLE archive_receipts (`key` TEXT NOT NULL PRIMARY KEY, archiveUid TEXT NOT NULL, storeId TEXT NOT NULL, json TEXT NOT NULL, updatedAt INTEGER NOT NULL, deleted INTEGER NOT NULL)")
+                    db.execSQL("CREATE INDEX index_archive_receipts_archiveUid ON archive_receipts (archiveUid)")
+                    db.execSQL("CREATE TABLE receipt_links (receiptKey TEXT NOT NULL, lineIndex INTEGER NOT NULL, eventIds TEXT NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(receiptKey, lineIndex))")
+                    db.execSQL("INSERT INTO archive_receipts VALUES ('receipt-fixture','archive-fixture','store-fixture','{}',103,0)")
+                    db.execSQL("INSERT INTO receipt_links VALUES ('receipt-fixture',0,'event-fixture',104)")
+                }
+                if (version >= 27) {
+                    db.execSQL("ALTER TABLE items ADD COLUMN plannedStoreId TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE items ADD COLUMN plannedStoreAt INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("UPDATE items SET plannedStoreId='store-fixture',plannedStoreAt=105")
+                }
+                db.version = version
             }
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(27, db.version)
+                assertEquals(28, db.version)
                 db.query("SELECT plannedStoreId,plannedStoreAt FROM items WHERE id='item-fixture'").use {
-                    assertTrue(it.moveToFirst()); assertEquals("", it.getString(0)); assertEquals(0L, it.getLong(1))
+                    assertTrue(it.moveToFirst())
+                    assertEquals(if (version >= 27) "store-fixture" else "", it.getString(0))
+                    assertEquals(if (version >= 27) 105L else 0L, it.getLong(1))
                 }
                 db.query("SELECT name,estimatedPriceKopecks FROM custom_products WHERE id='custom-fixture'").use {
                     assertTrue(it.moveToFirst()); assertEquals("Молоко", it.getString(0)); assertEquals(12999L, it.getLong(1))
@@ -77,20 +135,82 @@ class RoomMigrationTest {
                 }
                 db.query("SELECT isWeighted FROM lenta_products WHERE id=10").use {
                     assertTrue(it.moveToFirst())
-                    if (from25) assertEquals(1, it.getInt(0)) else assertTrue(it.isNull(0))
+                    if (version >= 25) assertEquals(1, it.getInt(0)) else assertTrue(it.isNull(0))
                 }
                 db.query("SELECT items FROM archived_lists WHERE uid='archive-fixture'").use {
                     assertTrue(it.moveToFirst()); assertEquals("Молоко", it.getString(0))
                 }
                 for (table in listOf("archive_receipts", "receipt_links")) {
                     db.query("SELECT count(*) FROM " + table).use {
-                        assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0))
+                        assertTrue(it.moveToFirst())
+                        assertEquals(if (version >= 26) 1 else 0, it.getInt(0))
                     }
+                }
+                if (version >= 26) {
+                    db.query("SELECT archiveUid,storeId,json,updatedAt,deleted FROM archive_receipts WHERE key='receipt-fixture'").use {
+                        assertTrue(it.moveToFirst())
+                        assertEquals("archive-fixture", it.getString(0))
+                        assertEquals("store-fixture", it.getString(1))
+                        assertEquals("{}", it.getString(2))
+                        assertEquals(103L, it.getLong(3))
+                        assertEquals(0, it.getInt(4))
+                    }
+                    db.query("SELECT eventIds,updatedAt FROM receipt_links WHERE receiptKey='receipt-fixture' AND lineIndex=0").use {
+                        assertTrue(it.moveToFirst())
+                        assertEquals("event-fixture", it.getString(0))
+                        assertEquals(104L, it.getLong(1))
+                    }
+                }
+                db.query("SELECT deletedAt FROM tombstones WHERE kind=1 AND target='deleted-fixture'").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(102L, it.getLong(0))
+                }
+                db.query("SELECT provider,outletId,productKey,observedAt,priceKopecks,weighted,priceType,synced FROM outlet_price_observations").use {
+                    assertEquals(if (version >= 25) 1 else 0, it.count)
+                    if (version >= 25) {
+                        assertTrue(it.moveToFirst())
+                        assertEquals("lenta", it.getString(0))
+                        assertEquals("50", it.getString(1))
+                        assertEquals("lenta:10", it.getString(2))
+                        assertEquals(100L, it.getLong(3))
+                        assertEquals(9999L, it.getLong(4))
+                        assertEquals(1, it.getInt(5))
+                        assertEquals("card", it.getString(6))
+                        assertEquals(0, it.getInt(7))
+                    }
+                }
+                db.query("SELECT count(*) FROM lenta_products").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(if (version >= 25) 6 else 1, it.getInt(0))
                 }
                 db.query("PRAGMA integrity_check").use {
                     assertTrue(it.moveToFirst()); assertEquals("ok", it.getString(0))
                 }
             } finally { migrated.close() }
         } finally { context.deleteDatabase(name) }
+    }
+
+    private fun createHistoricalSchema(db: SQLiteDatabase, version: Int) {
+            val schema = InstrumentationRegistry.getInstrumentation().context.assets
+                .open("com.mok.buylist.data.AppDatabase/$version.json").bufferedReader().use {
+                    JSONObject(it.readText()).getJSONObject("database")
+                }
+            assertEquals(version, schema.getInt("version"))
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                val table = entity.getString("tableName")
+                val placeholder = "\$" + "{TABLE_NAME}"
+                db.execSQL(entity.getString("createSql").replace(placeholder, table))
+                // Room omits the indices property for tables without secondary indices.
+                val indices = entity.optJSONArray("indices")
+                if (indices != null) {
+                    for (j in 0 until indices.length()) {
+                        db.execSQL(indices.getJSONObject(j).getString("createSql").replace(placeholder, table))
+                    }
+                }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
     }
 }

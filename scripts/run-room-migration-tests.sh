@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mkdir -p room-migration-evidence
+adb install -g app/build/outputs/apk/uiCapture/app-uiCapture.apk
+adb install -g app/build/outputs/apk/androidTest/uiCapture/app-uiCapture-androidTest.apk
+tests='com.mok.buylist.RoomMigrationTest,com.mok.buylist.SyncRepositoryTest#plannedShopSyncAndArchiveCorrectionDoNotRestoreDeletedShop,com.mok.buylist.SyncRepositoryTest#magnitImportRestoresSelectedStoreAndSyncsPriceWithoutBarcode,com.mok.buylist.SyncRepositoryTest#standardDirectoryPrefersExistingStoreAndKeepsLinkedPrice'
+adb shell am instrument -w -e class "$tests" com.mok.buylist.capture.test/androidx.test.runner.AndroidJUnitRunner | tee room-migration-evidence/instrumentation.txt
+grep -Eq '^OK \(9 tests\)[[:space:]]*$' room-migration-evidence/instrumentation.txt
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' room-migration-evidence/instrumentation.txt; then
+    exit 1
+fi
