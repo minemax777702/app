@@ -1122,6 +1122,22 @@ class ShoppingRepository(
         return createStore(name) ?: error("Не удалось сохранить магазин")
     }
 
+    /** Read pending candidates from one consistent snapshot, independently of UI flow subscriptions. */
+    internal suspend fun pendingReceiptNormalization(): List<Pair<CustomProduct, String>> = db.withTransaction {
+        val products = dao.getCustomProducts()
+        val links = dao.getStoreProducts()
+        val stores = standardStoreDirectory(dao.getStores(), links)
+        val codes = dao.getCustomProductBarcodes()
+        val redirects = currentCatalogRedirects()
+        val identities = receiptAwareCatalogIdentities(dao.getLentaProducts().map { it.toProduct() },
+            products, dao.getProductBarcodes(), codes, redirects, links, stores)
+        products.mapNotNull { product ->
+            val key = customKey(product.id)
+            if (key in redirects || key in redirects.values || identities[key] != key) null
+            else receiptProviderChain(product, links, stores, codes)?.let { product to it }
+        }.sortedBy { it.first.id }
+    }
+
     internal suspend fun receiptProviderChainForProduct(expected: CustomProduct): String? = db.withTransaction {
         val product = dao.getCustomProducts().singleOrNull { it.id == expected.id && !it.deleted }
             ?: return@withTransaction null
@@ -1152,7 +1168,8 @@ class ShoppingRepository(
         val links = dao.getStoreProducts().filter { it.storeId in storeIds && !it.deleted }
             .groupBy { identities[it.productKey] ?: it.productKey }
         val magnitSelected = dao.getStores().any { it.id in storeIds && !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
-        val live = if (magnitSelected) latestOutletObservations(dao.getOutletPrices("magnit", selectedMagnitOutlet()), "magnit", selectedMagnitOutlet())
+        val outlet = selectedMagnitOutlet()
+        val live = if (magnitSelected) latestOutletObservations(dao.getOutletPrices("magnit", outlet), "magnit", outlet)
             .groupBy { identities[it.productKey] ?: it.productKey } else emptyMap()
         fun price(key: String) = live[identities[key] ?: key]?.maxByOrNull { it.observedAt }?.priceKopecks
             ?: links[identities[key] ?: key].orEmpty().filter { it.priceKopecks != null }.maxByOrNull { it.updatedAt }?.priceKopecks
@@ -1319,6 +1336,18 @@ class ShoppingRepository(
             null
         }
 
+    private class RejectedArchiveMutation(val reason: String) : RuntimeException(reason)
+
+    /** Error strings are normal UI results, but must still roll back prepared catalog writes. */
+    internal suspend fun commitArchiveMutation(operation: suspend () -> String?): String? = try {
+        db.withTransaction {
+            operation()?.let { throw RejectedArchiveMutation(it) }
+            null
+        }
+    } catch (rejected: RejectedArchiveMutation) {
+        rejected.reason
+    }
+
     internal suspend fun editArchivePurchase(expected: ArchivedList, eventId: String?, name: String, barcode: String,
         storeName: String, price: Long?, quantity: Int, grams: Int?, selectedLentaId: Long? = null, selectedCustomId: String? = null): String? = db.withTransaction {
         if (quantity !in 1..999 || (grams != null && (grams !in 1..999000 || quantity != 1)) || (price != null && price < 0))
@@ -1331,6 +1360,9 @@ class ShoppingRepository(
         val chosenCustom = if (eventId == null) selectedCustomId?.let { id -> dao.getCustomProducts().firstOrNull { it.id == id && !it.deleted } } else null
         if (eventId == null && ((selectedLentaId != null && chosenLenta == null) || (selectedCustomId != null && chosenCustom == null)))
             return@withTransaction "Товар не найден"
+        val selectedWeighted = chosenLenta?.isWeighted ?: chosenCustom?.isWeighted
+        if (selectedWeighted != null && selectedWeighted != (grams != null))
+            return@withTransaction "Единица измерения товара изменилась"
         val store = activePurchaseStore(normalizeName(storeName).take(100), com.mok.buylist.sync.MutationClock.next())
             ?: return@withTransaction "Выберите действующий магазин"
         val now = com.mok.buylist.sync.MutationClock.next()
@@ -1742,44 +1774,60 @@ class ShoppingRepository(
 
     // --- Откат обмена ---
 
-    private val undoFile: File get() = File(context.filesDir, "undo-sync.bin")
+    private val undoMutex = Mutex()
 
-    /** Запоминает состояние до обмена. Вызывается один раз перед первым применением чужих данных. */
-    suspend fun saveUndoPoint() {
+    /** The old unscoped undo-sync.bin is deliberately never read: its owner is unknown. */
+    private fun undoFile(): android.util.AtomicFile {
+        val namespace = (db.openHelper.databaseName ?: "memory") + ":" + profile.id
+        val suffix = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(namespace.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        return android.util.AtomicFile(File(context.filesDir, "undo-sync-$suffix.bin"))
+    }
+
+    private fun undoAge(file: android.util.AtomicFile): Long? {
+        val base = file.baseFile
+        if (!base.exists()) return null
+        return (System.currentTimeMillis() - base.lastModified()).takeIf { it in 0..UNDO_WINDOW_MILLIS }
+    }
+
+    /** Запоминает состояние только текущего списка и профиля. */
+    suspend fun saveUndoPoint() = undoMutex.withLock {
+        val file = undoFile()
         val bytes = SyncCodec.encode(exportSnapshot())
-        withContext(Dispatchers.IO) { undoFile.writeBytes(bytes) }
+        withContext(Dispatchers.IO) {
+            val stream = file.startWrite()
+            try {
+                stream.write(bytes)
+                file.finishWrite(stream)
+            } catch (failure: Throwable) {
+                file.failWrite(stream)
+                throw failure
+            }
+        }
     }
 
     /** Сколько минут назад сделана точка отката; null — отменять нечего или время вышло. */
-    fun undoAvailableMinutes(): Int? {
-        val file = undoFile
-        if (!file.exists()) return null
-        val age = System.currentTimeMillis() - file.lastModified()
-        if (age > UNDO_WINDOW_MILLIS || age < 0) {
-            file.delete()
-            return null
-        }
-        return (age / 60_000).toInt()
-    }
+    fun undoAvailableMinutes(): Int? = undoAge(undoFile())?.let { (it / 60_000).toInt() }
 
-    /**
-     * Возвращает данные, какими они были до последнего обмена (или восстановления копии). Всё, что изменено после
-     * обмена, пропадёт. @return false, если точки отката нет или она устарела.
-     */
-    suspend fun undoLastSync(): Boolean {
-        if (undoAvailableMinutes() == null) return false
+    suspend fun undoLastSync(): Boolean = undoMutex.withLock {
+        val file = undoFile()
+        if (undoAge(file) == null) return@withLock false
         val snapshot = withContext(Dispatchers.IO) {
             try {
-                SyncCodec.decode(undoFile.readBytes())
-            } catch (e: SyncFormatException) {
+                SyncCodec.decode(file.readFully())
+            } catch (_: SyncFormatException) {
+                null
+            } catch (_: java.io.IOException) {
                 null
             }
-        } ?: return false
+        } ?: return@withLock false
+        // Never restore a snapshot after the profile has changed during the read.
+        if (file.baseFile != undoFile().baseFile) return@withLock false
         db.withTransaction { write(snapshot) }
-        withContext(Dispatchers.IO) { undoFile.delete() }
+        withContext(Dispatchers.IO) { file.delete() }
         finishTripIfDone()
         refreshWidget()
-        return true
+        true
     }
 
     // --- Резервная копия ---

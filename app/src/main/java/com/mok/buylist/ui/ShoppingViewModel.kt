@@ -336,30 +336,40 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         }
     }
 
-    // Process receipt-only cards arriving from local storage or shared catalog sync.
-    // Retry failures through the existing full catalog refresh, not an endless loop.
+    // Durable retry state is isolated per workspace. A pending attempt is persisted
+    // before contacting the provider, so restarting the app cannot reset backoff.
     init {
         viewModelScope.launch {
-            val attempted = HashSet<String>()
-            combine(customProducts, storeProducts, stores, customBarcodes, catalogRedirects) { products, links, shops, codes, redirects ->
-                products.filter { product ->
-                    val key = com.mok.buylist.data.customKey(product.id)
-                    key !in redirects && key !in redirects.values &&
-                        com.mok.buylist.data.receiptProviderChain(product, links, shops, codes) != null
+            val queue = com.mok.buylist.data.ReceiptNormalizationQueue(app, workspaceNamespace)
+            while (true) {
+                try {
+                    val account = app.lentaAddressSettings.current.value.account
+                    if (account == workspace?.userId && (workspace == null || workspace.job.isActive) &&
+                        batchPriceRefresh.value?.running != true) {
+                        val address = lenta.address.value
+                        val outlet = app.catalogSearchSettings.forAccount(account).value.magnitStoreCode
+                        val pending = repository.pendingReceiptNormalization().mapNotNull { (product, chain) ->
+                            val scope = if (chain == "lenta") address else outlet
+                            if (scope.isBlank()) null else product to com.mok.buylist.data.receiptNormalizationKey(product, chain, scope)
+                        }
+                        val now = System.currentTimeMillis()
+                        queue.prune(now)
+                        val candidate = pending.firstOrNull { (_, key) -> queue.isDue(key, now) }
+                        if (candidate != null) {
+                            val (product, key) = candidate
+                            // Persist before the request. Manual refresh remains available immediately.
+                            if (queue.begin(key, now)) {
+                                val result = syncReceiptProviderProduct(product)
+                                if (result == null) queue.markCompleted(key, System.currentTimeMillis())
+                            }
+                        }
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The next pass uses persisted retry state; no tight retry loop.
                 }
-            }.collect { candidates ->
-                for (product in candidates) {
-                    if (batchPriceRefresh.value?.running == true) break
-                    if (!attempted.add(product.id)) continue
-                    val key = com.mok.buylist.data.customKey(product.id)
-                    val aliases = com.mok.buylist.data.receiptAwareCatalogIdentities(lenta.products.value,
-                        customProducts.value, lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value,
-                        storeProducts.value, stores.value)
-                    if (aliases[key] != null && aliases[key] != key) continue
-                    try { syncReceiptProviderProduct(product) }
-                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (_: Exception) { /* Offline cards remain available for the next refresh. */ }
-                }
+                delay(30_000L)
             }
         }
     }
@@ -979,12 +989,18 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             repository.replaceArchiveBuyer(archives, sourceId, targetId).also { if (it == null) app.cloud.signal() }
         }
 
-    internal suspend fun editArchivePurchase(list: ArchivedList, eventId: String?, name: String, barcode: String, store: String, price: Long?, quantity: Int, grams: Int?, product: com.mok.buylist.data.LentaProduct? = null, customId: String? = null) =
-        actionMutex.withLock {
-            if (eventId == null && product != null) lenta.save(product)
-            repository.editArchivePurchase(list, eventId, name, barcode, store, price, quantity, grams, product?.id, customId)
-                .also { if (it == null) app.cloud.signal() }
+    internal suspend fun editArchivePurchase(list: ArchivedList, eventId: String?, name: String, barcode: String, store: String, price: Long?, quantity: Int, grams: Int?, product: com.mok.buylist.data.LentaProduct? = null, customId: String? = null): String? {
+        val prepared = product?.takeIf { eventId == null }?.let { lenta.prepareForSave(it) }
+        return actionMutex.withLock {
+            repository.commitArchiveMutation {
+                if (prepared != null) {
+                    if (prepared.address.isNotBlank() && prepared.address != lenta.address.value) return@commitArchiveMutation "Адрес Ленты изменился"
+                    lenta.savePrepared(prepared)
+                }
+                repository.editArchivePurchase(list, eventId, name, barcode, store, price, quantity, grams, product?.id, customId)
+            }.also { if (it == null) app.cloud.signal() }
         }
+    }
     internal suspend fun addArchiveBarcode(eventId: String, code: String, list: ArchivedList): String? = actionMutex.withLock {
         val event = list.events.mapNotNull(::decodePurchaseEvent).firstOrNull { it.id == eventId } ?: return@withLock "Покупка не найдена"
         val error = if (event.customProductId.isNotBlank()) repository.changeCustomBarcode(event.customProductId, null, code)
@@ -999,9 +1015,17 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         actionMutex.withLock { repository.attachReceipt(uid, receipt, store).also { if (it == null) app.cloud.signal() } }
     internal suspend fun saveReceiptLink(uid: String, receipt: com.mok.buylist.data.ReceiptDocument, index: Int, key: String) =
         actionMutex.withLock { repository.saveReceiptLink(uid, receipt, index, key).also { if (it) app.cloud.signal() } }
-    internal suspend fun addReceiptPurchase(uid: String, receipt: com.mok.buylist.data.ReceiptDocument, index: Int, product: com.mok.buylist.data.LentaProduct?, customId: String?, name: String?, barcode: String, weighted: Boolean): String? = actionMutex.withLock {
-        if (product != null) lenta.save(product)
-        repository.addReceiptPurchase(uid, receipt, index, product?.id, customId, name, barcode, weighted).also { if (it == null) app.cloud.signal() }
+    internal suspend fun addReceiptPurchase(uid: String, receipt: com.mok.buylist.data.ReceiptDocument, index: Int, product: com.mok.buylist.data.LentaProduct?, customId: String?, name: String?, barcode: String, weighted: Boolean): String? {
+        val prepared = product?.let { lenta.prepareForSave(it) }
+        return actionMutex.withLock {
+            repository.commitArchiveMutation {
+                if (prepared != null) {
+                    if (prepared.address.isNotBlank() && prepared.address != lenta.address.value) return@commitArchiveMutation "Адрес Ленты изменился"
+                    lenta.savePrepared(prepared)
+                }
+                repository.addReceiptPurchase(uid, receipt, index, product?.id, customId, name, barcode, weighted)
+            }.also { if (it == null) app.cloud.signal() }
+        }
     }
     internal suspend fun removeReceiptExtra(list: ArchivedList, ids: Set<String>) = actionMutex.withLock {
         repository.removeReceiptExtra(list, ids).also { if (it == null) app.cloud.signal() }

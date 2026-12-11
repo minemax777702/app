@@ -370,6 +370,32 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun syncUndoPointDoesNotCrossWorkspaceProfiles() = runBlocking {
+        a.addFixture("Чай")
+        a.saveUndoPoint()
+        b.addFixture("Кофе")
+        assertEquals(null, b.undoAvailableMinutes())
+        assertTrue(!b.undoLastSync())
+        assertEquals(listOf("Кофе"), b.getItems().map { it.name })
+        a.addFixture("Молоко")
+        assertTrue(a.undoLastSync())
+        assertEquals(listOf("Чай"), a.getItems().map { it.name })
+    }
+
+    @Test
+    fun rejectedArchiveMutationRollsBackPreparedCatalog() = runBlocking {
+        val dao = dbA.shoppingDao()
+        val before = dao.getCustomProducts()
+        val message = a.commitArchiveMutation {
+            checkNotNull(a.saveMagnitProduct(com.mok.buylist.data.MagnitProduct(
+                "1000334343", "Колбаса 350 г", 13999L, null, false, "", 8)))
+            "Архив изменился"
+        }
+        assertEquals("Архив изменился", message)
+        assertEquals(before, dao.getCustomProducts())
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(
