@@ -58,6 +58,45 @@ class ProductMergePlanTest {
         assertTrue(catalogRedirects(listOf(first, catalogRedirect("custom:b", "custom:a", 3))).isEmpty())
     }
 
+    @Test fun conflictingTargetBlocksEveryIncomingChainWithoutDeletingCards() {
+        val redirects = listOf(
+            catalogRedirect("custom:old", "custom:new", 1),
+            catalogRedirect("custom:new", "custom:first", 2),
+            catalogRedirect("custom:new", "custom:second", 3),
+            catalogRedirect("custom:upstream", "custom:old", 4),
+            catalogRedirect("custom:independent", "custom:other", 5),
+        )
+        val expected = mapOf("custom:independent" to "custom:other")
+        assertEquals(expected, catalogRedirects(redirects))
+        assertEquals(expected, catalogRedirects(redirects.reversed()))
+        val snapshot = original.copy(tombs = redirects)
+        val protected = enforceCatalogRedirects(snapshot)
+        assertEquals(snapshot.customProducts, protected.customProducts)
+        assertEquals(snapshot.storeProducts, protected.storeProducts)
+        assertEquals(snapshot.tombs, protected.tombs)
+    }
+
+    @Test fun invalidRedirectCannotBecomeATerminalIdentity() {
+        val incoming = catalogRedirect("custom:old", "custom:new", 1)
+        val invalid = com.mok.buylist.sync.SyncTomb(
+            com.mok.buylist.sync.TombKind.PRODUCT, "catalog-redirect:custom:new>store:shop", 2)
+        assertTrue(catalogRedirects(listOf(incoming, invalid)).isEmpty())
+        val valid = catalogRedirect("custom:new", "lenta:7", 3)
+        assertTrue(catalogRedirects(listOf(incoming, invalid, valid)).isEmpty())
+        assertEquals("lenta:7", catalogRedirects(listOf(incoming, valid, valid))["custom:old"])
+    }
+
+    @Test fun ambiguousStoreRedirectDoesNotRetireIncomingMemberships() {
+        val redirects = listOf(
+            catalogRedirect("store:store", "store:next", 1),
+            catalogRedirect("store:next", "store:a", 2),
+            catalogRedirect("store:next", "store:b", 3),
+        )
+        val snapshot = original.copy(tombs = redirects)
+        assertTrue(catalogRedirects(redirects).isEmpty())
+        assertEquals(snapshot, enforceCatalogRedirects(snapshot))
+    }
+
     @Test fun serverLedgerWinsConflictingLocalMarkerAndLateLegacyWrite() {
         val server = listOf(catalogRedirect("custom:old", "custom:new", 30))
         val stale = original.copy(tombs = listOf(catalogRedirect("custom:old", "custom:other", 100)),
