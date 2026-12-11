@@ -1,5 +1,7 @@
--- A02/A03 staged candidate. Apply only to an isolated database until accepted.
--- Private additive identity reservations and soft-delete audit; no legacy key rewrite.
+-- A02/A03: permanent private UUID reservations and soft-delete audit.
+-- The staging fixture passed before promotion to the normal migration chain.
+-- Legacy clients remain supported; no product keys or fiscal facts are rewritten.
+BEGIN;
 CREATE TABLE buylist_private.catalog_identity_map_v3 (
     legacy_key text PRIMARY KEY,
     product_uuid uuid NOT NULL UNIQUE,
@@ -122,8 +124,8 @@ BEGIN
         JOIN public.catalog_products p USING(product_key)
         JOIN public.catalog_stores s USING(store_id)
         LEFT JOIN public.catalog_store_prices pr USING(store_id,product_key)
-        WHERE (NOT l.deleted OR NOT coalesce(l.wire_deleted,l.deleted))
-          AND l.wire_present AND (p.deleted OR s.deleted)
+        WHERE (NOT l.deleted OR (l.wire_present AND NOT coalesce(l.wire_deleted,l.deleted)))
+          AND (p.deleted OR s.deleted)
     ), audit AS (
         INSERT INTO buylist_private.catalog_membership_retirement_v3(
             revision,store_id,product_key,before_row,before_price,after_updated_at,reason)
@@ -133,7 +135,8 @@ BEGIN
         RETURNING store_id,product_key,after_updated_at
     )
     UPDATE public.catalog_store_products l
-    SET deleted=true,wire_deleted=true,updated_at_ms=a.after_updated_at
+    SET deleted=true,wire_deleted=CASE WHEN l.wire_present THEN true ELSE l.wire_deleted END,
+        updated_at_ms=a.after_updated_at
     FROM audit a WHERE l.store_id=a.store_id AND l.product_key=a.product_key;
     GET DIAGNOSTICS affected = ROW_COUNT;
     RETURN affected;
@@ -164,10 +167,13 @@ REVOKE ALL ON FUNCTION buylist_private.catalog_uuid_candidate_v3(text),
 -- Initial backfill under the same lock as V2 writers. If there are repaired
 -- wire rows, advertise a new revision; existing prices/history are untouched.
 DO $$
-DECLARE rev bigint; repaired integer;
+DECLARE rev bigint; marker text; repaired integer;
 BEGIN
-    SELECT revision INTO rev FROM public.shared_catalog WHERE id=1 AND payload='rows:v2' FOR UPDATE;
-    IF rev IS NULL OR NOT EXISTS (
+    SELECT revision,payload INTO rev,marker FROM public.shared_catalog WHERE id=1 FOR UPDATE;
+    -- Fresh/legacy installations have not opted into the V2 wire protocol.
+    -- The revision trigger performs the same backfill on their first cutover.
+    IF rev IS NULL OR marker IS DISTINCT FROM 'rows:v2' THEN RETURN; END IF;
+    IF NOT EXISTS (
         SELECT 1 FROM public.catalog_projection_state WHERE id=1 AND source_revision=rev
           AND wire_revision=rev AND source_digest=md5('rows:v2')
     ) THEN
@@ -187,3 +193,5 @@ CREATE TRIGGER catalog_v3_after_revision
 AFTER UPDATE OF wire_revision ON public.catalog_projection_state
 FOR EACH ROW WHEN (OLD.wire_revision IS DISTINCT FROM NEW.wire_revision)
 EXECUTE FUNCTION buylist_private.catalog_v3_after_revision();
+
+COMMIT;

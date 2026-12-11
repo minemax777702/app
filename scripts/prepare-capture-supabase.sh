@@ -88,9 +88,8 @@ done <<< "$migration_order"
 python3 "$workspace/scripts/seed-ui-supabase.py"
 psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$workspace/supabase/checks/catalog_uuid_preflight.sql"
 if [[ "${BUYLIST_ARCHITECTURE_STAGING:-0}" == 1 ]]; then
-    # This candidate migration is deliberately not deployed by capture/release.
-    # Run it only against the disposable smoke database.
-    psql "$DB_URL" -v ON_ERROR_STOP=1 --single-transaction -f "$workspace/supabase/staged/catalog_uuid_and_memberships.sql"
-    psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$workspace/supabase/staged/test_catalog_uuid_and_memberships.sql"
+    # The migration now runs in the full migration chain above.
+    # Additional destructive fixture mutations are restricted to smoke CI and rolled back.
+    psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$workspace/supabase/checks/test_catalog_uuid_and_memberships.sql"
 fi
 echo "Supabase and verified Auth/RLS fixtures ready: $((SECONDS-started))s"

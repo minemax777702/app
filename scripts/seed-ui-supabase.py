@@ -474,6 +474,43 @@ rollback;""")
 assert catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)==last, "Scenario modified capture fixtures"
 print("V2 two-client row mutations, conflict retry, price, deletion and rollback verified")
 
+# Actual V2 CAS path: an older client deletes a product without updating its
+# memberships. The server closes the wire links and retains the last price.
+parent_only_delete = scenario_delta(products=[dict(product,deleted=True,updated_at_ms=now+3)])
+sql(f"""begin;
+set local role authenticated;
+do $catalog_membership_guard$
+declare rev bigint; rows jsonb;
+begin
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    rev := (public.read_catalog_rows_v2(-1,'')->>'revision')::bigint;
+    if {commit_sql("rev",initial,initial_meta)} <> 'projected'
+        then raise exception 'Parent-only setup failed'; end if;
+    perform set_config('request.jwt.claims',{member_claims},true);
+    if {commit_sql("rev+1",parent_only_delete,scenario_meta())} <> 'projected'
+        then raise exception 'Parent-only deletion failed'; end if;
+    rows := (public.read_catalog_rows_v2(-1,'')->>'rows_text')::jsonb;
+    if (rows->'links' @> {json_sql([dict(store_id=test_store,product_key=product_key,deleted=True,price_kopecks=1000)])}) is not true
+        then raise exception 'V2 CAS failed to retire link or preserve price'; end if;
+    if {commit_sql("rev+1",edit_product,scenario_meta())} <> 'conflict'
+        then raise exception 'Stale product edit accepted'; end if;
+end $catalog_membership_guard$;
+reset role;
+do $catalog_membership_audit$
+begin
+    if not exists(select 1 from buylist_private.catalog_identity_map_v3
+        where legacy_key={quote(product_key)} and product_uuid=substring({quote(product_key)} from 8)::uuid)
+        or not exists(select 1 from buylist_private.catalog_membership_retirement_v3
+            where product_key={quote(product_key)} and store_id={quote(test_store)}::uuid
+              and before_price->>'price_kopecks'='1000')
+        then raise exception 'Persistent V2 registry or repair audit missing'; end if;
+end $catalog_membership_audit$;
+rollback;""")
+assert catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)==last, "Membership guard scenario changed fixtures"
+print("V3 catalog registry: fresh V2 cutover, actual CAS parent deletion, audit and rollback verified")
+
+
+
 
 
 # Administrator corrections and variant permissions: run against actual JWT-backed
