@@ -102,6 +102,33 @@ private fun JsonObject.person() = CloudPerson(string("id")!!, string("display_na
 private fun JsonObject.group() = CloudGroup(string("id")!!, string("name")!!, string("owner_id")!!)
 private fun JsonObject.list() = CloudList(string("id")!!, string("name")!!, string("owner_id"), string("group_id"), getValue("revision").jsonPrimitive.long, string("members_visibility") ?: "all_members", flag("is_primary"))
 
+/** Only complete, validated server ledgers may replace the offline copy. */
+internal class CatalogRedirectLedgerCache(private val preferences: android.content.SharedPreferences) {
+    private fun key(account: String): String {
+        require(account.isNotBlank())
+        return "catalog_redirect_ledger:$account"
+    }
+
+    private fun decode(payload: String): List<com.mok.buylist.sync.SyncTomb> =
+        Json.parseToJsonElement(payload).jsonArray.map { element ->
+            val row = element.jsonObject
+            com.mok.buylist.data.catalogRedirect(
+                requireNotNull(row.string("source_key")),
+                requireNotNull(row.string("target_key")),
+                row.getValue("at_ms").jsonPrimitive.long,
+            )
+        }
+
+    fun read(account: String): List<com.mok.buylist.sync.SyncTomb> =
+        preferences.getString(key(account), null)?.let(::decode).orEmpty()
+
+    fun replace(account: String, payload: String): List<com.mok.buylist.sync.SyncTomb> {
+        val redirects = decode(payload)
+        check(preferences.edit().putString(key(account), payload).commit())
+        return redirects
+    }
+}
+
 /** Auth owns the persisted session. Room is a separate offline cache for each account/list. */
 @OptIn(FlowPreview::class)
 internal class SupabaseCloud(private val context: Context, parentScope: CoroutineScope,
@@ -133,6 +160,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private val mutex = Mutex() // local cache and pending mutations; no network calls under this lock
     private val refreshMutex = Mutex()
     private val catalogReadMutex = Mutex()
+    private val catalogRedirectReadMutex = Mutex()
+    private val catalogRedirectCache = CatalogRedirectLedgerCache(prefs)
     private val accountCatalog = com.mok.buylist.data.AccountCatalogStore(context)
     private val _smokingAccess = MutableStateFlow<SmokingAccess?>(null)
     internal val smokingAccess = _smokingAccess.asStateFlow()
@@ -786,34 +815,13 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private fun JsonObject.storeAliasRow() = com.mok.buylist.data.StoreAliasEntry(
         string("alias_key").orEmpty(), string("store_id").orEmpty(), flag("deleted"), string("updated_at").orEmpty())
 
-    private val catalogRedirectReadMutex = Mutex()
-
-    private fun catalogRedirectCacheKey(uid: String): String = "catalog_redirect_ledger:$uid"
-
-    private fun decodeCatalogRedirects(payload: String): List<com.mok.buylist.sync.SyncTomb> =
-        Json.parseToJsonElement(payload).jsonArray.map { element ->
-            val row = element.jsonObject
-            com.mok.buylist.data.catalogRedirect(
-                requireNotNull(row.string("source_key")),
-                requireNotNull(row.string("target_key")),
-                row.getValue("at_ms").jsonPrimitive.long,
-            )
-        }
-
-    private fun cachedCatalogRedirects(uid: String): List<com.mok.buylist.sync.SyncTomb> =
-        prefs.getString(catalogRedirectCacheKey(uid), null)?.let(::decodeCatalogRedirects).orEmpty()
-
     /** Read the complete protected ledger; retain it across offline list switches and restarts. */
     private suspend fun readCatalogRedirects(uid: String): List<com.mok.buylist.sync.SyncTomb> =
         catalogRedirectReadMutex.withLock {
             check(authenticated(uid))
             val payload = sessionRpc("read_catalog_redirects", expectedAccount = uid)
-            val rows = decodeCatalogRedirects(payload)
             check(authenticated(uid))
-            withContext(Dispatchers.IO) {
-                check(prefs.edit().putString(catalogRedirectCacheKey(uid), payload).commit())
-            }
-            rows
+            withContext(Dispatchers.IO) { catalogRedirectCache.replace(uid, payload) }
         }
 
     private suspend fun cachedCatalogProtection(uid: String): com.mok.buylist.sync.CatalogCardProtection =
@@ -1317,7 +1325,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         try {
             repository.listChangeOutbox(me.id, list.id).enable()
             val protection = cachedCatalogProtection(me.id)
-            val redirects = cachedCatalogRedirects(me.id)
+            val redirects = catalogRedirectCache.read(me.id)
             val metadata = accountCatalog.merge(me.id, listOf(repository.exportSharedCatalog()), protection, redirects)
             repository.applyProtectedSharedCatalog(metadata, protection, serverRedirects = redirects)
             // Pull before making a new list editable. Never treat a missing remote row as an empty list.
@@ -1372,7 +1380,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun mergeLocalCatalogs(uid: String) {
         val replicas = caches.values.filter { it.userId == uid && it.job.isActive }
         val protection = cachedCatalogProtection(uid)
-        val redirects = cachedCatalogRedirects(uid)
+        val redirects = catalogRedirectCache.read(uid)
         val catalog = accountCatalog.merge(uid, replicas.map { it.repository.exportSharedCatalog() }, protection, redirects)
         for (cache in replicas) {
             cache.repository.applyProtectedSharedCatalog(catalog, protection, serverRedirects = redirects)

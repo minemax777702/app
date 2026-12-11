@@ -784,6 +784,54 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun offlineCatalogSwitchKeepsServerRedirectAfterCacheReopen() = runBlocking {
+        val account = java.util.UUID.randomUUID().toString()
+        val other = java.util.UUID.randomUUID().toString()
+        val databaseName = com.mok.buylist.data.AccountCatalogStore.databaseName(account)
+        val preferencesName = "catalog-redirect-test-$account"
+        val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        try {
+            val source = com.mok.buylist.data.CustomProduct("source", "Исходный", updatedAt = 10)
+            val target = com.mok.buylist.data.CustomProduct("target", "Подтверждённый", updatedAt = 10)
+            val wrong = com.mok.buylist.data.CustomProduct("wrong", "Устаревший", updatedAt = 10)
+            val stale = com.mok.buylist.data.catalogRedirect("custom:source", "custom:wrong", 100)
+            val server = com.mok.buylist.data.catalogRedirect("custom:source", "custom:target", 20)
+            val metadata = Snapshot(customProducts = listOf(source, target, wrong))
+            val payload = """[{"source_key":"custom:source","target_key":"custom:target","at_ms":20}]"""
+            val cache = com.mok.buylist.cloud.CatalogRedirectLedgerCache(preferences)
+            assertEquals(listOf(server), cache.replace(account, payload))
+            assertTrue(runCatching { cache.replace(account, "[{}]") }.isFailure)
+            val reopened = com.mok.buylist.cloud.CatalogRedirectLedgerCache(
+                context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE))
+            assertEquals(listOf(server), reopened.read(account))
+            assertTrue(reopened.read(other).isEmpty())
+
+            val store = com.mok.buylist.data.AccountCatalogStore(context)
+            store.merge(account, listOf(metadata.copy(tombs = listOf(server))), serverRedirects = reopened.read(account))
+            b.applySharedCatalog(metadata.copy(tombs = listOf(stale)))
+            b.addFixture("Личная позиция")
+            val before = b.exportSnapshot()
+            val recovered = com.mok.buylist.data.AccountCatalogStore(context)
+            val merged = recovered.merge(account, listOf(b.exportSharedCatalog()), serverRedirects = reopened.read(account))
+            b.applyProtectedSharedCatalog(merged, com.mok.buylist.sync.CatalogCardProtection(),
+                serverRedirects = reopened.read(account))
+            val result = b.exportSharedCatalog()
+            assertEquals("custom:target", com.mok.buylist.data.catalogRedirects(result.tombs)["custom:source"])
+            assertFalse(stale in result.tombs)
+            assertTrue(server in result.tombs)
+            assertEquals(before.items, b.exportSnapshot().items)
+            assertEquals(before.archives, b.exportSnapshot().archives)
+            assertEquals(before.receipts, b.exportSnapshot().receipts)
+
+            assertTrue(reopened.replace(account, "[]").isEmpty())
+            assertTrue(cache.read(account).isEmpty())
+        } finally {
+            context.deleteDatabase(databaseName)
+            preferences.edit().clear().commit()
+        }
+    }
+
+    @Test
     fun receiptAndArchiveHistoryRevisionsSurviveCorrectionDetachAndDelete() = runBlocking {
         val document = com.mok.buylist.data.ReceiptDocument(
             "123", "456", "789", "2026-12-01T10:00:00", "Магнит", 100,
