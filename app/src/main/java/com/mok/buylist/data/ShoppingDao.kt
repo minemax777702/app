@@ -10,6 +10,17 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShoppingDao {
+    @Query("SELECT * FROM catalog_references ORDER BY ownerType,ownerKey,role")
+    suspend fun getCatalogReferences(): List<CatalogReferenceRow>
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCatalogReferences(rows: List<CatalogReferenceRow>)
+    @Delete
+    suspend fun deleteCatalogReferences(rows: List<CatalogReferenceRow>)
+    @Query("SELECT * FROM catalog_identity_map WHERE productUuid=:uuid")
+    suspend fun findCatalogIdentityByUuid(uuid: String): CatalogIdentityMapping?
+    @Query("SELECT * FROM catalog_identity_map WHERE legacyKey=:key")
+    suspend fun findCatalogIdentityByKey(key: String): CatalogIdentityMapping?
+
     @Delete
     suspend fun deleteCatalogProductRows(rows: List<StoredLentaProduct>)
     @Delete

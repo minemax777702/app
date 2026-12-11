@@ -17,6 +17,8 @@ internal data class ReceiptCatalogOption(
     val pack: String = "",
     val lenta: LentaProduct? = null,
     val magnit: MagnitProduct? = null,
+    /** Local verified UUID. Network-only candidates retain their provider key. */
+    val productUuid: String? = null,
 )
 
 internal data class ReceiptCatalogMatch(

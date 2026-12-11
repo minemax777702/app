@@ -613,6 +613,37 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun stableUuidReferencesCoverCatalogListReceiptAndOutletWithoutRewritingLegacyKeys() = runBlocking {
+        val dao = dbA.shoppingDao()
+        val remote = com.mok.buylist.data.MagnitProduct(
+            "1000334343", "Молоко 350 г", 13999L, null, false, "", 8,
+            outletId = "992105", observedAt = 100L)
+        val saved = a.saveMagnitProduct(remote)!!
+        assertEquals(null, a.saveStoreProduct(saved.storeId, saved.key, 14000L))
+        assertTrue(a.addCustomToList(saved.custom!!, plannedStoreId = saved.storeId))
+        val options = a.receiptCatalogOptions("Магнит", "")
+        val option = options.single { it.key == saved.key }
+        val uuid = checkNotNull(option.productUuid)
+        val document = com.mok.buylist.data.ReceiptDocument(
+            "123", "456", "789", "2026-12-01T10:00:00", "Магнит", 13999L,
+            listOf(com.mok.buylist.data.ReceiptLine("Молоко 350 г", 0,
+                java.math.BigDecimal.ONE, 13999L, 13999L))
+        )
+        a.createArchiveFromReceipt(document, "Магнит", emptyMap(), mapOf(0 to "uuid:$uuid"))
+        val rows = dao.getCatalogReferences()
+        assertTrue(rows.any { it.ownerType == "item" && it.resolvedUuid == uuid })
+        assertTrue(rows.any { it.ownerType == "purchase" && it.resolvedUuid == uuid })
+        assertTrue(rows.any { it.ownerType == "receipt-link" && it.resolvedUuid == uuid })
+        assertTrue(rows.any { it.ownerType == "store-product" && it.role == "manual-price" && it.resolvedUuid == uuid })
+        assertTrue(rows.any { it.ownerType == "outlet-price" && it.resolvedUuid == uuid })
+        assertEquals(saved.key, dao.getPurchaseProjection().single().legacyProductKey)
+        assertEquals(saved.custom!!.id, a.exportSnapshot().items.single().customProductId)
+        assertEquals(saved.key, dao.findCatalogIdentityByUuid(uuid)!!.legacyKey)
+        a.refreshArchitectureProjection()
+        assertEquals(rows, dao.getCatalogReferences())
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(

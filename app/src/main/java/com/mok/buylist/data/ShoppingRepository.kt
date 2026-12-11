@@ -1167,7 +1167,12 @@ class ShoppingRepository(
             val name = normalizeName(storeName)
             val storeIds = if (nameKeyOf(name) == nameKeyOf("Лента")) setOf(lentaStoreId())
                 else stores.filter { !it.deleted && it.nameKey == nameKeyOf(name) }.mapTo(hashSetOf()) { it.id } + stableStoreId(name)
-            receiptCatalogOptionsForStores(storeIds, address)
+            refreshArchitectureProjection()
+            val verified = dao.getCatalogReferences().filter { it.ownerType == "card" && it.status == "mapped" }
+                .associate { it.legacyKey to it.productUuid }
+            receiptCatalogOptionsForStores(storeIds, address).map { option ->
+                option.copy(productUuid = verified[option.key])
+            }
         }
 
     private suspend fun receiptCatalogOptionsForStores(storeIds: Set<String>, address: String): List<ReceiptCatalogOption> {
@@ -1217,8 +1222,20 @@ class ShoppingRepository(
         val options = receiptCatalogOptionsForStores(setOf(storeId), selectedLentaAddress())
         val line = ReceiptLine(name, if (weighted) 11 else 0, java.math.BigDecimal.ONE, price ?: -1, price ?: -1, code)
         val match = receiptCatalogMatch(line, options)
-        val chosen = if (selectedKey == RECEIPT_NEW_PRODUCT) null
-            else selectedKey ?: match.suggested
+        val chosen = when {
+            selectedKey == RECEIPT_NEW_PRODUCT -> null
+            selectedKey?.startsWith("uuid:") == true -> {
+                val uuid = selectedKey.removePrefix("uuid:")
+                val mapping = dao.findCatalogIdentityByUuid(uuid) ?: error("UUID товара больше недоступен")
+                // Recheck the live snapshot in the same import transaction.
+                // A competing mapping or invalid redirect must not resolve by guess.
+                val inventory = catalogUuidInventory(buildSnapshot(importLegacyReceipts = false), dao.getAllOutletPrices())
+                require(inventory.ids[mapping.legacyKey]?.toString() == uuid) { "Идентификатор товара изменился" }
+                require(mapping.legacyKey !in inventory.missingCards) { "Товар больше недоступен" }
+                mapping.legacyKey
+            }
+            else -> selectedKey ?: match.suggested
+        }
         if (chosen != null) {
             val redirects = currentCatalogRedirects()
             val key = redirects[chosen] ?: chosen

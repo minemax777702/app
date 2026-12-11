@@ -969,7 +969,8 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                         lenta.savePrepared(preparedLenta.getValue(lentaProduct.id))
                         resolved[index] = checkNotNull(option).key
                     } else {
-                        resolved[index] = option?.key ?: com.mok.buylist.data.RECEIPT_NEW_PRODUCT
+                        resolved[index] = option?.productUuid?.let { "uuid:$it" }
+                            ?: option?.key ?: com.mok.buylist.data.RECEIPT_NEW_PRODUCT
                     }
                 }
                 validatePlan()

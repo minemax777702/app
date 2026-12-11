@@ -18,6 +18,7 @@ class RoomMigrationTest {
     @Test fun simulatedV27PreservesPlannedStore() = checkUpgrade(27)
     @Test fun simulatedV28PreservesOutletObservations() = checkUpgrade(28)
     @Test fun simulatedV29PreservesIdentityReservationsAndJobs() = checkUpgrade(29)
+    @Test fun simulatedV30PreservesOutboxAndInvalidatesReferenceProjection() = checkUpgrade(30)
 
     @Test fun historicalVersionsPreserveListItem() {
         for (version in 1..23) {
@@ -39,7 +40,7 @@ class RoomMigrationTest {
                 val migrated = AppDatabase.create(context, name)
                 try {
                     val db = migrated.openHelper.writableDatabase
-                    assertEquals("Migration from v$version", 30, db.version)
+                    assertEquals("Migration from v$version", 31, db.version)
                     db.query("SELECT name,createdAt FROM items WHERE id='item-fixture'").use {
                         assertTrue("Item from v$version", it.moveToFirst())
                         assertEquals("Молоко", it.getString(0))
@@ -68,8 +69,8 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(30, db.version)
-                for (table in listOf("catalog_identity_map", "trip_projection", "purchase_projection", "fiscal_line_projection", "architecture_projection_issues", "normalization_jobs", "list_outbox_changes", "list_outbox_scope")) {
+                assertEquals(31, db.version)
+                for (table in listOf("catalog_identity_map", "trip_projection", "purchase_projection", "fiscal_line_projection", "architecture_projection_issues", "normalization_jobs", "list_outbox_changes", "list_outbox_scope", "catalog_references")) {
                     db.query("SELECT count(*) FROM $table").use {
                         assertTrue(it.moveToFirst())
                         assertEquals(0, it.getInt(0))
@@ -150,12 +151,20 @@ class RoomMigrationTest {
                     db.execSQL("INSERT INTO catalog_identity_map VALUES ('lenta:123','68722525-1885-3fb1-a66c-885e754eb23d')")
                     db.execSQL("INSERT INTO normalization_jobs VALUES ('fixture',1,61000,1000)")
                 }
+                // v30 reconstructed from v29; preserve an actual pending outbox row.
+                if (version >= 30) {
+                    db.execSQL("CREATE TABLE list_outbox_changes (sequence INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, entityType TEXT NOT NULL, entityKey TEXT NOT NULL, operation TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE list_outbox_scope (id INTEGER NOT NULL PRIMARY KEY, accountId TEXT NOT NULL, listId TEXT NOT NULL, acknowledgedRevision INTEGER NOT NULL, acknowledgedSequence INTEGER NOT NULL)")
+                    db.execSQL("INSERT INTO list_outbox_changes VALUES (5,'items','item-fixture','upsert')")
+                    db.execSQL("INSERT INTO list_outbox_scope VALUES (1,'account-fixture','list-fixture',2,4)")
+                    db.execSQL("INSERT INTO architecture_projection_state VALUES (1,0)")
+                }
                 db.version = version
             }
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(30, db.version)
+                assertEquals(31, db.version)
                 db.query("SELECT plannedStoreId,plannedStoreAt FROM items WHERE id='item-fixture'").use {
                     assertTrue(it.moveToFirst())
                     assertEquals(if (version >= 27) "store-fixture" else "", it.getString(0))
@@ -217,10 +226,22 @@ class RoomMigrationTest {
                     }
                 }
                 db.query("SELECT count(*) FROM list_outbox_changes").use {
-                    assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0))
+                    assertTrue(it.moveToFirst()); assertEquals(if (version >= 30) 1 else 0, it.getInt(0))
                 }
                 db.query("SELECT count(*) FROM list_outbox_scope").use {
+                    assertTrue(it.moveToFirst()); assertEquals(if (version >= 30) 1 else 0, it.getInt(0))
+                }
+                db.query("SELECT count(*) FROM catalog_references").use {
                     assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0))
+                }
+                if (version >= 30) {
+                    db.query("SELECT dirty FROM architecture_projection_state WHERE id=1").use {
+                        assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0))
+                    }
+                    db.query("SELECT sequence,entityKey FROM list_outbox_changes").use {
+                        assertTrue(it.moveToFirst()); assertEquals(5L, it.getLong(0))
+                        assertEquals("item-fixture", it.getString(1))
+                    }
                 }
                 if (version >= 29) {
                     db.query("SELECT productUuid FROM catalog_identity_map WHERE legacyKey='lenta:123'").use {

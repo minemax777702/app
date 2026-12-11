@@ -69,7 +69,8 @@ internal class ArchitectureProjection(private val db: AppDatabase) {
         val source = snapshot()
         val archives = dao.getArchives()
         val receipts = dao.getReceipts()
-        val inventory = catalogUuidInventory(source, dao.getAllOutletPrices())
+        val observations = dao.getAllOutletPrices()
+        val inventory = catalogUuidInventory(source, observations)
         val history = purchaseHistoryInventory(archives, receipts, dao.getReceiptLinks())
         val issues = sortedSetOf<String>()
         issues.addAll(history.issues)
@@ -148,6 +149,8 @@ internal class ArchitectureProjection(private val db: AppDatabase) {
                 }
             }
         }
+        val references = materializeCatalogReferences(source, dao.getAllItems(), purchases, observations, inventory, verified)
+        val referenceDelta = snapshotRowDelta(dao.getCatalogReferences(), references) { Triple(it.ownerType, it.ownerKey, it.role) }
         val tripDelta = snapshotRowDelta(dao.getTripProjection(), trips) { it.uid }
         val purchaseDelta = snapshotRowDelta(dao.getPurchaseProjection(), purchases) { Triple(it.archiveUid, it.kind, it.lineIndex) }
         val fiscalDelta = snapshotRowDelta(dao.getFiscalLineProjection(), fiscalLines) { it.receiptKey to it.lineIndex }
@@ -161,6 +164,8 @@ internal class ArchitectureProjection(private val db: AppDatabase) {
         dao.insertPurchaseProjection(purchaseDelta.changed)
         dao.insertFiscalLineProjection(fiscalDelta.changed)
         dao.insertArchitectureIssues(issueDelta.changed)
+        dao.deleteCatalogReferences(referenceDelta.removed)
+        dao.upsertCatalogReferences(referenceDelta.changed)
         dao.setArchitectureProjectionState(ArchitectureProjectionState(dirty = false))
     }
 }
