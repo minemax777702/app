@@ -16,18 +16,18 @@ internal class CatalogBarcodeIndex(
         custom.filterNot { it.deleted }.forEach { product ->
             val rows = customRows[product.id].orEmpty()
             put(customKey(product.id), buildSet {
-                rows.filterNot { it.deleted }.forEach { add(it.code) }
-                if (rows.none { it.deleted && it.code == product.barcode }) add(product.barcode)
-            }.filter(::validProductBarcode).toSet())
+                addAll(activeCatalogCodes(product.barcode, rows.map { CatalogCodeClaim(it.code, it.updatedAt, it.deleted) }))
+            })
         }
         lenta.forEach { product ->
             val rows = lentaRows[product.id].orEmpty()
             put("lenta:${product.id}", buildSet {
-                rows.filterNot { it.deleted }.forEach { add(it.code) }
-                if (rows.none { it.deleted && it.code == product.ean }) add(product.ean)
-            }.filter(::validProductBarcode).toSet())
+                addAll(activeCatalogCodes(product.ean, rows.map { CatalogCodeClaim(it.code, it.updatedAt, it.deleted) }))
+            })
         }
     }
+
+    fun codes(productKey: String): Set<String> = codesByKey[productKey].orEmpty()
 
     fun exact(code: String): List<String> = if (!validProductBarcode(code)) emptyList()
         else codesByKey.filterValues { codes -> codes.any { barcodeMatches(it, code) } }.keys.sorted()
@@ -40,4 +40,21 @@ internal class CatalogBarcodeIndex(
 internal fun uniqueBarcodeProductKey(matches: List<String>, identities: Map<String, String>): String? {
     val canonical = matches.map { identities[it] ?: it }.distinct()
     return canonical.singleOrNull()
+}
+
+/** Canonicalize equivalent GTIN representations for tombstones and ownership.
+ * Keep original visible code strings; the latest explicit claim wins.
+ * At identical revisions deletion wins. A primary field alone cannot undo a tombstone.
+ */
+internal data class CatalogCodeClaim(val code: String, val updatedAt: Long, val deleted: Boolean)
+
+internal fun activeCatalogCodes(primary: String, claims: List<CatalogCodeClaim>): Set<String> {
+    fun canonical(raw: String): String? = raw.trim().takeIf(::validProductBarcode)?.padStart(14, '0')
+    val revisions = claims.mapNotNull { claim -> canonical(claim.code)?.let { it to claim } }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { (_, rows) -> rows.maxWith(compareBy<CatalogCodeClaim> { it.updatedAt }.thenBy { it.deleted }.thenBy { it.code }) }
+    return buildSet {
+        revisions.values.filterNot { it.deleted }.forEach { add(it.code.trim()) }
+        canonical(primary)?.let { key -> if (key !in revisions) add(primary.trim()) }
+    }
 }

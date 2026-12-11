@@ -39,21 +39,8 @@ internal fun sharedCatalogIdentities(
         val gtin = globalCode(code) ?: return
         associations.getOrPut(gtin) { sortedSetOf() }.add(node)
     }
-    val deletedLentaCodes = lentaBarcodes.filter { it.deleted }
-        .mapNotNull { row -> globalCode(row.code)?.let { row.productId to it } }.toSet()
-    lenta.forEach { product ->
-        val gtin = globalCode(product.ean)
-        if (gtin != null && (product.id to gtin) !in deletedLentaCodes) assign(product.ean, "lenta:${product.id}")
-    }
-    lentaBarcodes.filterNot { it.deleted }.forEach { assign(it.code, "lenta:${it.productId}") }
-
-    val deletedOwnCodes = customBarcodes.filter { it.deleted }
-        .mapNotNull { row -> globalCode(row.code)?.let { row.productId to it } }.toSet()
-    custom.filterNot { it.deleted }.forEach { product ->
-        val gtin = globalCode(product.barcode)
-        if (gtin != null && (product.id to gtin) !in deletedOwnCodes) assign(product.barcode, "custom:${product.id}")
-    }
-    customBarcodes.filterNot { it.deleted }.forEach { assign(it.code, "custom:${it.productId}") }
+    val index = CatalogBarcodeIndex(custom, lenta, customBarcodes, lentaBarcodes)
+    nodes.forEach { node -> index.codes(node).forEach { code -> assign(code, node) } }
 
     // Build complete connected components before deciding identity. Greedy
     // union can otherwise assign a chain of ambiguous claims to whichever

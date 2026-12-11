@@ -163,6 +163,35 @@ class ReceiptCatalogMatchingTest {
         assertFalse(match.allowCreate)
     }
 
+    @Test fun resolverCachesProviderPagesAndNeverAutoSelectsIncompleteSearch() = kotlinx.coroutines.runBlocking {
+        val receipt = line("ЯБЛОКИ Гала 1кг")
+        val option = ReceiptCatalogOption("gala", "Яблоки Гала", true, 12999, official = true)
+        var calls = 0
+        val resolver = CatalogResolver(emptyList(), {
+            if (++calls == 1) null else listOf(option)
+        })
+        val first = resolver.resolve(receipt)
+        val count = calls
+        val repeated = resolver.resolve(receipt)
+        assertEquals(first, repeated)
+        assertEquals(count, calls)
+        assertTrue(first.lookupFailed)
+        assertNull(first.suggested)
+        assertNull(resolver.providerMatch(receipt).suggested)
+    }
+
+    @Test fun resolverPreservesOfflineConfirmedCardAndRejectsAmbiguousNormalization() = kotlinx.coroutines.runBlocking {
+        val receipt = line("Апельсины")
+        val card = ReceiptCatalogOption("a", "Апельсины", true, 12999, official = true)
+        val local = CatalogResolver(listOf(card), { error("Local confirmed card must not request the network") })
+        assertEquals("a", local.resolve(receipt).suggested)
+        val ambiguous = CatalogResolver(emptyList(), { listOf(card, card.copy(key = "b", price = 9999)) })
+        val match = ambiguous.providerMatch(receipt)
+        assertEquals(2, match.options.size)
+        assertNull(match.suggested)
+        assertFalse(match.allowCreate)
+    }
+
     @Test fun aKnownBarcodeWithIncompatibleUnitBlocksNewCard() {
         val other = ReceiptCatalogOption("other", "Апельсины", false, 12999, codes = setOf("4607078115627"))
         val result = receiptCatalogMatch(line("Апельсины 1кг", code = "4607078115627"), listOf(other))

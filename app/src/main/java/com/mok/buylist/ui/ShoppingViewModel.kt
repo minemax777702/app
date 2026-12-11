@@ -321,11 +321,12 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         val settings = app.catalogSearchSettings.forAccount(account).value
         val address = lenta.address.value
         val line = com.mok.buylist.data.ReceiptLine(product.name, if (product.isWeighted) 11 else 0, java.math.BigDecimal.ONE, 0, 0, "")
-        val lookup = com.mok.buylist.data.lookupReceiptCatalog(line, searchBarcode = chain == "lenta") { query ->
+        val resolver = com.mok.buylist.data.CatalogResolver(emptyList(), { query ->
             searchReceiptStoreCatalog(query, chain == "lenta", chain == "magnit", address, settings.magnitStoreCode)
-        }
-        if (lookup.failed) return "Не удалось полностью проверить каталог"
-        val option = com.mok.buylist.data.receiptCatalogMatch(line, lookup.options).options.singleOrNull()
+        }, searchBarcode = chain == "lenta")
+        val match = resolver.providerMatch(line)
+        if (match.lookupFailed) return "Не удалось полностью проверить каталог"
+        val option = match.options.singleOrNull { it.key == match.suggested }
             ?: return "Товар не найден однозначно в каталоге"
         return actionMutex.withLock {
             if (app.lentaAddressSettings.current.value.account != account || lenta.address.value != address ||
@@ -908,25 +909,12 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         // the optional storefront search is hidden in the add-product screen.
         val useLenta = storeKey == nameKeyOf("Лента")
         val useMagnit = storeKey == nameKeyOf("Магнит")
-        val cache = mutableMapOf<String, List<com.mok.buylist.data.ReceiptCatalogOption>?>()
-        suspend fun searchAll(query: String): List<com.mok.buylist.data.ReceiptCatalogOption>? {
-            if (query in cache) return cache[query]
-            return searchReceiptStoreCatalog(query, useLenta, useMagnit, address, settings.magnitStoreCode)
-                .also { cache[query] = it }
-        }
-        val result = lines.map { line ->
-            val localMatch = com.mok.buylist.data.receiptCatalogMatch(line, local)
-            if ((!useLenta && !useMagnit) || !com.mok.buylist.data.shouldLookupReceiptCatalog(line, localMatch)) {
-                if (localMatch.options.isEmpty() && localMatch.allowCreate)
-                    com.mok.buylist.data.receiptCatalogReview(line, local)
-                else localMatch
-            } else {
-                val lookup = com.mok.buylist.data.lookupReceiptCatalog(line, searchBarcode = useLenta, search = ::searchAll)
-                val match = com.mok.buylist.data.receiptCatalogReview(line, local + lookup.options)
-                if (lookup.failed) match.copy(lookupFailed = true, suggested = null)
-                else match
-            }
-        }
+        val provider: (suspend (String) -> List<com.mok.buylist.data.ReceiptCatalogOption>?)? =
+            if (useLenta || useMagnit) { query ->
+                searchReceiptStoreCatalog(query, useLenta, useMagnit, address, settings.magnitStoreCode)
+            } else null
+        val resolver = com.mok.buylist.data.CatalogResolver(local, provider, searchBarcode = useLenta)
+        val result = lines.map { resolver.resolve(it) }
         check(lenta.address.value == address && app.lentaAddressSettings.current.value.account == selection &&
             app.catalogSearchSettings.forAccount(selection).value.magnitStoreCode == settings.magnitStoreCode) {
             "Магазин изменился. Повторите поиск."

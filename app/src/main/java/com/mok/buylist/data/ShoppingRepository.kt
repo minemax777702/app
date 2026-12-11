@@ -1175,6 +1175,7 @@ class ShoppingRepository(
         val lentaCodes = dao.getProductBarcodes()
         val redirects = currentCatalogRedirects()
         val identities = sharedCatalogIdentities(lenta, own, lentaCodes, ownCodes, redirects)
+        val barcodeIndex = CatalogBarcodeIndex(own, lenta, ownCodes, lentaCodes)
         val links = dao.getStoreProducts().filter { it.storeId in storeIds && !it.deleted }
             .groupBy { identities[it.productKey] ?: it.productKey }
         val magnitSelected = dao.getStores().any { it.id in storeIds && !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
@@ -1186,18 +1187,12 @@ class ShoppingRepository(
         fun linked(key: String) = (identities[key] ?: key) in links
         val rows = own.map { product ->
             val key = customKey(product.id)
-            val aliases = ownCodes.filter { it.productId == product.id }
-            val codes = (aliases.filterNot { it.deleted }.map { it.code } +
-                listOf(product.barcode).filter { code -> aliases.none { it.code == code && it.deleted } })
-                .filter(::validProductBarcode).toSet()
+            val codes = barcodeIndex.codes(key)
             ReceiptCatalogOption(key, product.name, product.isWeighted, price(key), codes,
                 storeLinked = linked(key), official = magnitSelected && magnitArticleForProduct(key, redirects) != null)
         } + lenta.map { product ->
             val key = "lenta:" + product.id
-            val aliases = lentaCodes.filter { it.productId == product.id }
-            val codes = (aliases.filterNot { it.deleted }.map { it.code } +
-                listOf(product.ean).filter { code -> aliases.none { it.code == code && it.deleted } })
-                .filter(::validProductBarcode).toSet()
+            val codes = barcodeIndex.codes(key)
             val offer = product.takeIf { lentaStoreId() in storeIds && address.isNotBlank() &&
                 it.address == address && it.channel == "locc" }?.price?.let(::parsePriceKopecks)
             ReceiptCatalogOption(key, product.name, product.isWeighted, price(key) ?: offer, codes,

@@ -42,11 +42,8 @@ internal class ListChangeOutbox(private val db: AppDatabase, private val account
     suspend fun enable() = db.withTransaction {
         require(accountId.isNotBlank() && listId.isNotBlank())
         val existing = dao.getListOutboxScope()
-        if (existing != null) {
-            scope()
-            return@withTransaction
-        }
-        dao.putListOutboxScope(ListOutboxScope(accountId = accountId, listId = listId))
+        if (existing != null) scope()
+        else dao.putListOutboxScope(ListOutboxScope(accountId = accountId, listId = listId))
         val sqlite = db.openHelper.writableDatabase
         // Every source table has a stable local key. Capture updates to both
         // identities if an old compatibility writer changes a primary key.
@@ -69,7 +66,7 @@ internal class ListChangeOutbox(private val db: AppDatabase, private val account
         }
         // Existing offline data predates the triggers. Keep a bootstrap marker
         // until its first complete snapshot is acknowledged.
-        dao.appendListOutboxChange(ListOutboxChange(entityType = "snapshot", entityKey = "bootstrap", operation = "upsert"))
+        if (existing == null) dao.appendListOutboxChange(ListOutboxChange(entityType = "snapshot", entityKey = "bootstrap", operation = "upsert"))
     }
 
     suspend fun capture(export: suspend () -> Snapshot): ListSyncEnvelope = db.withTransaction {
