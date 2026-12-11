@@ -180,7 +180,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
         }, storeProducts, stores
     ) { project, links, shops -> project(links, shops) }
         .distinctUntilChanged()
-        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
     private val priceInputs = combine(catalogIdentityInputs, lenta.address, magnitOffers) { input, address, offers ->
         Triple(input.first, address, input.second) to offers
     }

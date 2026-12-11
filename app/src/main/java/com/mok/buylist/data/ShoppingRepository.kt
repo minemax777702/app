@@ -1726,6 +1726,11 @@ class ShoppingRepository(
         catalogUuidInventory(buildSnapshot(importLegacyReceipts = false), dao.getAllOutletPrices())
     }
 
+    /** Preserve raw archive rows for reconciliation; decoded snapshot adapters can hide malformed trailing rows. */
+    internal suspend fun purchaseHistoryPreflight(): PurchaseHistoryInventory = db.withTransaction {
+        purchaseHistoryInventory(dao.getArchives(), dao.getReceipts(), dao.getReceiptLinks())
+    }
+
     private suspend fun buildSnapshot(importLegacyReceipts: Boolean = true): Snapshot {
         if (importLegacyReceipts) migrateLegacyReceipts()
         return Snapshot(

@@ -29,6 +29,13 @@ class CloudSyncObservationTest {
         assertFalse(state.shouldSignal(incoming.copy(items = incoming.items.reversed())))
     }
 
+    @Test fun acknowledgementAcceptsNonCanonicalOrderWithoutSpuriousSignal() {
+        val state = CloudSyncObservation()
+        val snapshot = Snapshot(items = listOf(item("Milk"), item("Bread")))
+        state.acknowledge(snapshot)
+        assertFalse(state.shouldSignal(snapshot.copy(items = snapshot.items.reversed())))
+    }
+
     @Test fun editsDuringUploadAreNotAcknowledgedByOlderResponse() {
         val state = CloudSyncObservation()
         val sent = Snapshot(items = listOf(item("Milk")))

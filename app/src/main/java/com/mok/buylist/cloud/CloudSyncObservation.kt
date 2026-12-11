@@ -14,7 +14,8 @@ internal class CloudSyncObservation {
     /** Принимать только реально подтверждённый сервером снимок. */
     @Synchronized
     fun acknowledge(snapshot: Snapshot) {
-        acknowledged = com.mok.buylist.sync.SharedCatalog.withoutOutletPrices(snapshot)
+        val clean = com.mok.buylist.sync.SharedCatalog.withoutOutletPrices(snapshot)
+        acknowledged = SyncMerge.merge(clean, clean)
     }
 
     @Synchronized

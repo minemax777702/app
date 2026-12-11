@@ -418,6 +418,24 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun receiptHistoryPreflightPreservesImportedFiscalFacts() = runBlocking {
+        val receipt = com.mok.buylist.data.ReceiptDocument(
+            "123", "456", "789", "2026-12-01T10:00:00", "Магнит", 13999L,
+            listOf(com.mok.buylist.data.ReceiptLine("Колбаса 350 г", 0,
+                java.math.BigDecimal.ONE, 13999L, 13999L))
+        )
+        a.createArchiveFromReceipt(receipt, "Магнит", emptyMap())
+        val before = a.exportSnapshot()
+        val inventory = a.purchaseHistoryPreflight()
+        assertTrue(inventory.issues.toString(), inventory.issues.isEmpty())
+        assertEquals(1, inventory.purchases.size)
+        assertEquals(java.math.BigInteger.valueOf(13999), inventory.paidKopecks)
+        assertEquals(1, inventory.receiptDigests.size)
+        assertEquals(inventory, a.purchaseHistoryPreflight())
+        assertEquals(before, a.exportSnapshot())
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(
