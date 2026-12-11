@@ -5,7 +5,7 @@ import androidx.room.PrimaryKey
 import androidx.room.withTransaction
 import com.mok.buylist.sync.Snapshot
 
-/** Durable sequence of changed private-list rows, scoped to one workspace DB.
+/** Durable sequence of changed list and catalog rows, scoped to one workspace DB.
  * Legacy full snapshots remain authoritative during the transition.
  */
 @Entity(tableName = "list_outbox_changes")
@@ -54,9 +54,26 @@ internal class ListChangeOutbox(private val db: AppDatabase, private val account
             "receipt_links" to "receiptKey || ':' || @.lineIndex",
             "tombstones" to "kind || ':' || @.target",
             "users" to "id",
+            "lenta_products" to "id",
+            "product_barcodes" to "productId || ':' || @.code",
+            "custom_products" to "id",
+            "stores" to "id",
+            "custom_product_barcodes" to "length(@.productId) || ':' || @.productId || @.code",
+            "store_products" to "length(@.storeId) || ':' || @.storeId || @.productKey",
         )
+        // Повторная установка безопасна. Для обновлённой версии очереди нужен
+        // один полный снимок: прежние изменения каталога могли не попасть в журнал.
+        val installed = sqlite.query("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'list_outbox_%'").use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+        val needsBootstrap = existing == null || keys.keys.any { table ->
+            listOf("insert", "update", "delete").any { "list_outbox_${table}_$it" !in installed }
+        }
         for ((table, key) in keys) {
-            fun rowKey(prefix: String) = "CAST($prefix.${key.replace("@", prefix)} AS TEXT)"
+            fun rowKey(prefix: String): String {
+                val expression = if (key.startsWith("length(")) key.replace("@", prefix) else "$prefix.${key.replace("@", prefix)}"
+                return "CAST($expression AS TEXT)"
+            }
             val oldKey = rowKey("OLD")
             val newKey = rowKey("NEW")
             val guard = "WHEN EXISTS(SELECT 1 FROM list_outbox_scope WHERE id=1)"
@@ -66,7 +83,7 @@ internal class ListChangeOutbox(private val db: AppDatabase, private val account
         }
         // Existing offline data predates the triggers. Keep a bootstrap marker
         // until its first complete snapshot is acknowledged.
-        if (existing == null) dao.appendListOutboxChange(ListOutboxChange(entityType = "snapshot", entityKey = "bootstrap", operation = "upsert"))
+        if (needsBootstrap) dao.appendListOutboxChange(ListOutboxChange(entityType = "snapshot", entityKey = "bootstrap", operation = "upsert"))
     }
 
     suspend fun capture(export: suspend () -> Snapshot): ListSyncEnvelope = db.withTransaction {
