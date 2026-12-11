@@ -314,9 +314,19 @@ begin
         then raise exception 'Legacy edit of generic expense failed'; end if;
     if (public.read_expenses('smoking',null,current_date)->>'total_kopecks')::bigint<>13000
         then raise exception 'Legacy update absent in ledger'; end if;
+    -- Separate the volatile mutation from the STABLE reader: SQL expression
+    -- evaluation order and statement snapshots are not a write/read barrier.
     if not public.delete_expense('smoking',{quote(mixed_expense)},2)
-        or (public.read_smoking_expenses(null,current_date)->>'count')::int<>0
+        then raise exception 'Generic delete failed'; end if;
+    legacy:=public.read_smoking_expenses(null,current_date);
+    ledger:=public.read_expenses('smoking',null,current_date);
+    if legacy->>'count' is distinct from ledger->>'count'
+        or legacy->>'total_kopecks' is distinct from ledger->>'total_kopecks'
+        or exists(select 1 from jsonb_array_elements(legacy->'entries') e where e->>'id'={quote(mixed_expense)})
+        or exists(select 1 from jsonb_array_elements(ledger->'entries') e where e->>'id'={quote(mixed_expense)})
         then raise exception 'Generic delete not reflected in legacy view'; end if;
+    if not public.delete_smoking_expense({quote(mixed_expense)},2)
+        then raise exception 'Legacy retry of generic deletion failed'; end if;
 end $expense_parity$;
 rollback;""")
 print("Expense ledger: mixed legacy and generic CRUD, stable IDs, revisions and totals verified")
