@@ -436,6 +436,24 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun cloudBackupCannotReplaceAuthenticatedProfile() = runBlocking {
+        a.addFixture("Чай")
+        b.addFixture("Кофе")
+        val owner = profileA.id
+        val cloud = ShoppingRepository(context, dbA, profileA, accountId = owner)
+        val backup = com.mok.buylist.sync.BackupContents(
+            profileB.id, "Борис", b.exportSnapshot())
+        val before = cloud.exportSnapshot()
+        val rejected = runCatching { cloud.restoreBackup(backup, asMe = true) }
+        assertTrue(rejected.isFailure)
+        assertEquals(owner, profileA.id)
+        assertEquals(before, cloud.exportSnapshot())
+        cloud.restoreBackup(backup, asMe = false)
+        assertEquals(owner, profileA.id)
+        assertEquals(setOf("Чай", "Кофе"), cloud.getItems().map { it.name }.toSet())
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(

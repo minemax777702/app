@@ -5,7 +5,6 @@ import androidx.glance.appwidget.updateAll
 import androidx.room.withTransaction
 import androidx.room.InvalidationTracker
 import android.util.Log
-import com.mok.buylist.lentaCatalog
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.mok.buylist.sync.BackupCodec
@@ -50,13 +49,18 @@ class ShoppingRepository(
     private val context: Context,
     private val db: AppDatabase,
     private val profile: UserProfile,
+    private val workspaceCatalog: LentaCatalog? = null,
+    private val accountId: String? = null,
 ) {
     private val dao = db.shoppingDao()
+    private val catalog: LentaCatalog
+        get() = workspaceCatalog ?: (context.applicationContext as com.mok.buylist.ShoppingApp).localCatalog
+    private fun selectedLentaAddress(): String = catalog.address.value
     internal fun observeLatestOutletPrices(provider: String, outletId: String): Flow<List<OutletPriceObservation>> =
         dao.observeLatestOutletPrices(provider, outletId)
     private fun selectedMagnitOutlet(): String {
         val app = context.applicationContext as com.mok.buylist.ShoppingApp
-        return app.catalogSearchSettings.forAccount(app.lentaAddressSettings.current.value.account).value.magnitStoreCode
+        return app.catalogSearchSettings.forAccount(accountId).value.magnitStoreCode
     }
     internal suspend fun pendingOutletPrices(limit: Int = 200): List<OutletPriceObservation> = dao.pendingOutletPrices(limit)
     internal suspend fun outletPrices(provider: String, outletId: String): List<OutletPriceObservation> =
@@ -195,7 +199,7 @@ class ShoppingRepository(
         if (storeId == lentaStoreId()) {
             lentaProducts.firstOrNull {
                 (aliases["lenta:${it.id}"] ?: "lenta:${it.id}") == canonical &&
-                    it.address == context.lentaCatalog.address.value && it.address.isNotBlank() && it.channel == "locc"
+                    it.address == selectedLentaAddress() && it.address.isNotBlank() && it.channel == "locc"
             }?.price?.let(::parsePriceKopecks)?.let { return it }
         }
         val receipts = dao.getBought().mapNotNull { decodePurchaseEvent(it.purchaseEvent) } +
@@ -776,7 +780,7 @@ class ShoppingRepository(
             val now = com.mok.buylist.sync.MutationClock.next()
             val store = activePurchaseStore(storeName ?: "Лента", now) ?: return@withTransaction null
             val storeId = store.id
-            val address = context.lentaCatalog.address.value
+            val address = selectedLentaAddress()
             val current = dao.getLentaProducts().firstOrNull { it.id == product.id }?.toProduct()?.takeIf {
                 address.isNotBlank() && it.address == address && it.channel == "locc"
             }
@@ -844,9 +848,9 @@ class ShoppingRepository(
             val item = dao.findById(id) ?: return@withTransaction false
             if (item.deleted) return@withTransaction false
             val now = com.mok.buylist.sync.MutationClock.next()
-            val catalog = context.lentaCatalog
+            val address = selectedLentaAddress()
             val product = dao.getLentaProducts().firstOrNull { it.id == item.productId }?.toProduct()?.takeIf {
-                catalog.address.value.isNotBlank() && it.address == catalog.address.value && it.channel == "locc"
+                address.isNotBlank() && it.address == address && it.channel == "locc"
             }
             val chosenStore = storeName ?: defaultPurchaseStore(item) ?: return@withTransaction false
             val normalizedStore = normalizeName(chosenStore).take(100)
@@ -1208,7 +1212,7 @@ class ShoppingRepository(
         val code = rawCode.trim()
         require(name.isNotBlank() && name.length <= MAX_CUSTOM_PRODUCT_NAME_LENGTH) { "Проверьте название товара" }
         require(code.isBlank() || validProductBarcode(code)) { "Некорректный штрихкод" }
-        val options = receiptCatalogOptionsForStores(setOf(storeId), context.lentaCatalog.address.value)
+        val options = receiptCatalogOptionsForStores(setOf(storeId), selectedLentaAddress())
         val line = ReceiptLine(name, if (weighted) 11 else 0, java.math.BigDecimal.ONE, price ?: -1, price ?: -1, code)
         val match = receiptCatalogMatch(line, options)
         val chosen = if (selectedKey == RECEIPT_NEW_PRODUCT) null
@@ -1599,7 +1603,7 @@ class ShoppingRepository(
                 savedLenta != null -> addProduct(savedLenta.toProduct(), count)
                 id != null -> {
                     val restored = LentaProduct(id, name, "", "", "", "", "", "", channel = "locc")
-                    context.lentaCatalog.save(restored)
+                    catalog.save(restored)
                     addProduct(restored, count)
                 }
                 else -> {
@@ -1644,7 +1648,7 @@ class ShoppingRepository(
         val uid = archiveUidOf(lastPurchaseAt, bought.map { it.nameKey })
         // Тот же список мог уже прийти от второго телефона: заводить вторую запись не нужно.
         if (dao.archiveIdByUid(uid) == null) {
-            val address = context.lentaCatalog.address.value
+            val address = selectedLentaAddress()
             val products = dao.getLentaProducts().associateBy { it.id }
             val remaining = if (allowRemaining) dao.getItems() else emptyList()
             val remainingSnapshots = remaining.map { item ->
@@ -1855,6 +1859,8 @@ class ShoppingRepository(
      */
     suspend fun restoreBackup(contents: BackupContents, asMe: Boolean): SyncSummary {
         val adopt = asMe && contents.ownerId.isNotEmpty() && contents.ownerId != profile.id
+        // A cloud profile is bound to the authenticated account, never the ID in a file.
+        require(!adopt || accountId == null) { "В облачном списке нельзя менять идентификатор аккаунта. Импортируйте копию без смены владельца." }
         if (!adopt) return applyRemote(contents.snapshot)
 
         val oldId = profile.id

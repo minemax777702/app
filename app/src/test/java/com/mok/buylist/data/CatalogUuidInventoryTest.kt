@@ -20,7 +20,7 @@ class CatalogUuidInventoryTest {
         assertEquals(UUID.fromString(magnit), first.ids[customKey(magnit)])
         assertNotEquals(first.ids[customKey(manual)], first.ids[customKey(magnit)])
         assertEquals(first, catalogUuidInventory(snapshot.copy(customProducts = snapshot.customProducts.reversed())))
-        assertEquals(candidateCatalogUuid("lenta:123"), candidateCatalogUuid("lenta:123"))
+        assertEquals(UUID.fromString("68722525-1885-3fb1-a66c-885e754eb23d"), candidateCatalogUuid("lenta:123"))
         assertNotEquals(candidateCatalogUuid("lenta:123"), candidateCatalogUuid("custom:$magnit"))
         assertNull(candidateCatalogUuid("lenta:0123"))
         assertTrue(first.readyForReferenceMigration)

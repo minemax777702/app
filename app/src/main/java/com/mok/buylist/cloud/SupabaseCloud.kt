@@ -1257,8 +1257,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val job = SupervisorJob(scope.coroutineContext[Job])
         val cacheScope = CoroutineScope(scope.coroutineContext + job)
         val profile = UserProfile(context, "profile-$namespace").apply { adopt(me.id, me.name) }
-        val repository = ShoppingRepository(context, db, profile)
         val catalog = LentaCatalog(context, db, cacheScope, lentaSettings, me.id)
+        val repository = ShoppingRepository(context, db, profile, catalog, me.id)
         val value = CloudWorkspace(namespace, me.id, list.id, db, profile, repository, catalog, job)
         try {
             // Pull before making a new list editable. Never treat a missing remote row as an empty list.
