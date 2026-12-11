@@ -786,11 +786,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private fun JsonObject.storeAliasRow() = com.mok.buylist.data.StoreAliasEntry(
         string("alias_key").orEmpty(), string("store_id").orEmpty(), flag("deleted"), string("updated_at").orEmpty())
 
-    /** Read the complete protected ledger; no REST row-limit or silent fallback. */
-    private suspend fun readCatalogRedirects(uid: String): List<com.mok.buylist.sync.SyncTomb> {
-        check(authenticated(uid))
-        val response = Json.parseToJsonElement(sessionRpc("read_catalog_redirects", expectedAccount = uid)).jsonArray
-        val rows = response.map { element ->
+    private val catalogRedirectReadMutex = Mutex()
+
+    private fun catalogRedirectCacheKey(uid: String): String = "catalog_redirect_ledger:$uid"
+
+    private fun decodeCatalogRedirects(payload: String): List<com.mok.buylist.sync.SyncTomb> =
+        Json.parseToJsonElement(payload).jsonArray.map { element ->
             val row = element.jsonObject
             com.mok.buylist.data.catalogRedirect(
                 requireNotNull(row.string("source_key")),
@@ -798,9 +799,26 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 row.getValue("at_ms").jsonPrimitive.long,
             )
         }
-        check(authenticated(uid))
-        return rows
-    }
+
+    private fun cachedCatalogRedirects(uid: String): List<com.mok.buylist.sync.SyncTomb> =
+        prefs.getString(catalogRedirectCacheKey(uid), null)?.let(::decodeCatalogRedirects).orEmpty()
+
+    /** Read the complete protected ledger; retain it across offline list switches and restarts. */
+    private suspend fun readCatalogRedirects(uid: String): List<com.mok.buylist.sync.SyncTomb> =
+        catalogRedirectReadMutex.withLock {
+            check(authenticated(uid))
+            val payload = sessionRpc("read_catalog_redirects", expectedAccount = uid)
+            val rows = decodeCatalogRedirects(payload)
+            check(authenticated(uid))
+            withContext(Dispatchers.IO) {
+                check(prefs.edit().putString(catalogRedirectCacheKey(uid), payload).commit())
+            }
+            rows
+        }
+
+    private suspend fun cachedCatalogProtection(uid: String): com.mok.buylist.sync.CatalogCardProtection =
+        (catalogMemory?.takeIf { it.first == uid }?.second ?: loadCatalogBaseline(uid))
+            ?.cardProtection ?: com.mok.buylist.sync.CatalogCardProtection()
 
     private suspend fun protectedCatalog(remote: CatalogRemote, uid: String): Snapshot =
         com.mok.buylist.data.withServerCatalogRedirects(remote.snapshot(), readCatalogRedirects(uid))
@@ -1298,8 +1316,10 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             ListProtocolGuard(prefs.getBoolean(listProtocolKey(me.id, list.id), false)))
         try {
             repository.listChangeOutbox(me.id, list.id).enable()
-            val metadata = accountCatalog.merge(me.id, listOf(repository.exportSharedCatalog()))
-            repository.applySharedCatalog(metadata)
+            val protection = cachedCatalogProtection(me.id)
+            val redirects = cachedCatalogRedirects(me.id)
+            val metadata = accountCatalog.merge(me.id, listOf(repository.exportSharedCatalog()), protection, redirects)
+            repository.applyProtectedSharedCatalog(metadata, protection, serverRedirects = redirects)
             // Pull before making a new list editable. Never treat a missing remote row as an empty list.
             if (!cachedOnly) sync(value)
             repository.exportSnapshot() // Advance the clock before permitting any local edit.
@@ -1351,8 +1371,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
      */
     private suspend fun mergeLocalCatalogs(uid: String) {
         val replicas = caches.values.filter { it.userId == uid && it.job.isActive }
-        val catalog = accountCatalog.merge(uid, replicas.map { it.repository.exportSharedCatalog() })
-        for (cache in replicas) cache.repository.applySharedCatalog(catalog)
+        val protection = cachedCatalogProtection(uid)
+        val redirects = cachedCatalogRedirects(uid)
+        val catalog = accountCatalog.merge(uid, replicas.map { it.repository.exportSharedCatalog() }, protection, redirects)
+        for (cache in replicas) {
+            cache.repository.applyProtectedSharedCatalog(catalog, protection, serverRedirects = redirects)
+        }
     }
 
     private fun decodeSnapshot(encoded: String): Snapshot =
