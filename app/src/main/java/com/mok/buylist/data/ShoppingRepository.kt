@@ -1796,12 +1796,19 @@ class ShoppingRepository(
 
     internal suspend fun applyProtectedSharedCatalog(
         remote: Snapshot, protection: com.mok.buylist.sync.CatalogCardProtection, onChange: () -> Unit = {},
+        serverRedirects: List<SyncTomb> = emptyList(),
     ) = db.withTransaction {
         val local = buildCatalogSnapshot()
         val cleanRemote = SharedCatalog.only(remote)
         com.mok.buylist.sync.MutationClock.observe(local)
         com.mok.buylist.sync.MutationClock.observe(cleanRemote)
-        val merged = enforceCatalogRedirects(protection.apply(SharedCatalog.merge(local, cleanRemote)))
+        // Серверное решение заменяет конфликтующие локальные маркеры до слияния,
+        // иначе устаревшая связь может заблокировать подтверждённое объединение.
+        val protectedLocal = withServerCatalogRedirects(local, serverRedirects)
+        val protectedRemote = withServerCatalogRedirects(cleanRemote, serverRedirects)
+        val merged = withServerCatalogRedirects(
+            enforceCatalogRedirects(protection.apply(SharedCatalog.merge(protectedLocal, protectedRemote))),
+            serverRedirects)
         if (merged != SharedCatalog.merge(local, local) || enforceCatalogRedirects(local) != local ||
             SharedCatalog.sanitizeLegacyResidue(local) != local) {
             onChange()
