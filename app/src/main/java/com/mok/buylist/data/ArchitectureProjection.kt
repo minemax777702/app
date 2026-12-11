@@ -60,6 +60,13 @@ internal class ArchitectureProjection(private val db: AppDatabase) {
 
     /** Source snapshot must be obtained inside this same Room transaction. */
     suspend fun refresh(snapshot: suspend () -> Snapshot) = db.withTransaction {
+        // Backfill the digest of the exact fiscal payload, including versions
+        // already superseded or detached. Only the digest column is mutable.
+        while (true) {
+            val pending = dao.pendingFiscalDigests(100)
+            if (pending.isEmpty()) break
+            for (row in pending) dao.setFiscalDigest(row.sequence, fiscalPayloadDigest(row.payload))
+        }
         val dirty = dao.architectureProjectionDirty()
         if (dirty == false) return@withTransaction
         if (dirty == null) {

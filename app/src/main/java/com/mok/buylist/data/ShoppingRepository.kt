@@ -1740,6 +1740,18 @@ class ShoppingRepository(
         ArchitectureProjection(db).refresh { buildSnapshot(importLegacyReceipts = false) }
 
     internal fun normalizationQueue(namespace: String) = ReceiptNormalizationQueue(context, namespace, db)
+    internal fun observeNormalizationEvidence() = dao.observeNormalizationEvidence()
+
+    /** A provider lookup may finish after a user edited or deleted its source.
+     * Store the evidence only for the exact still-eligible revision. */
+    internal suspend fun saveNormalizationEvidence(expected: CustomProduct,
+        evidence: NormalizationEvidence): Boolean = db.withTransaction {
+        if (receiptProviderChainForProduct(expected) != evidence.provider ||
+            evidence.sourceKey != customKey(expected.id) || evidence.sourceUpdatedAt != expected.updatedAt)
+            return@withTransaction false
+        dao.upsertNormalizationEvidence(evidence)
+        true
+    }
 
     internal fun listChangeOutbox(userId: String, listId: String): ListChangeOutbox {
         require(accountId == userId) { "List outbox must belong to the authenticated workspace" }

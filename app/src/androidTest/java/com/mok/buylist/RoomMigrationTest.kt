@@ -19,6 +19,7 @@ class RoomMigrationTest {
     @Test fun simulatedV28PreservesOutletObservations() = checkUpgrade(28)
     @Test fun simulatedV29PreservesIdentityReservationsAndJobs() = checkUpgrade(29)
     @Test fun simulatedV30PreservesOutboxAndInvalidatesReferenceProjection() = checkUpgrade(30)
+    @Test fun simulatedV31BackfillsExactHistoricalRows() = checkUpgrade(31)
 
     @Test fun historicalVersionsPreserveListItem() {
         for (version in 1..23) {
@@ -40,7 +41,7 @@ class RoomMigrationTest {
                 val migrated = AppDatabase.create(context, name)
                 try {
                     val db = migrated.openHelper.writableDatabase
-                    assertEquals("Migration from v$version", 31, db.version)
+                    assertEquals("Migration from v$version", 32, db.version)
                     db.query("SELECT name,createdAt FROM items WHERE id='item-fixture'").use {
                         assertTrue("Item from v$version", it.moveToFirst())
                         assertEquals("Молоко", it.getString(0))
@@ -69,8 +70,8 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(31, db.version)
-                for (table in listOf("catalog_identity_map", "trip_projection", "purchase_projection", "fiscal_line_projection", "architecture_projection_issues", "normalization_jobs", "list_outbox_changes", "list_outbox_scope", "catalog_references")) {
+                assertEquals(32, db.version)
+                for (table in listOf("catalog_identity_map", "trip_projection", "purchase_projection", "fiscal_line_projection", "architecture_projection_issues", "normalization_jobs", "list_outbox_changes", "list_outbox_scope", "catalog_references", "history_revisions", "normalization_evidence")) {
                     db.query("SELECT count(*) FROM $table").use {
                         assertTrue(it.moveToFirst())
                         assertEquals(0, it.getInt(0))
@@ -159,12 +160,19 @@ class RoomMigrationTest {
                     db.execSQL("INSERT INTO list_outbox_scope VALUES (1,'account-fixture','list-fixture',2,4)")
                     db.execSQL("INSERT INTO architecture_projection_state VALUES (1,0)")
                 }
+                // v31 reconstructed from v30 and migration 30→31.
+                if (version >= 31) {
+                    db.execSQL("CREATE TABLE catalog_references (ownerType TEXT NOT NULL, ownerKey TEXT NOT NULL, role TEXT NOT NULL, legacyKey TEXT, productUuid TEXT, resolvedUuid TEXT, status TEXT NOT NULL, PRIMARY KEY(ownerType,ownerKey,role), FOREIGN KEY(productUuid) REFERENCES catalog_identity_map(productUuid) ON UPDATE NO ACTION ON DELETE NO ACTION, FOREIGN KEY(resolvedUuid) REFERENCES catalog_identity_map(productUuid) ON UPDATE NO ACTION ON DELETE NO ACTION)")
+                    db.execSQL("CREATE INDEX index_catalog_references_productUuid ON catalog_references(productUuid)")
+                    db.execSQL("CREATE INDEX index_catalog_references_resolvedUuid ON catalog_references(resolvedUuid)")
+                    db.execSQL("CREATE INDEX index_catalog_references_legacyKey ON catalog_references(legacyKey)")
+                }
                 db.version = version
             }
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(31, db.version)
+                assertEquals(32, db.version)
                 db.query("SELECT plannedStoreId,plannedStoreAt FROM items WHERE id='item-fixture'").use {
                     assertTrue(it.moveToFirst())
                     assertEquals(if (version >= 27) "store-fixture" else "", it.getString(0))
@@ -233,6 +241,14 @@ class RoomMigrationTest {
                 }
                 db.query("SELECT count(*) FROM catalog_references").use {
                     assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0))
+                }
+                db.query("SELECT count(*) FROM history_revisions WHERE operation='baseline'").use {
+                    assertTrue(it.moveToFirst()); assertEquals(if (version >= 26) 3 else 1, it.getInt(0))
+                }
+                if (version >= 26) {
+                    db.query("SELECT payload FROM history_revisions WHERE entityType='receipt' AND entityKey='receipt-fixture'").use {
+                        assertTrue(it.moveToFirst()); assertEquals("{}", it.getString(0))
+                    }
                 }
                 if (version >= 30) {
                     db.query("SELECT dirty FROM architecture_projection_state WHERE id=1").use {

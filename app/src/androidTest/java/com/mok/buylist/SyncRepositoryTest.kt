@@ -669,6 +669,30 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun receiptAndArchiveHistoryRevisionsSurviveCorrectionDetachAndDelete() = runBlocking {
+        val document = com.mok.buylist.data.ReceiptDocument(
+            "123", "456", "789", "2026-12-01T10:00:00", "Магнит", 100,
+            listOf(com.mok.buylist.data.ReceiptLine("Молоко", 0, java.math.BigDecimal.ONE, 100, 100))
+        )
+        val result = a.createArchiveFromReceipt(document, "Магнит", emptyMap())
+        val dao = dbA.shoppingDao()
+        val archive = dao.getArchives().single()
+        val original = dao.getHistoryRevisions("receipt", document.key).single()
+        assertEquals(document.sanitizedJson(), original.payload)
+        assertEquals(com.mok.buylist.data.fiscalPayloadDigest(original.payload), original.fiscalDigest)
+        assertEquals(null, a.amendPurchase(checkNotNull(dao.getPurchaseProjection().single().eventId), 150L, "Магнит"))
+        assertTrue(dao.getHistoryRevisions("archive", archive.uid).map { it.payload }.distinct().size == 2)
+        assertTrue(a.detachReceipt(archive.uid, document.key))
+        val revisions = dao.getHistoryRevisions("receipt", document.key)
+        assertEquals(2, revisions.size)
+        assertEquals(original.fiscalDigest, revisions.last().fiscalDigest)
+        assertTrue(revisions.last().deleted)
+        a.deleteArchived(archive.id)
+        assertEquals("delete", dao.getHistoryRevisions("archive", archive.uid).last().operation)
+        assertEquals(original, dao.getHistoryRevisions("receipt", document.key).first())
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(

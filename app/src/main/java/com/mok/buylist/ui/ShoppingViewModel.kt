@@ -329,25 +329,59 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             searchReceiptStoreCatalog(query, chain == "lenta", chain == "magnit", address, settings.magnitStoreCode)
         }, searchBarcode = chain == "lenta")
         val match = resolver.providerMatch(line)
-        if (match.lookupFailed) return "Не удалось полностью проверить каталог"
+        val scope = if (chain == "lenta") address else settings.magnitStoreCode
+        if (scope.isBlank()) return "Выберите магазин"
+        fun contextMatches() = app.lentaAddressSettings.current.value.account == account &&
+            lenta.address.value == address && app.catalogSearchSettings.forAccount(account).value == settings &&
+            (workspace == null || workspace.job.isActive)
         val option = match.options.singleOrNull { it.key == match.suggested }
-            ?: return "Товар не найден однозначно в каталоге"
+        if (match.lookupFailed || option == null) {
+            if (contextMatches()) repository.saveNormalizationEvidence(product,
+                com.mok.buylist.data.normalizationEvidence(product, chain, scope, match,
+                    if (match.lookupFailed) "unavailable" else if (match.options.isEmpty()) "not-found" else "ambiguous"))
+            return if (match.lookupFailed) "Не удалось полностью проверить каталог" else "Товар не найден однозначно в каталоге"
+        }
+        // Provider details can require network access. Prepare them outside the
+        // mutation lock, then verify the context and commit evidence and card together.
+        val prepared = option.lenta?.let { lenta.prepareForSave(it) }
         return actionMutex.withLock {
             if (app.lentaAddressSettings.current.value.account != account || lenta.address.value != address ||
                 app.catalogSearchSettings.forAccount(account).value != settings ||
                 repository.receiptProviderChainForProduct(product) != chain)
                 return@withLock "Карточка или магазин изменились"
+            if (!contextMatches()) return@withLock "Карточка или магазин изменились"
             val magnit = option.magnit
-            val lentaProduct = option.lenta
-            if (magnit != null) {
-                val saved = repository.saveMagnitProduct(magnit) ?: return@withLock "Не удалось сохранить товар Магнита"
-                saved.custom?.let {
-                    if (magnit.image.isNotBlank()) CustomProductPreviews.setFromMagnit(app, it.id, magnit.image, workspaceNamespace)
+            var previewId: String? = null
+            val result = repository.commitArchiveMutation {
+                if (!contextMatches() || repository.receiptProviderChainForProduct(product) != chain)
+                    return@commitArchiveMutation "Карточка или магазин изменились"
+                val target = when {
+                    magnit != null -> {
+                        val saved = repository.saveMagnitProduct(magnit)
+                            ?: return@commitArchiveMutation "Не удалось сохранить товар Магнита"
+                        previewId = saved.custom?.id
+                        saved.key
+                    }
+                    prepared != null -> {
+                        if (prepared.isWeighted != product.isWeighted)
+                            return@commitArchiveMutation "Единица измерения товара изменилась"
+                        lenta.savePrepared(prepared)
+                        "lenta:${prepared.id}"
+                    }
+                    else -> return@commitArchiveMutation "Артикул не найден"
                 }
-            } else if (lentaProduct != null) {
-                lenta.save(lentaProduct)
-            } else return@withLock "Артикул не найден"
+                if (!contextMatches() || !repository.saveNormalizationEvidence(product,
+                        com.mok.buylist.data.normalizationEvidence(product, chain, scope, match, "confirmed", target)))
+                    return@commitArchiveMutation "Карточка или магазин изменились"
+                null
+            }
+            if (result != null) return@withLock result
             app.cloud.signal()
+            if (magnit != null && magnit.image.isNotBlank()) previewId?.let { id ->
+                try { CustomProductPreviews.setFromMagnit(app, id, magnit.image, workspaceNamespace) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { /* Evidence and card were already committed. */ }
+            }
             null
         }
     }

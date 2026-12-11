@@ -76,6 +76,19 @@ class ReceiptCatalogMatchingTest {
         assertEquals("grape", receiptCatalogMatch(receipt, lookup.options).suggested)
     }
 
+    @Test fun alternateWeightedQueryExposesCompetingProviderArticles() = kotlinx.coroutines.runBlocking {
+        val receipt = line("ЯБЛОКИ Гала 1кг")
+        val first = ReceiptCatalogOption("a", "Яблоки Гала", true, 12999, official = true)
+        val second = first.copy(key = "b", name = "Гала Яблоки")
+        var count = 0
+        val match = CatalogResolver(emptyList(), {
+            if (++count == 1) listOf(first) else listOf(second)
+        }).providerMatch(receipt)
+        assertTrue(count >= 2)
+        assertEquals(setOf("a", "b"), match.options.map { it.key }.toSet())
+        assertNull(match.suggested)
+    }
+
     @Test fun failedEarlierQueryKeepsFallbackCandidatesForManualReview() = kotlinx.coroutines.runBlocking {
         val receipt = line("ЯБЛОКИ Гала 1кг")
         val provider = ReceiptCatalogOption("gala", "Яблоки Гала", true, 12999, official = true)

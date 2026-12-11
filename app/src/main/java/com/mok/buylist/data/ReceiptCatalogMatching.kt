@@ -114,9 +114,13 @@ internal suspend fun lookupReceiptCatalog(
         completed = true
         page.forEach { options[it.key] = it }
         val exact = receiptCatalogMatch(line, options.values.toList())
-        if (exact.options.any { it.official }) {
-            // Search result pages are complete for this query. Preserve all
-            // exact matches, including ambiguity, rather than picking a price.
+        val official = exact.options.filter { it.official }
+        if (official.size > 1 || (official.size == 1 &&
+                (code != null && official.single().codes.any { barcodeMatches(it, code) } ||
+                    !line.weighted || queries.size == 1 || query != queries.first()))) {
+            // For a weighted name with alternate word orders, check at least
+            // one additional complete query before accepting a single result.
+            // A confirmed barcode or already ambiguous result needs no extra lookup.
             return ReceiptCatalogLookup(options.values.toList(), failed)
         }
     }
@@ -148,7 +152,8 @@ internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCata
             ?: rows.first()
         primary.copy(codes = rows.flatMap { it.codes }.toSet(),
             storeLinked = rows.any { it.storeLinked },
-            official = rows.any { it.official })
+            official = rows.any { it.official },
+            productUuid = rows.mapNotNull { it.productUuid }.distinct().singleOrNull())
     }
     val compatible = all.filter { it.weighted == line.weighted }
     val knownCode = code?.let { value -> all.filter { row -> row.codes.any { barcodeMatches(it, value) } } }.orEmpty()

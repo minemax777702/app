@@ -10,6 +10,19 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShoppingDao {
+    @Query("SELECT * FROM history_revisions WHERE entityType=:type AND entityKey=:key ORDER BY sequence")
+    suspend fun getHistoryRevisions(type: String, key: String): List<HistoryRevision>
+    @Query("SELECT * FROM history_revisions WHERE entityType='receipt' AND fiscalDigest IS NULL ORDER BY sequence LIMIT :limit")
+    suspend fun pendingFiscalDigests(limit: Int): List<HistoryRevision>
+    @Query("UPDATE history_revisions SET fiscalDigest=:digest WHERE sequence=:sequence AND fiscalDigest IS NULL")
+    suspend fun setFiscalDigest(sequence: Long, digest: String)
+    @Query("SELECT * FROM normalization_evidence WHERE jobKey=:key")
+    suspend fun getNormalizationEvidence(key: String): NormalizationEvidence?
+    @Query("SELECT * FROM normalization_evidence ORDER BY checkedAt DESC")
+    fun observeNormalizationEvidence(): Flow<List<NormalizationEvidence>>
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertNormalizationEvidence(row: NormalizationEvidence)
+
     @Query("SELECT * FROM catalog_references ORDER BY ownerType,ownerKey,role")
     suspend fun getCatalogReferences(): List<CatalogReferenceRow>
     @Insert(onConflict = OnConflictStrategy.REPLACE)
