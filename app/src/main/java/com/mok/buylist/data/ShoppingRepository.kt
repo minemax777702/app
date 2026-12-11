@@ -1941,31 +1941,44 @@ class ShoppingRepository(
     }
 
     /** Вызывать внутри транзакции: приводит таблицы к слитому состоянию, сохраняя локальные id. */
+    /** Materialize the exact already-merged state without churning unchanged rows.
+     * Deletions here are differences against the authoritative merged result,
+     * not against a partial network response.
+     */
     private suspend fun writeCatalog(merged: Snapshot) {
-        dao.clearProductBarcodes()
-        dao.clearLentaProducts()
-        dao.upsertLentaProducts(merged.products)
-        dao.insertProductBarcodes(merged.productBarcodes)
+        val lenta = snapshotRowDelta(dao.getLentaProducts(), merged.products) { it.id }
+        val codes = snapshotRowDelta(dao.getProductBarcodes(), merged.productBarcodes) { it.productId to it.code }
+        val custom = snapshotRowDelta(dao.getCustomProducts(), merged.customProducts) { it.id }
+        val stores = snapshotRowDelta(dao.getStores(), merged.stores) { it.id }
+        val ownCodes = snapshotRowDelta(dao.getCustomProductBarcodes(), merged.customProductBarcodes) { it.productId to it.code }
+        val links = snapshotRowDelta(dao.getStoreProducts(), merged.storeProducts) { it.storeId to it.productKey }
 
-        dao.clearCustomProducts()
-        dao.upsertCustomProducts(merged.customProducts)
-        dao.clearStores()
-        dao.upsertStores(merged.stores)
-        dao.clearCustomProductBarcodes()
-        dao.upsertCustomProductBarcodes(merged.customProductBarcodes)
-        dao.clearStoreProducts()
-        dao.upsertStoreProducts(merged.storeProducts)
+        dao.deleteStoreProductRows(links.removed)
+        dao.deleteCatalogBarcodeRows(codes.removed)
+        dao.deleteCustomBarcodeRows(ownCodes.removed)
+        dao.deleteCatalogProductRows(lenta.removed)
+        dao.deleteCustomProductRows(custom.removed)
+        dao.deleteStoreRows(stores.removed)
+        dao.upsertLentaProducts(lenta.changed)
+        dao.upsertCustomProducts(custom.changed)
+        dao.upsertStores(stores.changed)
+        dao.replaceCatalogBarcodeRows(codes.changed)
+        dao.upsertCustomProductBarcodes(ownCodes.changed)
+        dao.upsertStoreProducts(links.changed)
     }
 
     private suspend fun write(merged: Snapshot) {
-        dao.clearReceiptLinks()
-        dao.clearReceipts()
-        dao.upsertReceipts(merged.receipts)
-        dao.upsertReceiptLinks(merged.receiptLinks)
+        val receipts = snapshotRowDelta(dao.getReceipts(), merged.receipts) { it.key }
+        val links = snapshotRowDelta(dao.getReceiptLinks(), merged.receiptLinks) { it.receiptKey to it.lineIndex }
+        dao.deleteReceiptLinkRows(links.removed)
+        dao.deleteReceiptRows(receipts.removed)
+        dao.upsertReceipts(receipts.changed)
+        dao.upsertReceiptLinks(links.changed)
         writeCatalog(merged)
 
-        dao.clearUsers()
-        dao.insertUsers(merged.users.map { AppUser(it.id, it.name, it.at) })
+        val users = snapshotRowDelta(dao.getUsers(), merged.users.map { AppUser(it.id, it.name, it.at) }) { it.id }
+        dao.deleteUserRows(users.removed)
+        dao.insertUsers(users.changed)
 
         val existing = dao.getAllItems().associateBy { it.nameKey }
         val mergedKeys = HashSet<String>()
@@ -2026,11 +2039,11 @@ class ShoppingRepository(
             dao.deleteArchived(old.id)
         }
 
-        dao.clearTombstones()
-        dao.upsertTombstones(
-            // Preserve deletion markers for arbitrarily long offline periods.
-            merged.tombs.map { Tombstone(it.kind.code, it.key, it.at) },
-        )
+        // Preserve deletion markers for arbitrarily long offline periods.
+        val tombstones = snapshotRowDelta(dao.getTombstones(),
+            merged.tombs.map { Tombstone(it.kind.code, it.key, it.at) }) { it.kind to it.target }
+        dao.deleteTombstoneRows(tombstones.removed)
+        dao.upsertTombstones(tombstones.changed)
     }
 
     private suspend fun refreshWidget() = ShoppingWidget().updateAll(context)

@@ -670,6 +670,40 @@ end $list_read$;
 rollback;""")
 print("List V2: unchanged revision, new revision, private list isolation and RLS verified")
 
+
+# Replay-safe CAS: simulate a response lost after commit and a competing writer.
+sql(f"""begin;
+set local role authenticated;
+do $list_commit$
+declare reply jsonb; rev bigint := {full_list["revision"]}; original text := {quote(payload)};
+begin
+    perform set_config('request.jwt.claims',{member_claims},true);
+    reply := public.commit_list_snapshot_v2({quote(shared_list)},rev,original);
+    if reply is distinct from jsonb_build_object('status','committed','revision',rev+1)
+        then raise exception 'Initial CAS commit failed'; end if;
+    reply := public.commit_list_snapshot_v2({quote(shared_list)},rev,original);
+    if reply is distinct from jsonb_build_object('status','replayed','revision',rev+1)
+        then raise exception 'Lost-response replay advanced revision'; end if;
+    reply := public.commit_list_snapshot_v2({quote(shared_list)},rev,'different');
+    if reply is distinct from jsonb_build_object('status','conflict','revision',rev+1)
+        then raise exception 'Stale writer was not rejected'; end if;
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    reply := public.commit_list_snapshot_v2({quote(shared_list)},rev+1,'next');
+    if reply->>'status' <> 'committed' then raise exception 'Concurrent writer failed'; end if;
+    perform set_config('request.jwt.claims',{member_claims},true);
+    reply := public.commit_list_snapshot_v2({quote(shared_list)},rev,original);
+    if reply is distinct from jsonb_build_object('status','conflict','revision',rev+2)
+        then raise exception 'Obsolete replay accepted after a newer write'; end if;
+    begin
+        perform public.commit_list_snapshot_v2({quote(private_admin_list)},1,original);
+        raise exception 'Private list commit allowed';
+    exception when insufficient_privilege then null;
+    end;
+end $list_commit$;
+rollback;""")
+denied(lambda: catalog_rpc(inactive_token,"commit_list_snapshot_v2",dict(p_list_id=shared_list,p_expected_revision=full_list["revision"],p_payload=payload)))
+print("List CAS V2: lost-response replay, conflicts, private list isolation and RLS verified")
+
 # Verify revocation against real JWTs, rather than only an inactive profile.
 second_member=request("/auth/v1/token?grant_type=password",{"email":"member@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
 assert catalog_rpc(second_member,"buylist_session_valid",{}) is True
@@ -680,6 +714,7 @@ assert catalog_rpc(second_member,"buylist_session_valid",{}) is False
 denied(lambda: catalog_rpc(second_member,"read_catalog_rows_v2",v2_read))
 denied(lambda: catalog_rpc(second_member,"sync_catalog_outlet_prices_v2",dict(p_observations=[],p_scopes=[])))
 denied(lambda: catalog_rpc(second_member,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=full_list["revision"])))
+denied(lambda: catalog_rpc(second_member,"commit_list_snapshot_v2",dict(p_list_id=shared_list,p_expected_revision=full_list["revision"],p_payload=payload)))
 assert catalog_rpc(token,"buylist_revoke_sessions",dict(target=member,keep_current=False))>=1
 assert catalog_rpc(member_token,"buylist_session_valid",{}) is False
 denied(lambda: catalog_rpc(member_token,"read_catalog_rows_v2",v2_read))

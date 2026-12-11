@@ -82,6 +82,7 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     // permanently occupy the first page of the durable pending queue.
     var outletPendingOffset: Int = 0
     var conditionalListReadSupported: Boolean = true
+    var replaySafeListWriteSupported: Boolean = true
 }
 
 // PostgREST returns a JSON array even for one row. Avoid generic KType/reflection
@@ -1549,6 +1550,43 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP)))
     }
 
+    /** Replay-safe CAS. A lost response cannot advance a revision twice.
+     * The old direct update remains usable until the additive RPC is deployed.
+     */
+    private suspend fun commitListSnapshot(cache: CloudWorkspace, revision: Long, data: String): Boolean {
+        check(authenticated(cache.userId) && cache.job.isActive)
+        if (cache.replaySafeListWriteSupported) {
+            val reply = try {
+                Json.parseToJsonElement(sessionRpc("commit_list_snapshot_v2", buildJsonObject {
+                    put("p_list_id", cache.listId)
+                    put("p_expected_revision", revision)
+                    put("p_payload", data)
+                })).jsonObject
+            } catch (missing: SessionRpcException) {
+                if (missing.status != 404) throw missing
+                cache.replaySafeListWriteSupported = false
+                null
+            }
+            if (reply != null) {
+                check(authenticated(cache.userId) && cache.job.isActive)
+                val savedRevision = reply.getValue("revision").jsonPrimitive.long
+                return when (reply.string("status")) {
+                    "committed", "replayed" -> {
+                        check(savedRevision == revision + 1)
+                        true
+                    }
+                    "conflict" -> false
+                    else -> error("Unknown list commit response")
+                }
+            }
+        }
+        check(authenticated(cache.userId) && cache.job.isActive)
+        val saved = api().from("list_states").update(body = buildJsonObject {
+            put("revision", revision + 1); put("payload", data)
+        }) { select(); filter { eq("list_id", cache.listId); eq("revision", revision) } }.rows()
+        return saved.size == 1
+    }
+
     private suspend fun sync(cache: CloudWorkspace) {
         val outbox = cache.repository.listChangeOutbox(cache.userId, cache.listId)
         repeat(4) {
@@ -1578,10 +1616,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val data = Base64.encodeToString(SyncCodec.encode(outgoing), Base64.NO_WRAP)
             require(data.length <= 8388608)
             check(authenticated(cache.userId) && cache.job.isActive)
-            val saved = api().from("list_states").update(body = buildJsonObject {
-                put("revision", revision+1); put("payload", data)
-            }) { select(); filter { eq("list_id", cache.listId); eq("revision", revision) } }.rows()
-            if (saved.size == 1) {
+            if (commitListSnapshot(cache, revision, data)) {
                 // A failed request or a closed workspace leaves the outbox pending.
                 // Only the exact exported watermark is acknowledged, not later edits.
                 check(authenticated(cache.userId) && cache.job.isActive)

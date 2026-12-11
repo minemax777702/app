@@ -1,6 +1,7 @@
 package com.mok.buylist.data
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -9,6 +10,29 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShoppingDao {
+    @Delete
+    suspend fun deleteCatalogProductRows(rows: List<StoredLentaProduct>)
+    @Delete
+    suspend fun deleteCatalogBarcodeRows(rows: List<StoredProductBarcode>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun replaceCatalogBarcodeRows(rows: List<StoredProductBarcode>)
+    @Delete
+    suspend fun deleteCustomProductRows(rows: List<CustomProduct>)
+    @Delete
+    suspend fun deleteCustomBarcodeRows(rows: List<CustomProductBarcode>)
+    @Delete
+    suspend fun deleteStoreRows(rows: List<ShoppingStore>)
+    @Delete
+    suspend fun deleteStoreProductRows(rows: List<StoreProduct>)
+    @Delete
+    suspend fun deleteReceiptRows(rows: List<StoredReceipt>)
+    @Delete
+    suspend fun deleteReceiptLinkRows(rows: List<StoredReceiptLink>)
+    @Delete
+    suspend fun deleteUserRows(rows: List<AppUser>)
+    @Delete
+    suspend fun deleteTombstoneRows(rows: List<Tombstone>)
+
     @Query("SELECT * FROM list_outbox_scope WHERE id=1")
     suspend fun getListOutboxScope(): ListOutboxScope?
     @Insert(onConflict = OnConflictStrategy.REPLACE)

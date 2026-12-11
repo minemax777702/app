@@ -578,6 +578,27 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun unchangedRemoteSnapshotDoesNotChurnOutboxOrProjection() = runBlocking {
+        val cloud = ShoppingRepository(context, dbA, profileA, accountId = profileA.id)
+        val outbox = cloud.listChangeOutbox(profileA.id, "list-a")
+        outbox.enable()
+        val document = com.mok.buylist.data.ReceiptDocument(
+            "123", "456", "789", "2026-12-01T10:00:00", "Магнит", 100,
+            listOf(com.mok.buylist.data.ReceiptLine("Молоко", 0, java.math.BigDecimal.ONE, 100, 100))
+        )
+        cloud.createArchiveFromReceipt(document, "Магнит", emptyMap())
+        val envelope = outbox.capture { cloud.exportSnapshot() }
+        outbox.acknowledge(1, envelope.watermark)
+        val dao = dbA.shoppingDao()
+        val oldProjection = dao.getPurchaseProjection()
+        cloud.applyRemote(envelope.snapshot, preserveLocalOutletPrices = true)
+        assertTrue(dao.getListOutboxChanges().isEmpty())
+        assertEquals(false, dao.architectureProjectionDirty())
+        assertEquals(oldProjection, dao.getPurchaseProjection())
+        assertEquals(envelope.snapshot, cloud.exportSnapshot())
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(
