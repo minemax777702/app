@@ -81,6 +81,7 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     // Access only under refreshMutex. A rejected historical quote must not
     // permanently occupy the first page of the durable pending queue.
     var outletPendingOffset: Int = 0
+    var conditionalListReadSupported: Boolean = true
 }
 
 // PostgREST returns a JSON array even for one row. Avoid generic KType/reflection
@@ -1511,14 +1512,50 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         if (pending.size >= 200 && confirmed.isNotEmpty() && confirmed.size == pending.size) signal()
     }
 
+    private suspend fun readListSnapshot(cache: CloudWorkspace): RemoteListSnapshot {
+        check(authenticated(cache.userId) && cache.job.isActive)
+        val observation = cache.syncObservation
+        if (cache.conditionalListReadSupported) {
+            val reply = try {
+                Json.parseToJsonElement(sessionRpc("read_list_snapshot_v2", buildJsonObject {
+                    put("p_list_id", cache.listId)
+                    put("p_known_revision", observation.knownRemote()?.revision ?: -1L)
+                })).jsonObject
+            } catch (missing: SessionRpcException) {
+                if (missing.status != 404) throw missing
+                cache.conditionalListReadSupported = false
+                null
+            }
+            if (reply != null) {
+                check(authenticated(cache.userId) && cache.job.isActive)
+                val revision = reply.getValue("revision").jsonPrimitive.long
+                return when (reply.string("mode")) {
+                    "unchanged" -> observation.unchangedRemote(revision)
+                    "full" -> {
+                        val encoded = reply.getValue("payload").jsonPrimitive.content
+                        observation.rememberRemote(revision,
+                            if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP)))
+                    }
+                    else -> error("Unknown list snapshot response")
+                }
+            }
+        }
+        check(authenticated(cache.userId) && cache.job.isActive)
+        val row = api().from("list_states").select { filter { eq("list_id",cache.listId) } }.rows().single()
+        check(authenticated(cache.userId) && cache.job.isActive)
+        val revision = row.getValue("revision").jsonPrimitive.long
+        val encoded = row.string("payload").orEmpty()
+        return observation.rememberRemote(revision,
+            if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP)))
+    }
+
     private suspend fun sync(cache: CloudWorkspace) {
         val outbox = cache.repository.listChangeOutbox(cache.userId, cache.listId)
         repeat(4) {
             check(authenticated(cache.userId) && cache.job.isActive)
-            val row = api().from("list_states").select { filter { eq("list_id",cache.listId) } }.rows().single()
-            val revision = row.getValue("revision").jsonPrimitive.long
-            val encoded = row.string("payload").orEmpty()
-            val rawRemote = if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP))
+            val server = readListSnapshot(cache)
+            val revision = server.revision
+            val rawRemote = server.snapshot
             val remote = SharedCatalog.withoutOutletPrices(rawRemote)
             val local = SharedCatalog.withoutOutletPrices(cache.repository.exportSnapshot())
             val merged = SyncMerge.merge(local, remote)
@@ -1548,6 +1585,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 // A failed request or a closed workspace leaves the outbox pending.
                 // Only the exact exported watermark is acknowledged, not later edits.
                 check(authenticated(cache.userId) && cache.job.isActive)
+                cache.syncObservation.rememberRemote(revision + 1, outgoing)
                 outbox.acknowledge(revision + 1, envelope.watermark)
                 cache.syncObservation.acknowledge(outgoing)
                 return

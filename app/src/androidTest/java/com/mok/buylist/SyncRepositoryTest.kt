@@ -128,7 +128,7 @@ class SyncRepositoryTest {
         // Simulate the independent catalog outlet feed with a server-confirmed value.
         val localOffer = a.outletPrices("magnit", "992105").single()
         val serverOffer = localOffer.copy(priceKopecks = 11899L, synced = true)
-        a.applyOutletPrices(listOf(localOffer), listOf(serverOffer), "")
+        a.applyOutletPrices(listOf(serverOffer), listOf(serverOffer), "")
         b.applyOutletPrices(emptyList(), listOf(serverOffer), "")
         assertEquals(11899L, a.outletPrices("magnit", "992105").single().priceKopecks)
         assertEquals(11899L, b.outletPrices("magnit", "992105").single().priceKopecks)

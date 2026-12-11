@@ -644,6 +644,32 @@ rollback;""")
 denied(lambda: catalog_rpc(inactive_token,"sync_catalog_outlet_prices_v2",dict(p_observations=[],p_scopes=[])))
 print("Outlet V2: exact acknowledgement, rejected observations, first-writer rule, V1 and RLS verified")
 
+
+# Conditional list reads use the original RLS and do not disclose inaccessible
+# list IDs even if a caller already knows the current revision.
+private_admin_list=sql(f"select id from public.shopping_lists where owner_id='{admin}' and is_primary")
+shared_list=sql(f"select l.id from public.shopping_lists l join public.groups g on g.id=l.group_id where g.name='Семья' limit 1")
+assert private_admin_list and shared_list
+full_list=catalog_rpc(member_token,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=-1))
+assert full_list["mode"]=="full" and full_list["payload"]==payload
+assert catalog_rpc(member_token,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=full_list["revision"]))==dict(mode="unchanged",revision=full_list["revision"])
+denied(lambda: catalog_rpc(member_token,"read_list_snapshot_v2",dict(p_list_id=private_admin_list,p_known_revision=1)))
+denied(lambda: catalog_rpc(inactive_token,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=full_list["revision"])))
+sql(f"""begin;
+update public.list_states set revision=revision+1 where list_id={quote(shared_list)};
+set local role authenticated;
+do $list_read$
+declare reply jsonb;
+begin
+    perform set_config('request.jwt.claims',{member_claims},true);
+    reply := public.read_list_snapshot_v2({quote(shared_list)},{full_list["revision"]});
+    if reply->>'mode' <> 'full' or (reply->>'revision')::bigint <> {full_list["revision"]+1}
+        or reply->>'payload' is distinct from {quote(payload)}
+        then raise exception 'Changed revision not returned'; end if;
+end $list_read$;
+rollback;""")
+print("List V2: unchanged revision, new revision, private list isolation and RLS verified")
+
 # Verify revocation against real JWTs, rather than only an inactive profile.
 second_member=request("/auth/v1/token?grant_type=password",{"email":"member@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
 assert catalog_rpc(second_member,"buylist_session_valid",{}) is True
@@ -653,6 +679,7 @@ assert catalog_rpc(member_token,"buylist_session_valid",{}) is True
 assert catalog_rpc(second_member,"buylist_session_valid",{}) is False
 denied(lambda: catalog_rpc(second_member,"read_catalog_rows_v2",v2_read))
 denied(lambda: catalog_rpc(second_member,"sync_catalog_outlet_prices_v2",dict(p_observations=[],p_scopes=[])))
+denied(lambda: catalog_rpc(second_member,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=full_list["revision"])))
 assert catalog_rpc(token,"buylist_revoke_sessions",dict(target=member,keep_current=False))>=1
 assert catalog_rpc(member_token,"buylist_session_valid",{}) is False
 denied(lambda: catalog_rpc(member_token,"read_catalog_rows_v2",v2_read))

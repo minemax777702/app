@@ -12,6 +12,23 @@ class CloudSyncObservationTest {
     private fun item(name: String, at: Long = 1, quantity: Int = 1) =
         SyncItem(name, 1, at, false, "owner", quantity)
 
+    @Test fun unchangedRevisionReusesOnlyTheActualRemoteSnapshot() {
+        val state = CloudSyncObservation()
+        val remote = Snapshot(items = listOf(item("Milk")))
+        val edited = remote.copy(items = listOf(item("Milk", 2, 3)))
+        assertNull(state.knownRemote())
+        assertTrue(runCatching { state.unchangedRemote(1) }.isFailure)
+        state.rememberRemote(1, remote)
+        assertTrue(state.shouldSignal(edited))
+        assertEquals(remote, state.unchangedRemote(1).snapshot)
+        assertTrue(runCatching { state.unchangedRemote(2) }.isFailure)
+        state.rememberRemote(2, edited)
+        state.acknowledge(edited)
+        assertEquals(2L, state.knownRemote()!!.revision)
+        assertEquals(edited, state.unchangedRemote(2).snapshot)
+        assertFalse(state.shouldSignal(edited))
+    }
+
     @Test fun ownRoomInvalidationAfterAcknowledgementDoesNotSignal() {
         val state = CloudSyncObservation()
         val snapshot = Snapshot(items = listOf(item("Milk")))

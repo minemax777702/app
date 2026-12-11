@@ -68,7 +68,7 @@ class ShoppingRepository(
         latestOutletObservations(dao.getOutletPrices(provider, outletId), provider, outletId)
     internal suspend fun applyOutletPrices(confirmed: List<OutletPriceObservation>, remote: List<OutletPriceObservation>, address: String) = db.withTransaction {
         // Both inputs contain authoritative server rows, not optimistic uploads.
-        val rows = (confirmed + remote).distinctBy { it.observationKey() }
+        val rows = (remote + confirmed).distinctBy { it.observationKey() }
         if (rows.isNotEmpty()) dao.upsertOutletPrices(rows.map { it.copy(synced = true) })
         val latest = rows.filter { it.provider == "lenta" }
             .groupBy { it.outletId to it.productKey }
