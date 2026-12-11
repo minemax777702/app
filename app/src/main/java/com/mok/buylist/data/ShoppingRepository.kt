@@ -1692,7 +1692,17 @@ class ShoppingRepository(
     // --- Обмен между телефонами (QR) ---
 
     /** Всё, чем делимся со вторым телефоном, одним согласованным снимком. */
-    suspend fun exportSnapshot(): Snapshot = db.withTransaction { buildSnapshot().also { com.mok.buylist.sync.MutationClock.observe(it) } }
+    suspend fun exportSnapshot(): Snapshot = db.withTransaction {
+        buildSnapshot().also { snapshot ->
+            ArchitectureProjection(db).refresh { snapshot }
+            com.mok.buylist.sync.MutationClock.observe(snapshot)
+        }
+    }
+
+    internal suspend fun refreshArchitectureProjection() =
+        ArchitectureProjection(db).refresh { buildSnapshot(importLegacyReceipts = false) }
+
+    internal fun normalizationQueue(namespace: String) = ReceiptNormalizationQueue(context, namespace, db)
 
     private suspend fun buildCatalogSnapshot(): Snapshot = Snapshot(
         products = dao.getLentaProducts(),

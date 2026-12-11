@@ -1,0 +1,161 @@
+package com.mok.buylist.data
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.withTransaction
+import com.mok.buylist.sync.Snapshot
+
+/** Permanent reservation: never recycle an identity when a card disappears. */
+@Entity(tableName = "catalog_identity_map", indices = [Index(value = ["productUuid"], unique = true)])
+data class CatalogIdentityMapping(@PrimaryKey val legacyKey: String, val productUuid: String)
+
+@Entity(tableName = "trip_projection")
+data class TripProjection(@PrimaryKey val uid: String, val completedAt: Long, val itemCount: Int,
+    val tripMillis: Long, val visits: Int)
+
+/** Preserve both legacy position and event ID; malformed or duplicate event IDs are not discarded. */
+@Entity(tableName = "purchase_projection", primaryKeys = ["archiveUid", "kind", "lineIndex"],
+    indices = [Index(value = ["eventId"]), Index(value = ["productUuid"])])
+data class PurchaseProjection(val archiveUid: String, val kind: String, val lineIndex: Int,
+    val eventId: String?, val legacyProductKey: String?, val productUuid: String?,
+    val name: String, val buyer: String, val storeId: String, val quantity: Int?,
+    val weightGrams: Int?, val unitPriceKopecks: Long?, val paidKopecks: Long?,
+    val boughtAt: Long?, val rawEvent: String)
+
+/** Fiscal source rows are not aggregated. groupedIndex bridges the legacy receipt-link index. */
+@Entity(tableName = "fiscal_line_projection", primaryKeys = ["receiptKey", "lineIndex"])
+data class FiscalLineProjection(val receiptKey: String, val lineIndex: Int, val groupedIndex: Int,
+    val name: String, val unit: Int, val quantity: String, val unitPriceKopecks: Long,
+    val sumKopecks: Long, val barcode: String)
+
+@Entity(tableName = "architecture_projection_issues")
+data class ArchitectureProjectionIssue(@PrimaryKey val issue: String)
+
+@Entity(tableName = "architecture_projection_state")
+data class ArchitectureProjectionState(@PrimaryKey val id: Int = 1, val dirty: Boolean = true)
+
+@Entity(tableName = "normalization_jobs", indices = [Index(value = ["nextAt"])])
+data class NormalizationJob(@PrimaryKey val jobKey: String, val failures: Int, val nextAt: Long,
+    val updatedAt: Long) {
+    internal fun attempt() = ReceiptNormalizationAttempt(failures, nextAt, updatedAt)
+}
+
+/** Rebuildable shadow tables. They must not be used for writes or totals until reconciliation.
+ * The persistent identity map is intentionally not cleared with the shadow rows.
+ */
+internal class ArchitectureProjection(private val db: AppDatabase) {
+    private val dao = db.shoppingDao()
+
+    private fun installDirtyTracking() {
+        val sqlite = db.openHelper.writableDatabase
+        for (table in listOf("items", "archived_lists", "archive_receipts", "receipt_links",
+            "lenta_products", "custom_products", "product_barcodes", "custom_product_barcodes",
+            "store_products", "stores", "tombstones", "outlet_price_observations")) {
+            for (operation in listOf("INSERT", "UPDATE", "DELETE")) {
+                sqlite.execSQL("CREATE TRIGGER IF NOT EXISTS architecture_dirty_${table}_${operation.lowercase(java.util.Locale.ROOT)} AFTER $operation ON $table BEGIN UPDATE architecture_projection_state SET dirty=1 WHERE id=1; END")
+            }
+        }
+    }
+
+    /** Source snapshot must be obtained inside this same Room transaction. */
+    suspend fun refresh(snapshot: suspend () -> Snapshot) = db.withTransaction {
+        val dirty = dao.architectureProjectionDirty()
+        if (dirty == false) return@withTransaction
+        if (dirty == null) {
+            dao.setArchitectureProjectionState(ArchitectureProjectionState())
+            installDirtyTracking()
+        }
+        val source = snapshot()
+        val archives = dao.getArchives()
+        val receipts = dao.getReceipts()
+        val inventory = catalogUuidInventory(source, dao.getAllOutletPrices())
+        val history = purchaseHistoryInventory(archives, receipts, dao.getReceiptLinks())
+        val issues = sortedSetOf<String>()
+        issues.addAll(history.issues)
+        issues.addAll(inventory.unresolvedReferences)
+        inventory.invalidKeys.forEach { issues.add("identity:invalid:$it") }
+        inventory.missingCards.forEach { issues.add("identity:missing:$it") }
+        inventory.collisions.values.flatten().forEach { issues.add("identity:collision:$it") }
+
+        val persisted = dao.getIdentityMappings().associateBy { it.legacyKey }.toMutableMap()
+        val occupied = persisted.values.associateBy { it.productUuid }.toMutableMap()
+        val additions = mutableListOf<CatalogIdentityMapping>()
+        val verified = mutableMapOf<String, String>()
+        for ((key, uuid) in inventory.ids.toSortedMap()) {
+            val value = uuid.toString()
+            val old = persisted[key]
+            val owner = occupied[value]
+            if ((old != null && old.productUuid != value) || (owner != null && owner.legacyKey != key)) {
+                issues.add("identity:reserved-conflict:$key")
+                continue
+            }
+            if (old == null) {
+                val row = CatalogIdentityMapping(key, value)
+                additions.add(row)
+                persisted[key] = row
+                occupied[value] = row
+            }
+            verified[key] = value
+        }
+        dao.insertIdentityMappings(additions)
+        val amounts = history.purchases.associateBy { it.archiveUid to it.index }
+        fun project(archive: ArchivedList, kind: String, index: Int, raw: String): PurchaseProjection {
+            val event = decodePurchaseEvent(raw)
+            val key = event?.let {
+                when {
+                    it.customProductId.isNotBlank() && it.productId != null -> null
+                    it.customProductId.isNotBlank() -> customKey(it.customProductId)
+                    it.productId != null -> "lenta:${it.productId}"
+                    else -> null
+                }
+            }
+            if (event == null) issues.add("purchase:${archive.uid}:$kind:$index:unreadable")
+            return PurchaseProjection(archive.uid, kind, index, event?.id, key, key?.let(verified::get),
+                event?.name ?: if (kind == "bought") archive.names.getOrNull(index).orEmpty() else "",
+                event?.buyer ?: if (kind == "bought") archive.buyerIds.getOrNull(index).orEmpty() else "",
+                event?.storeId.orEmpty(), event?.quantity ?: if (kind == "bought") archive.counts.getOrNull(index) else null,
+                event?.weightGrams, event?.unitPrice,
+                if (kind == "bought") amounts[archive.uid to index]?.paidKopecks else null,
+                event?.boughtAt, raw)
+        }
+        val trips = archives.map { TripProjection(it.uid, it.completedAt, it.itemCount, it.tripMillis, it.visits) }
+        val purchases = archives.flatMap { archive ->
+            val raw = if (archive.purchaseEvents.isEmpty()) emptyList() else archive.purchaseEvents.split('\n')
+            val bought = (0 until maxOf(archive.names.size, raw.size)).map { index ->
+                project(archive, "bought", index, raw.getOrNull(index).orEmpty())
+            }
+            val remainder = when {
+                archive.remainingEvents.startsWith("v1|") -> archive.remainingEvents.removePrefix("v1|")
+                    .split('\n').filter { it.isNotBlank() }.mapIndexed { index, event -> project(archive, "remaining", index, event) }
+                archive.remainingEvents.isNotBlank() -> listOf(project(archive, "remaining", 0, archive.remainingEvents))
+                else -> emptyList()
+            }
+            bought + remainder
+        }
+        val fiscalLines = receipts.flatMap { receipt ->
+            val document = runCatching { parseReceiptJson(receipt.json) }.getOrNull()
+            if (document == null || document.key != receipt.key) {
+                issues.add("receipt:${receipt.key}:unreadable-payload")
+                emptyList()
+            } else {
+                val groups = linkedMapOf<List<Any>, Int>()
+                document.lines.mapIndexed { index, line ->
+                    val group = listOf(receiptNameKey(line.name), line.unit, line.price, line.barcode)
+                    val grouped = groups.getOrPut(group) { groups.size }
+                    FiscalLineProjection(receipt.key, index, grouped, line.name, line.unit,
+                        line.amount.toPlainString(), line.price, line.sum, line.barcode)
+                }
+            }
+        }
+        dao.clearPurchaseProjection()
+        dao.clearTripProjection()
+        dao.clearFiscalLineProjection()
+        dao.clearArchitectureIssues()
+        dao.insertTripProjection(trips)
+        dao.insertPurchaseProjection(purchases)
+        dao.insertFiscalLineProjection(fiscalLines)
+        dao.insertArchitectureIssues(issues.map(::ArchitectureProjectionIssue))
+        dao.setArchitectureProjectionState(ArchitectureProjectionState(dirty = false))
+    }
+}

@@ -16,6 +16,7 @@ class RoomMigrationTest {
     @Test fun simulatedV25PreservesWeightedFlag() = checkUpgrade(25)
     @Test fun simulatedV26PreservesReceipts() = checkUpgrade(26)
     @Test fun simulatedV27PreservesPlannedStore() = checkUpgrade(27)
+    @Test fun simulatedV28PreservesOutletObservations() = checkUpgrade(28)
 
     @Test fun historicalVersionsPreserveListItem() {
         for (version in 1..23) {
@@ -37,7 +38,7 @@ class RoomMigrationTest {
                 val migrated = AppDatabase.create(context, name)
                 try {
                     val db = migrated.openHelper.writableDatabase
-                    assertEquals("Migration from v$version", 28, db.version)
+                    assertEquals("Migration from v$version", 29, db.version)
                     db.query("SELECT name,createdAt FROM items WHERE id='item-fixture'").use {
                         assertTrue("Item from v$version", it.moveToFirst())
                         assertEquals("Молоко", it.getString(0))
@@ -66,7 +67,13 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(28, db.version)
+                assertEquals(29, db.version)
+                for (table in listOf("catalog_identity_map", "trip_projection", "purchase_projection", "fiscal_line_projection", "architecture_projection_issues", "normalization_jobs")) {
+                    db.query("SELECT count(*) FROM $table").use {
+                        assertTrue(it.moveToFirst())
+                        assertEquals(0, it.getInt(0))
+                    }
+                }
                 db.query("SELECT count(*) FROM outlet_price_observations").use {
                     assertTrue(it.moveToFirst())
                     assertEquals(0, it.getInt(0))
@@ -119,12 +126,19 @@ class RoomMigrationTest {
                     db.execSQL("ALTER TABLE items ADD COLUMN plannedStoreAt INTEGER NOT NULL DEFAULT 0")
                     db.execSQL("UPDATE items SET plannedStoreId='store-fixture',plannedStoreAt=105")
                 }
+                // v28 reconstructed from v27 and migration 27→28, not a KSP export.
+                if (version >= 28) {
+                    db.execSQL("CREATE TABLE outlet_price_observations (provider TEXT NOT NULL, outletId TEXT NOT NULL, productKey TEXT NOT NULL, observedAt INTEGER NOT NULL, priceKopecks INTEGER NOT NULL, weighted INTEGER NOT NULL, priceType TEXT NOT NULL, synced INTEGER NOT NULL, PRIMARY KEY(provider,outletId,productKey,observedAt))")
+                    db.execSQL("CREATE INDEX index_outlet_price_observations_synced ON outlet_price_observations (synced)")
+                    db.execSQL("CREATE INDEX index_outlet_price_observations_provider_outletId_productKey ON outlet_price_observations (provider,outletId,productKey)")
+                    db.execSQL("INSERT INTO outlet_price_observations VALUES ('lenta','50','lenta:10',100,9999,1,'card',0)")
+                }
                 db.version = version
             }
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(28, db.version)
+                assertEquals(29, db.version)
                 db.query("SELECT plannedStoreId,plannedStoreAt FROM items WHERE id='item-fixture'").use {
                     assertTrue(it.moveToFirst())
                     assertEquals(if (version >= 27) "store-fixture" else "", it.getString(0))

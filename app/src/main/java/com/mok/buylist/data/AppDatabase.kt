@@ -22,8 +22,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         StoredReceipt::class,
         StoredReceiptLink::class,
         OutletPriceObservation::class,
+        CatalogIdentityMapping::class,
+        TripProjection::class,
+        PurchaseProjection::class,
+        FiscalLineProjection::class,
+        ArchitectureProjectionIssue::class,
+        ArchitectureProjectionState::class,
+        NormalizationJob::class,
     ],
-    version = 28,
+    version = 29,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun shoppingDao(): ShoppingDao
@@ -298,11 +305,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Additive migration. The existing tables remain the write authority.
+        private val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS catalog_identity_map (legacyKey TEXT NOT NULL PRIMARY KEY, productUuid TEXT NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_catalog_identity_map_productUuid ON catalog_identity_map (productUuid)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS trip_projection (uid TEXT NOT NULL PRIMARY KEY, completedAt INTEGER NOT NULL, itemCount INTEGER NOT NULL, tripMillis INTEGER NOT NULL, visits INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS purchase_projection (archiveUid TEXT NOT NULL, kind TEXT NOT NULL, lineIndex INTEGER NOT NULL, eventId TEXT, legacyProductKey TEXT, productUuid TEXT, name TEXT NOT NULL, buyer TEXT NOT NULL, storeId TEXT NOT NULL, quantity INTEGER, weightGrams INTEGER, unitPriceKopecks INTEGER, paidKopecks INTEGER, boughtAt INTEGER, rawEvent TEXT NOT NULL, PRIMARY KEY(archiveUid,kind,lineIndex))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_projection_eventId ON purchase_projection (eventId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_projection_productUuid ON purchase_projection (productUuid)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS fiscal_line_projection (receiptKey TEXT NOT NULL, lineIndex INTEGER NOT NULL, groupedIndex INTEGER NOT NULL, name TEXT NOT NULL, unit INTEGER NOT NULL, quantity TEXT NOT NULL, unitPriceKopecks INTEGER NOT NULL, sumKopecks INTEGER NOT NULL, barcode TEXT NOT NULL, PRIMARY KEY(receiptKey,lineIndex))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS architecture_projection_issues (issue TEXT NOT NULL PRIMARY KEY)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS architecture_projection_state (id INTEGER NOT NULL PRIMARY KEY, dirty INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS normalization_jobs (jobKey TEXT NOT NULL PRIMARY KEY, failures INTEGER NOT NULL, nextAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_normalization_jobs_nextAt ON normalization_jobs (nextAt)")
+            }
+        }
+
         fun create(context: Context, name: String = "shopping.db"): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, name)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-                    MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28,
+                    MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29,
                 )
                 .build()
     }

@@ -236,6 +236,7 @@ class ShoppingViewModel internal constructor(application: Application, workspace
                 if (local == null || local.name == "На телефоне") repository.saveProfile("Вы")
             }
             repository.claimLegacyData()
+            repository.refreshArchitectureProjection()
         }
     }
 
@@ -350,9 +351,10 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     // before contacting the provider, so restarting the app cannot reset backoff.
     init {
         viewModelScope.launch {
-            val queue = com.mok.buylist.data.ReceiptNormalizationQueue(app, workspaceNamespace)
+            val queue = repository.normalizationQueue(workspaceNamespace)
             while (true) {
                 try {
+                    queue.importLegacy()
                     val account = app.lentaAddressSettings.current.value.account
                     if (account == workspace?.userId && (workspace == null || workspace.job.isActive) &&
                         batchPriceRefresh.value?.running != true) {

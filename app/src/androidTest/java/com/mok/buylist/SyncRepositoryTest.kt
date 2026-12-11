@@ -480,6 +480,54 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun durableArchitectureProjectionPreservesFiscalRowsAndStableKeys() = runBlocking {
+        val document = com.mok.buylist.data.ReceiptDocument(
+            "123", "456", "789", "2026-12-01T10:00:00", "Магнит", 200,
+            listOf(com.mok.buylist.data.ReceiptLine("Молоко", 0, java.math.BigDecimal.ONE, 100, 100),
+                com.mok.buylist.data.ReceiptLine("Молоко", 0, java.math.BigDecimal.ONE, 100, 100))
+        )
+        a.createArchiveFromReceipt(document, "Магнит", emptyMap())
+        val before = a.exportSnapshot()
+        val dao = dbA.shoppingDao()
+        val purchases = dao.getPurchaseProjection()
+        val fiscal = dao.getFiscalLineProjection()
+        val identities = dao.getIdentityMappings()
+        assertEquals(1, dao.getTripProjection().size)
+        assertEquals(200L, purchases.single().paidKopecks)
+        assertEquals(2, fiscal.size)
+        assertTrue(fiscal.all { it.groupedIndex == 0 })
+        assertEquals(200L, fiscal.sumOf { it.sumKopecks })
+        assertTrue(identities.any { it.productUuid == purchases.single().productUuid })
+        assertEquals(false, dao.architectureProjectionDirty())
+        a.refreshArchitectureProjection()
+        assertEquals(purchases, dao.getPurchaseProjection())
+        assertEquals(before, a.exportSnapshot())
+        a.addFixture("Чай")
+        assertEquals(true, dao.architectureProjectionDirty())
+        a.refreshArchitectureProjection()
+        assertEquals(false, dao.architectureProjectionDirty())
+        assertTrue(dao.getIdentityMappings().containsAll(identities))
+    }
+
+    @Test
+    fun normalizationJobsAreTransactionalAndIsolated() = runBlocking {
+        val namespace = "test-normalization-" + java.util.UUID.randomUUID()
+        val queue = a.normalizationQueue(namespace)
+        val other = b.normalizationQueue(namespace + "-other")
+        queue.importLegacy()
+        assertTrue(queue.begin("candidate", 1000))
+        assertTrue(!queue.begin("candidate", 1001))
+        assertTrue(other.isDue("candidate", 1001))
+        val reopened = a.normalizationQueue(namespace)
+        assertTrue(!reopened.isDue("candidate", 1001))
+        assertTrue(reopened.isDue("candidate", 61000))
+        reopened.markCompleted("candidate", 61000)
+        assertTrue(!queue.isDue("candidate", 61001))
+        assertEquals(1, dbA.shoppingDao().getNormalizationJobs().size)
+        assertTrue(dbB.shoppingDao().getNormalizationJobs().isEmpty())
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(

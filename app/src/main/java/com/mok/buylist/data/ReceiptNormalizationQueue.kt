@@ -1,6 +1,7 @@
 package com.mok.buylist.data
 
 import android.content.Context
+import androidx.room.withTransaction
 import java.security.MessageDigest
 
 internal const val NORMALIZATION_MAX_RETRY_MS = 6L * 60 * 60 * 1000
@@ -40,34 +41,42 @@ internal data class ReceiptNormalizationAttempt(val failures: Int, val nextAt: L
     }
 }
 
-/** Transitional durable job ledger; separate from snapshots and catalog sync. */
-internal class ReceiptNormalizationQueue(context: Context, namespace: String) {
+/** Persistent per-workspace Room ledger. Legacy preferences are copied once,
+ * without overwriting an attempt already recorded in Room.
+ */
+internal class ReceiptNormalizationQueue(context: Context, namespace: String, private val db: AppDatabase) {
     private val prefs = context.getSharedPreferences("receipt-normalization-" + sha256(namespace), Context.MODE_PRIVATE)
+    private val dao = db.shoppingDao()
 
-    private fun read(key: String) = ReceiptNormalizationAttempt.decode(prefs.getString(key, null))
-
-    fun isDue(key: String, now: Long): Boolean = read(key)?.due(now) ?: true
-
-    fun begin(key: String, now: Long): Boolean = synchronized(prefs) {
-        val previous = read(key) ?: ReceiptNormalizationAttempt(0, now, now)
-        if (!previous.due(now)) return@synchronized false
-        prefs.edit().putString(key, previous.retry(now).encode()).commit()
+    suspend fun importLegacy() {
+        if (prefs.getBoolean("room-imported-v29", false)) return
+        val legacy = prefs.all
+        val rows = legacy.mapNotNull { (key, value) ->
+            ReceiptNormalizationAttempt.decode(value as? String)?.let { NormalizationJob(key, it.failures, it.nextAt, it.updatedAt) }
+        }
+        db.withTransaction { dao.importNormalizationJobs(rows) }
+        // Keep the old values available to a rollback reader.
+        check(prefs.edit().putBoolean("room-imported-v29", true).commit())
     }
 
-    fun markCompleted(key: String, now: Long) = synchronized(prefs) {
-        val previous = read(key) ?: ReceiptNormalizationAttempt(0, now, now)
-        prefs.edit().putString(key, previous.completed(now).encode()).commit()
+    suspend fun isDue(key: String, now: Long): Boolean =
+        dao.getNormalizationJob(key)?.attempt()?.due(now) ?: true
+
+    suspend fun begin(key: String, now: Long): Boolean = db.withTransaction {
+        val previous = dao.getNormalizationJob(key)?.attempt() ?: ReceiptNormalizationAttempt(0, now, now)
+        if (!previous.due(now)) return@withTransaction false
+        val next = previous.retry(now)
+        dao.upsertNormalizationJob(NormalizationJob(key, next.failures, next.nextAt, next.updatedAt))
+        true
     }
 
-    fun prune(now: Long) = synchronized(prefs) {
-        val expired = prefs.all.filter { (_, value) ->
-            val state = ReceiptNormalizationAttempt.decode(value as? String)
-            state == null || (now >= state.updatedAt && now - state.updatedAt > NORMALIZATION_RETENTION_MS)
-        }
-        if (expired.isNotEmpty()) {
-            val edit = prefs.edit()
-            expired.keys.forEach { edit.remove(it) }
-            edit.apply()
-        }
+    suspend fun markCompleted(key: String, now: Long) = db.withTransaction {
+        val previous = dao.getNormalizationJob(key)?.attempt() ?: ReceiptNormalizationAttempt(0, now, now)
+        val next = previous.completed(now)
+        dao.upsertNormalizationJob(NormalizationJob(key, next.failures, next.nextAt, next.updatedAt))
+    }
+
+    suspend fun prune(now: Long) = db.withTransaction {
+        dao.pruneNormalizationJobs(now - NORMALIZATION_RETENTION_MS, now)
     }
 }

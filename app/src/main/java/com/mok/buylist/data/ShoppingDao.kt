@@ -9,6 +9,54 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShoppingDao {
+    @Query("SELECT * FROM catalog_identity_map ORDER BY legacyKey")
+    suspend fun getIdentityMappings(): List<CatalogIdentityMapping>
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIdentityMappings(rows: List<CatalogIdentityMapping>)
+
+    @Query("SELECT * FROM trip_projection ORDER BY uid")
+    suspend fun getTripProjection(): List<TripProjection>
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTripProjection(rows: List<TripProjection>)
+    @Query("DELETE FROM trip_projection")
+    suspend fun clearTripProjection()
+
+    @Query("SELECT * FROM purchase_projection ORDER BY archiveUid,kind,lineIndex")
+    suspend fun getPurchaseProjection(): List<PurchaseProjection>
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPurchaseProjection(rows: List<PurchaseProjection>)
+    @Query("DELETE FROM purchase_projection")
+    suspend fun clearPurchaseProjection()
+
+    @Query("SELECT * FROM fiscal_line_projection ORDER BY receiptKey,lineIndex")
+    suspend fun getFiscalLineProjection(): List<FiscalLineProjection>
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertFiscalLineProjection(rows: List<FiscalLineProjection>)
+    @Query("DELETE FROM fiscal_line_projection")
+    suspend fun clearFiscalLineProjection()
+
+    @Query("SELECT * FROM architecture_projection_issues ORDER BY issue")
+    suspend fun getArchitectureIssues(): List<ArchitectureProjectionIssue>
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertArchitectureIssues(rows: List<ArchitectureProjectionIssue>)
+    @Query("DELETE FROM architecture_projection_issues")
+    suspend fun clearArchitectureIssues()
+    @Query("SELECT dirty FROM architecture_projection_state WHERE id=1")
+    suspend fun architectureProjectionDirty(): Boolean?
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun setArchitectureProjectionState(row: ArchitectureProjectionState)
+
+    @Query("SELECT * FROM normalization_jobs WHERE jobKey=:key")
+    suspend fun getNormalizationJob(key: String): NormalizationJob?
+    @Query("SELECT * FROM normalization_jobs")
+    suspend fun getNormalizationJobs(): List<NormalizationJob>
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun importNormalizationJobs(rows: List<NormalizationJob>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertNormalizationJob(row: NormalizationJob)
+    @Query("DELETE FROM normalization_jobs WHERE updatedAt < :cutoff AND updatedAt <= :now")
+    suspend fun pruneNormalizationJobs(cutoff: Long, now: Long)
+
     @Query("""
         SELECT observation.* FROM outlet_price_observations AS observation
         WHERE observation.provider = :provider AND observation.outletId = :outletId
