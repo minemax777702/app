@@ -1576,9 +1576,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private fun persistListProtocol(userId: String, listId: String, active: Boolean) {
         check(authenticated(userId)) { "Аккаунт изменился" }
         val key = listProtocolKey(userId, listId)
-        if (prefs.getBoolean(key, false) != active) {
-            check(prefs.edit().putBoolean(key, active).commit()) { "Не удалось сохранить протокол списка" }
-        }
+        check(prefs.edit().putBoolean(key, active).commit()) { "Не удалось сохранить протокол списка" }
     }
 
     private suspend fun readListSnapshot(cache: CloudWorkspace): RemoteListSnapshot {
@@ -1620,7 +1618,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                             return observation.rememberRemote(revision, snapshot)
                         }
                         "rows_unchanged" -> {
-                            check(known?.rows?.digest == reply.string("digest"))
+                            val base = checkNotNull(known?.rows)
+                            check(base.digest == reply.string("digest"))
                             return observation.unchangedRemote(revision)
                         }
                         "rows_full", "rows_delta" -> {
