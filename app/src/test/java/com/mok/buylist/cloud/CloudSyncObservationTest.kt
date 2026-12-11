@@ -103,6 +103,21 @@ class ListProtocolGuardTest {
         assertTrue(reopened.shouldProbe(0))
     }
 
+    @Test fun failedPersistenceIsRetriedAndSuccessfulReadsDoNotRewriteDisk() {
+        val guard = ListProtocolGuard()
+        var attempts = 0
+        assertTrue(runCatching {
+            guard.confirmedRows { attempts++; error("Disk unavailable") }
+        }.isFailure)
+        guard.confirmedRows { attempts++; assertTrue(it) }
+        guard.confirmedRows { attempts++ }
+        assertEquals(2, attempts)
+        guard.confirmedLegacy { attempts++; assertFalse(it) }
+        guard.confirmedLegacy { attempts++ }
+        assertEquals(3, attempts)
+        guard.requireLegacy()
+    }
+
     @Test fun failedPersistenceNeverEnablesLegacyWrites() {
         val guard = ListProtocolGuard()
         assertTrue(runCatching { guard.confirmedRows { error("Disk unavailable") } }.isFailure)
