@@ -400,9 +400,16 @@ jobs:
             fi
             sleep "$((attempt * 30))"
           done
-          test -s app/schemas/com.mok.buylist.data.AppDatabase/32.json
-          cp app/schemas/com.mok.buylist.data.AppDatabase/32.json room-migration-evidence/
+          version="$(sed -nE 's/^[[:space:]]*version = ([0-9]+),[[:space:]]*$/\1/p' app/src/main/java/com/mok/buylist/data/AppDatabase.kt)"
+          [[ "$version" =~ ^[0-9]+$ ]]
+          schema="app/schemas/com.mok.buylist.data.AppDatabase/$version.json"
+          test -s "$schema"
+          cp "$schema" room-migration-evidence/
           git rev-parse HEAD > room-migration-evidence/commit.txt
+          # Never accept a generated schema that was omitted from the commit or
+          # silently rewritten by KSP. Preserve the artifact even on failure.
+          git ls-files --error-unmatch "$schema"
+          git diff --exit-code HEAD -- app/schemas/
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
