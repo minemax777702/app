@@ -454,6 +454,32 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun parentDeletionRetiresOnlyItsMembershipsAndPreservesManualPrices() = runBlocking {
+        val dao = dbA.shoppingDao()
+        val remote = com.mok.buylist.data.MagnitProduct(
+            "1000334343", "Колбаса 350 г", 13999L, null, false, "", 8)
+        val saved = a.saveMagnitProduct(remote)!!
+        val other = a.createStore("Другой магазин")!!
+        assertEquals(null, a.saveStoreProduct(saved.storeId, saved.key, 10000))
+        assertEquals(null, a.saveStoreProduct(other.id, saved.key, 11000))
+        assertEquals(null, a.deleteStore(saved.storeId))
+        val retired = dao.getStoreProducts().single { it.storeId == saved.storeId && it.productKey == saved.key }
+        assertTrue(retired.deleted)
+        assertEquals(10000L, retired.priceKopecks)
+        assertTrue(!dao.getStoreProducts().single { it.storeId == other.id && it.productKey == saved.key }.deleted)
+        a.saveMagnitProduct(remote)
+        val restored = dao.getStoreProducts().single { it.storeId == saved.storeId && it.productKey == saved.key }
+        assertTrue(!restored.deleted)
+        assertEquals(10000L, restored.priceKopecks)
+        assertTrue(a.deleteCustomProduct(saved.custom!!.id))
+        assertTrue(dao.getStoreProducts().filter { it.productKey == saved.key }.all { it.deleted })
+        assertEquals(setOf(10000L, 11000L), dao.getStoreProducts().filter { it.productKey == saved.key }.map { it.priceKopecks }.toSet())
+        sync()
+        assertTrue(dbB.shoppingDao().getStoreProducts().filter { it.productKey == saved.key }.all { it.deleted })
+        assertEquals(2, dbB.shoppingDao().getStoreProducts().count { it.productKey == saved.key })
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(

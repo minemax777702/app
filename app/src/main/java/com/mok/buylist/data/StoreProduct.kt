@@ -38,3 +38,12 @@ internal fun linkForConfirmedPurchase(
         deleted = false,
     )
 }
+
+/** A parent deletion closes only active memberships of that exact identity.
+ * Price and legacy identifiers remain intact for history and explicit restore.
+ */
+internal fun retiredStoreMemberships(rows: List<StoreProduct>, at: Long,
+    matches: (StoreProduct) -> Boolean): List<StoreProduct> =
+    rows.filter { !it.deleted && matches(it) }.map {
+        it.copy(deleted = true, updatedAt = maxOf(at, it.updatedAt + 1))
+    }

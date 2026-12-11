@@ -111,9 +111,11 @@ class ShoppingRepository(
             ?: if (ensureStoreAvailable(id)) dao.getStores().firstOrNull { it.id == id && !it.deleted }
                 ?: return@withTransaction "Магазин не найден"
             else return@withTransaction "Магазин не найден"
-        // Keep name and UUID for archived purchase history and sync tombstones.
-        dao.upsertStore(store.copy(deleted = true,
-            updatedAt = maxOf(com.mok.buylist.sync.MutationClock.next(), store.updatedAt + 1)))
+        // Close only this store's memberships. Keep UUIDs and the last manual
+        // price for explicit restoration, historical purchases and sync.
+        val at = maxOf(com.mok.buylist.sync.MutationClock.next(), store.updatedAt + 1)
+        dao.upsertStore(store.copy(deleted = true, updatedAt = at))
+        dao.upsertStoreProducts(retiredStoreMemberships(dao.getStoreProducts(), at) { it.storeId == id })
         null
     }
 
@@ -286,8 +288,10 @@ class ShoppingRepository(
         // The source price belongs to this store, never to the generic estimate or Lenta.
         // A missing price is unknown; do not overwrite a known explicit price with it.
         val existingLink = dao.getStoreProducts().firstOrNull { it.storeId == store.id &&
-            it.productKey == saved.key && !it.deleted }
-        if (existingLink == null) saveStoreProduct(store.id, saved.key, null)?.let { error(it) }
+            it.productKey == saved.key }
+        if (existingLink?.deleted != false) {
+            linkForConfirmedPurchase(store.id, saved.key, now, existingLink)?.let { dao.upsertStoreProduct(it) }
+        }
         magnitOutletObservation(remote)?.let { dao.insertOutletPrice(it) }
         saved
     }
@@ -459,8 +463,9 @@ class ShoppingRepository(
     suspend fun deleteCustomProduct(id: String): Boolean = db.withTransaction {
         val row = dao.getCustomProducts().firstOrNull { it.id == id && !it.deleted }
             ?: return@withTransaction false
-        dao.upsertCustomProduct(row.copy(deleted = true,
-            updatedAt = maxOf(com.mok.buylist.sync.MutationClock.next(), row.updatedAt + 1)))
+        val at = maxOf(com.mok.buylist.sync.MutationClock.next(), row.updatedAt + 1)
+        dao.upsertCustomProduct(row.copy(deleted = true, updatedAt = at))
+        dao.upsertStoreProducts(retiredStoreMemberships(dao.getStoreProducts(), at) { it.productKey == customKey(id) })
         true
     }
 

@@ -188,9 +188,11 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
     suspend fun removeById(id: Long) {
         db.withTransaction {
             dao.findLentaProduct(id)?.let { com.mok.buylist.sync.MutationClock.observe(it.updatedAt) }
+            val at = com.mok.buylist.sync.MutationClock.next()
             dao.deleteLentaProduct(id)
             dao.deleteProductBarcodes(id)
-            dao.upsertTombstone(Tombstone(TombKind.PRODUCT.code, id.toString(), com.mok.buylist.sync.MutationClock.next()))
+            dao.upsertTombstone(Tombstone(TombKind.PRODUCT.code, id.toString(), at))
+            dao.upsertStoreProducts(retiredStoreMemberships(dao.getStoreProducts(), at) { it.productKey == "lenta:$id" })
         }
     }
 
