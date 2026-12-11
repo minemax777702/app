@@ -76,6 +76,17 @@ class ReceiptCatalogMatchingTest {
         assertEquals("grape", receiptCatalogMatch(receipt, lookup.options).suggested)
     }
 
+    @Test fun failedEarlierQueryKeepsFallbackCandidatesForManualReview() = kotlinx.coroutines.runBlocking {
+        val receipt = line("ЯБЛОКИ Гала 1кг")
+        val provider = ReceiptCatalogOption("gala", "Яблоки Гала", true, 12999, official = true)
+        var calls = 0
+        val lookup = lookupReceiptCatalog(receipt, false) {
+            if (++calls == 1) null else listOf(provider)
+        }
+        assertTrue(lookup.failed)
+        assertEquals(listOf(provider), lookup.options)
+    }
+
     @Test fun galaSearchFallsBackToCultivarWithoutConfusingPackOrSort() = kotlinx.coroutines.runBlocking {
         val receipt = line("ЯБЛОКИ Гала 1кг")
         val provider = ReceiptCatalogOption("gala", "Яблоки Гала", true, 12999, official = true)

@@ -386,9 +386,18 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleUiCapture :app:assembleUiCaptureAndroidTest -Pbuylist.roomMigrationCheck=true --build-cache
-          test -s app/schemas/com.mok.buylist.data.AppDatabase/28.json
           mkdir -p room-migration-evidence
+          # Retry only temporary Maven HTTP errors; compilation failures remain fatal.
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleUiCapture :app:assembleUiCaptureAndroidTest -Pbuylist.roomMigrationCheck=true --build-cache --no-configuration-cache 2>&1 | tee "room-migration-evidence/build-$attempt.log"; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'status code (429|502|503|504)' "room-migration-evidence/build-$attempt.log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 30))"
+          done
+          test -s app/schemas/com.mok.buylist.data.AppDatabase/28.json
           cp app/schemas/com.mok.buylist.data.AppDatabase/28.json room-migration-evidence/
           git rev-parse HEAD > room-migration-evidence/commit.txt
       - name: Enable KVM

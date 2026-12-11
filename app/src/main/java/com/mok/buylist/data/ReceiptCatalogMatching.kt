@@ -115,7 +115,7 @@ internal suspend fun lookupReceiptCatalog(
         if (exact.options.any { it.official }) {
             // Search result pages are complete for this query. Preserve all
             // exact matches, including ambiguity, rather than picking a price.
-            return ReceiptCatalogLookup(options.values.toList(), false)
+            return ReceiptCatalogLookup(options.values.toList(), failed)
         }
     }
     return ReceiptCatalogLookup(options.values.toList(), failed || !completed)
