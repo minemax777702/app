@@ -24,7 +24,7 @@ internal data class CatalogUuidInventory(
 internal fun candidateCatalogUuid(key: String): UUID? {
     if (key.startsWith("custom:")) {
         val value = key.removePrefix("custom:")
-        if (value.isBlank() || value != value.trim() || value.any { it.isISOControl() }) return null
+        if (value.isBlank() || value.any { it.isWhitespace() || it.isISOControl() }) return null
         val existing = runCatching { UUID.fromString(value) }.getOrNull()
         if (existing != null && existing.toString().equals(value, ignoreCase = true)) return existing
     } else if (key.startsWith("lenta:")) {
@@ -81,8 +81,8 @@ internal fun catalogUuidInventory(snapshot: Snapshot, observations: List<OutletP
     snapshot.tombs.filter { it.kind == TombKind.PRODUCT }.forEach { tomb ->
         if (tomb.key.startsWith("catalog-redirect:")) {
             val parts = tomb.key.removePrefix("catalog-redirect:").split('>')
-            if (parts.size == 2 && parts.all { it.startsWith("store:") }) return@forEach
             if (parts.size != 2 || parts[0] !in redirects) unresolved.add("redirect:${tomb.key}")
+            if (parts.size == 2 && parts.all { it.startsWith("store:") }) return@forEach
             if (parts.size == 2) {
                 historicalKeys.add(parts[0])
                 references.add(parts[1])
@@ -91,6 +91,8 @@ internal fun catalogUuidInventory(snapshot: Snapshot, observations: List<OutletP
             historicalKeys.add("lenta:${tomb.key}")
         } else if (tomb.key.startsWith("custom:") || tomb.key.startsWith("lenta:")) {
             historicalKeys.add(tomb.key)
+        } else {
+            unresolved.add("tombstone:${tomb.key}:unknown-product-key")
         }
     }
     val all = (cards + references + historicalKeys).toSortedSet()
