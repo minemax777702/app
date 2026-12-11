@@ -2,6 +2,7 @@ package com.mok.buylist.ui
 
 import com.mok.buylist.data.ArchivedList
 import com.mok.buylist.data.ShoppingItem
+import com.mok.buylist.data.PurchaseProjection
 import com.mok.buylist.data.decodePurchaseEvent
 import java.time.Instant
 import java.time.LocalDate
@@ -22,8 +23,15 @@ internal data class ExpensePurchase(
 internal data class ExpenseProduct(val key: String, val name: String, val trips: Int, val units: Long, val total: Long)
 
 /** Снимки архива и текущего похода объединяются по ID события, а не по названию. */
-internal fun expensePurchases(archive: List<ArchivedList>, bought: List<ShoppingItem>): List<ExpensePurchase> {
+internal fun expensePurchases(
+    archive: List<ArchivedList>,
+    bought: List<ShoppingItem>,
+    projection: List<PurchaseProjection> = emptyList(),
+): List<ExpensePurchase> {
     val purchases = mutableListOf<ExpensePurchase>()
+    val projected = projection.filter { it.kind == "bought" }
+        .groupBy { it.archiveUid to it.lineIndex }
+        .mapNotNull { (key, rows) -> rows.singleOrNull()?.let { key to it } }.toMap()
     fun add(encoded: String, name: String, trip: String, fallbackId: String, at: Long, quantity: Int, buyer: String) {
         val event = decodePurchaseEvent(encoded)
         val eventId = event?.id?.takeIf { it.isNotBlank() } ?: fallbackId
@@ -38,8 +46,33 @@ internal fun expensePurchases(archive: List<ArchivedList>, bought: List<Shopping
             })
     }
     archive.forEach { list ->
+        val events = list.events
+        val quantities = list.counts
+        val buyers = list.buyerIds
         list.names.forEachIndexed { index, name ->
-            add(list.events[index], name, list.uid, "${list.uid}:$index", list.completedAt, list.counts[index], list.buyerIds[index])
+            val raw = events[index]
+            val row = projected[list.uid to index]
+            val event = if (row != null && row.rawEvent == raw) decodePurchaseEvent(raw) else null
+            // The source fingerprint protects against independently delivered Flow
+            // emissions after edits. Keep legacy behavior for damaged rows and
+            // metadata not yet represented by the new schema.
+            if (row == null || event == null || event.id.isBlank() ||
+                row.eventId != event.id || row.legacyProductKey == null ||
+                row.legacyProductKey != (event.customProductId.takeIf { it.isNotBlank() }?.let { "custom:$it" }
+                    ?: event.productId?.let { "lenta:$it" }) ||
+                row.name != event.name || row.buyer != event.buyer || row.storeId != event.storeId ||
+                row.quantity != event.quantity || row.weightGrams != event.weightGrams ||
+                row.unitPriceKopecks != event.unitPrice || row.boughtAt != event.boughtAt) {
+                add(raw, name, list.uid, "${list.uid}:$index", list.completedAt, quantities[index], buyers[index])
+            } else {
+                purchases += ExpensePurchase(
+                    event.id, row.legacyProductKey, row.name, list.uid,
+                    row.buyer.ifBlank { buyers[index] }, event.boughtAt,
+                    event.quantity, row.unitPriceKopecks, event.priceType, event.impulsive,
+                    row.weightGrams, row.storeId.ifBlank {
+                        if (row.legacyProductKey.startsWith("lenta:")) com.mok.buylist.data.lentaStoreId() else ""
+                    })
+            }
         }
     }
     bought.filter { it.deleted }.forEach { item ->

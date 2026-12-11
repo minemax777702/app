@@ -156,6 +156,27 @@ class ExpenseStatsTest {
         assertEquals(2, expenseProducts(rows).size)
     }
 
+    @Test fun relationalPurchaseReadMatchesLegacyAndFallsBackForStaleOrDamagedRows() {
+        val item = ShoppingItem(name = "Картофель", productId = 42, weightGrams = 2540)
+        val raw = purchaseEvent(item, null, 100, "buyer", priceOverride = 3000, impulsive = true)
+        val event = decodePurchaseEvent(raw)!!
+        val archive = ArchivedList(completedAt = 101, itemCount = 1, items = item.name,
+            uid = "trip", purchaseEvents = raw)
+        val row = com.mok.buylist.data.PurchaseProjection(
+            archive.uid, "bought", 0, event.id, "lenta:42", "uuid", event.name,
+            event.buyer, event.storeId, event.quantity, event.weightGrams, event.unitPrice,
+            7620, event.boughtAt, raw)
+        val expected = expensePurchases(listOf(archive), emptyList())
+        assertEquals(expected, expensePurchases(listOf(archive), emptyList(), listOf(row)))
+        assertEquals(expected, expensePurchases(listOf(archive), emptyList(), listOf(row.copy(unitPriceKopecks = 1))))
+        assertEquals(expected, expensePurchases(listOf(archive), emptyList(), listOf(row.copy(rawEvent = "stale"))))
+        assertEquals(expected, expensePurchases(listOf(archive), emptyList(), listOf(row, row)))
+        val corrected = archive.copy(purchaseEvents = amendPurchaseEvent(raw, 4000, "store", 200)!!)
+        assertEquals(expensePurchases(listOf(corrected), emptyList()),
+            expensePurchases(listOf(corrected), emptyList(), listOf(row)))
+        assertEquals(10160L, expensePurchases(listOf(corrected), emptyList(), listOf(row)).single().total)
+    }
+
     @Test fun frequencyCountsTripsAndUnitsSeparately() {
         val purchases = listOf(2, 1, 5).mapIndexed { index, quantity ->
             ExpensePurchase("event$index", "lenta:1", "Молоко", "trip$index", "u", 1, quantity, 1000)

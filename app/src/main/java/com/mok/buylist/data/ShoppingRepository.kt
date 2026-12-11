@@ -1557,6 +1557,18 @@ class ShoppingRepository(
 
     fun observeArchive(): Flow<List<ArchivedList>> = dao.observeArchive()
 
+    /** Read the materialized rows from a consistent transaction. Legacy archive
+     * readers remain available while old snapshots and current clients coexist.
+     * An archive edit invalidates this stream; the UI also checks each raw event.
+     */
+    internal fun observeArchivedPurchaseProjection(): Flow<List<PurchaseProjection>> =
+        dao.observeArchive().map {
+            db.withTransaction {
+                refreshArchitectureProjection()
+                dao.getPurchaseProjection().filter { it.kind == "bought" }
+            }
+        }
+
     fun observeBought(): Flow<List<ShoppingItem>> = dao.observeBought()
 
     suspend fun deleteArchived(id: Long) {

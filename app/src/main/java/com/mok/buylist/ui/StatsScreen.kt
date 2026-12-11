@@ -95,8 +95,12 @@ fun StatsScreen(
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val customBarcodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
-    val purchases = remember(archive, bought, customProducts, lentaProducts, barcodeRows, customBarcodes) {
-        mergeCatalogPriceHistory(expensePurchases(archive, bought), customProducts, lentaProducts, barcodeRows, customBarcodes)
+    val purchaseRows by viewModel.archivedPurchaseProjection.collectAsStateWithLifecycle()
+    val historicalPurchases = remember(archive, bought, purchaseRows) {
+        expensePurchases(archive, bought, purchaseRows)
+    }
+    val purchases = remember(historicalPurchases, customProducts, lentaProducts, barcodeRows, customBarcodes) {
+        mergeCatalogPriceHistory(historicalPurchases, customProducts, lentaProducts, barcodeRows, customBarcodes)
     }
     var selectedUser by rememberSaveable { mutableStateOf<String?>(null) }
     var period by rememberSaveable { mutableStateOf(ExpensePeriod.MONTH) }

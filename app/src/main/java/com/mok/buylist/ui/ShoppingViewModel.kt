@@ -167,6 +167,10 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     val archive: StateFlow<List<ArchivedList>> = repository.observeArchive()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    internal val archivedPurchaseProjection = repository.observeArchivedPurchaseProjection()
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptyList())
+
     val bought: StateFlow<List<ShoppingItem>> = repository.observeBought()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
