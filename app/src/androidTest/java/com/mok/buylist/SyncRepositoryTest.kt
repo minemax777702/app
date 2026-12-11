@@ -558,6 +558,26 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun outletUploadAcknowledgesOnlyExactServerRows() = runBlocking {
+        val dao = dbA.shoppingDao()
+        val remote = com.mok.buylist.data.MagnitProduct(
+            "1000334343", "Колбаса 350 г", 13999L, null, false, "", 8,
+            outletId = "992105", observedAt = 100L)
+        a.saveMagnitProduct(remote)
+        a.saveMagnitProduct(remote.copy(observedAt = 200L, priceKopecks = 11999))
+        a.saveMagnitProduct(remote.copy(observedAt = 300L, outletId = "992106"))
+        val pending = a.pendingOutletPrices()
+        val confirmed = pending.first().copy(priceKopecks = 12500, synced = true)
+        val latest = pending[1].copy(synced = true)
+        a.applyOutletPrices(listOf(confirmed), listOf(latest), "")
+        assertEquals(1, a.pendingOutletPrices().size)
+        assertEquals("992106", a.pendingOutletPrices().single().outletId)
+        assertEquals(12500L, dao.getAllOutletPrices().single { it.observedAt == 100L }.priceKopecks)
+        assertEquals(11999L, a.outletPrices("magnit", "992105").single().priceKopecks)
+        assertTrue(a.pendingOutletPrices(offset = 1).isEmpty())
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(

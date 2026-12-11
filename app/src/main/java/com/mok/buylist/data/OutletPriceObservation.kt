@@ -39,3 +39,35 @@ internal fun magnitOutletObservation(product: MagnitProduct): OutletPriceObserva
 internal fun latestOutletObservations(rows: List<OutletPriceObservation>, provider: String, outletId: String): List<OutletPriceObservation> =
     rows.filter { it.provider == provider && it.outletId == outletId }
         .groupBy { it.productKey }.values.map { it.maxBy { row -> row.observedAt } }
+
+/** Price is not part of identity: the first stored server row wins. */
+internal data class OutletObservationKey(val provider: String, val outletId: String,
+    val productKey: String, val observedAt: Long)
+
+internal fun OutletPriceObservation.observationKey() =
+    OutletObservationKey(provider, outletId, productKey, observedAt)
+
+/** Interleave replicas so a large or rejected backlog cannot monopolize a batch. */
+internal fun outletUploadBatch(pages: List<List<OutletPriceObservation>>, limit: Int = 200): List<OutletPriceObservation> {
+    require(limit in 1..200)
+    val seen = hashSetOf<OutletObservationKey>()
+    return buildList {
+        for (index in 0 until (pages.maxOfOrNull { it.size } ?: 0)) {
+            for (page in pages) {
+                val row = page.getOrNull(index) ?: continue
+                if (seen.add(row.observationKey())) add(row)
+                if (size == limit) return@buildList
+            }
+        }
+    }
+}
+
+/** Only an exact stored observation is an acknowledgement. Older servers
+ * return only latest rows; absent keys must remain queued.
+ */
+internal fun confirmedOutletPrices(sent: List<OutletPriceObservation>,
+    serverRows: List<OutletPriceObservation>): List<OutletPriceObservation> {
+    val keys = sent.mapTo(hashSetOf()) { it.observationKey() }
+    return serverRows.filter { it.observationKey() in keys }
+        .distinctBy { it.observationKey() }.map { it.copy(synced = true) }
+}

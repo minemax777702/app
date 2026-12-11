@@ -9,6 +9,10 @@ import com.mok.buylist.data.LentaCatalog
 import com.mok.buylist.data.LentaAddressSettings
 import com.mok.buylist.data.LentaAddressVersion
 import com.mok.buylist.data.ShoppingRepository
+import com.mok.buylist.data.OutletPriceObservation
+import com.mok.buylist.data.confirmedOutletPrices
+import com.mok.buylist.data.observationKey
+import com.mok.buylist.data.outletUploadBatch
 import com.mok.buylist.data.UserProfile
 import com.mok.buylist.sync.Snapshot
 import com.mok.buylist.sync.MutationClock
@@ -74,6 +78,9 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     val job: Job) {
     // Доступ только под refreshMutex: подтверждение и проверка Room не гоняются.
     val syncObservation = CloudSyncObservation()
+    // Access only under refreshMutex. A rejected historical quote must not
+    // permanently occupy the first page of the durable pending queue.
+    var outletPendingOffset: Int = 0
 }
 
 // PostgREST returns a JSON array even for one row. Avoid generic KType/reflection
@@ -931,6 +938,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         return merged to skipped
     }
 
+    private class SessionRpcException(val status: Int) : IllegalStateException("Session request failed: $status")
+
     private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {}): String = withContext(Dispatchers.IO) {
         val token = requireNotNull(api().auth.currentAccessTokenOrNull())
         val connection = java.net.URL(BuildConfig.SUPABASE_URL + "/rest/v1/rpc/" + method).openConnection() as java.net.HttpURLConnection
@@ -944,7 +953,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             connection.setRequestProperty("Authorization", "Bearer $token")
             connection.setRequestProperty("Content-Type", "application/json")
             connection.outputStream.use { it.write(args.toString().toByteArray(Charsets.UTF_8)) }
-            check(connection.responseCode in 200..299) { "Session request failed: ${connection.responseCode}" }
+            val status = connection.responseCode
+            if (status !in 200..299) throw SessionRpcException(status)
             connection.inputStream.bufferedReader().use { it.readText() }
         } finally { connection.disconnect() }
     }
@@ -1446,10 +1456,16 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val app = context.applicationContext as com.mok.buylist.ShoppingApp
         val magnitOutlet = app.catalogSearchSettings.forAccount(uid).value.magnitStoreCode
         val scopes = active.flatMap { it.repository.outletScopes(address, magnitOutlet) }.distinct().take(20)
-        val pending = active.flatMap { it.repository.pendingOutletPrices() }
-            .distinctBy { listOf(it.provider, it.outletId, it.productKey, it.observedAt) }.take(200)
-        check(authenticated(uid))
-        val response = Json.parseToJsonElement(sessionRpc("sync_catalog_outlet_prices", buildJsonObject {
+        val pages = active.map { cache ->
+            val rows = cache.repository.pendingOutletPrices(offset = cache.outletPendingOffset)
+            if (rows.isEmpty() && cache.outletPendingOffset != 0) {
+                cache.outletPendingOffset = 0
+                cache.repository.pendingOutletPrices()
+            } else rows
+        }
+        val pending = outletUploadBatch(pages)
+        val requestedKeys = pending.mapTo(hashSetOf()) { it.observationKey() }
+        val args = buildJsonObject {
             put("p_observations", JsonArray(pending.map { row -> buildJsonObject {
                 put("provider", row.provider); put("outlet_id", row.outletId); put("product_key", row.productKey)
                 put("observed_at_ms", row.observedAt); put("price_kopecks", row.priceKopecks)
@@ -1458,21 +1474,41 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             put("p_scopes", JsonArray(scopes.map { (provider, id) -> buildJsonObject {
                 put("provider", provider); put("outlet_id", id)
             } }))
-        })).jsonArray.map { element ->
+        }
+        check(authenticated(uid))
+        val response = try {
+            Json.parseToJsonElement(sessionRpc("sync_catalog_outlet_prices_v2", args))
+        } catch (missing: SessionRpcException) {
+            // Deployable with older servers. Permission errors, timeouts and
+            // malformed responses must never be treated as an acknowledgement.
+            if (missing.status != 404) throw missing
+            check(authenticated(uid))
+            Json.parseToJsonElement(sessionRpc("sync_catalog_outlet_prices", args))
+        }
+        fun decode(rows: JsonArray): List<OutletPriceObservation> = rows.map { element ->
             val row = element.jsonObject
-            com.mok.buylist.data.OutletPriceObservation(
+            OutletPriceObservation(
                 row.getValue("provider").jsonPrimitive.content, row.getValue("outlet_id").jsonPrimitive.content,
                 row.getValue("product_key").jsonPrimitive.content, row.getValue("observed_at_ms").jsonPrimitive.long,
                 row.getValue("price_kopecks").jsonPrimitive.long, row.getValue("weighted").jsonPrimitive.boolean,
                 row.getValue("price_type").jsonPrimitive.content, synced = true)
         }
+        val latest = if (response is JsonArray) decode(response) else decode(response.jsonObject.getValue("latest").jsonArray)
+        val acknowledgements = if (response is JsonArray) latest else decode(response.jsonObject.getValue("accepted").jsonArray)
+        val confirmed = confirmedOutletPrices(pending, acknowledgements + latest)
+        val confirmedKeys = confirmed.mapTo(hashSetOf()) { it.observationKey() }
         check(authenticated(uid))
         if (lentaSettings.read(uid)?.address.orEmpty() != address || app.catalogSearchSettings.forAccount(uid).value.magnitStoreCode != magnitOutlet) return
-        for (cache in active) {
+        for ((index, cache) in active.withIndex()) {
             check(authenticated(uid) && cache.job.isActive)
-            cache.repository.applyOutletPrices(pending, response, address)
+            cache.repository.applyOutletPrices(confirmed, latest, address)
+            // Confirmed rows disappeared from the pending query. Skip only
+            // submitted but unconfirmed rows until the next pass from zero.
+            cache.outletPendingOffset += pages[index].count {
+                it.observationKey() in requestedKeys && it.observationKey() !in confirmedKeys
+            }
         }
-        if (pending.size >= 200) signal()
+        if (pending.size >= 200 && confirmed.isNotEmpty() && confirmed.size == pending.size) signal()
     }
 
     private suspend fun sync(cache: CloudWorkspace) {

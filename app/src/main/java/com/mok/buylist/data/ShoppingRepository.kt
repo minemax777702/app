@@ -62,15 +62,15 @@ class ShoppingRepository(
         val app = context.applicationContext as com.mok.buylist.ShoppingApp
         return app.catalogSearchSettings.forAccount(accountId).value.magnitStoreCode
     }
-    internal suspend fun pendingOutletPrices(limit: Int = 200): List<OutletPriceObservation> = dao.pendingOutletPrices(limit)
+    internal suspend fun pendingOutletPrices(limit: Int = 200, offset: Int = 0): List<OutletPriceObservation> =
+        dao.pendingOutletPrices(limit, offset)
     internal suspend fun outletPrices(provider: String, outletId: String): List<OutletPriceObservation> =
         latestOutletObservations(dao.getOutletPrices(provider, outletId), provider, outletId)
-    internal suspend fun applyOutletPrices(sent: List<OutletPriceObservation>, remote: List<OutletPriceObservation>, address: String) = db.withTransaction {
-        // The server keeps the first observation for an exact primary key.
-        // Prefer its returned value over a conflicting local pending copy.
-        val rows = (remote + sent).distinctBy { listOf(it.provider, it.outletId, it.productKey, it.observedAt) }
+    internal suspend fun applyOutletPrices(confirmed: List<OutletPriceObservation>, remote: List<OutletPriceObservation>, address: String) = db.withTransaction {
+        // Both inputs contain authoritative server rows, not optimistic uploads.
+        val rows = (confirmed + remote).distinctBy { it.observationKey() }
         if (rows.isNotEmpty()) dao.upsertOutletPrices(rows.map { it.copy(synced = true) })
-        val latest = remote.filter { it.provider == "lenta" }
+        val latest = rows.filter { it.provider == "lenta" }
             .groupBy { it.outletId to it.productKey }
             .mapValues { (_, offers) -> offers.maxBy { it.observedAt } }
         for (product in dao.getLentaProducts()) {

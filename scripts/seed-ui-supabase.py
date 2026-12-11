@@ -611,6 +611,39 @@ rollback;""")
 assert catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)==last, "Incremental scenario changed fixtures"
 print("V2 incremental reader: changed rows, multiple revisions, full fallback, RLS and rollback verified")
 
+
+# Outlet acknowledgement protocol: latest is not a receipt for every uploaded row.
+# An older accepted row is returned by exact key even outside requested scopes.
+sql(f"""begin;
+insert into public.catalog_products(product_key,name,weighted,updated_at_ms,deleted,wire_present)
+values('lenta:987654320','CI outlet acknowledgement',false,100,false,true);
+set local role authenticated;
+do $outlet_ack$
+declare reply jsonb; rows jsonb; scopes jsonb;
+begin
+    perform set_config('request.jwt.claims',{member_claims},true);
+    rows := '[{{"provider":"lenta","outlet_id":"50","product_key":"lenta:987654320","observed_at_ms":100,"price_kopecks":1000,"weighted":false,"price_type":"card"}},
+              {{"provider":"lenta","outlet_id":"50","product_key":"lenta:987654320","observed_at_ms":200,"price_kopecks":2000,"weighted":false,"price_type":"card"}},
+              {{"provider":"lenta","outlet_id":"51","product_key":"lenta:987654320","observed_at_ms":300,"price_kopecks":3000,"weighted":true,"price_type":"card"}},
+              {{"provider":"lenta","outlet_id":"51","product_key":"lenta:987654319","observed_at_ms":400,"price_kopecks":4000,"weighted":false,"price_type":"card"}}]'::jsonb;
+    scopes := '[{{"provider":"lenta","outlet_id":"50"}}]'::jsonb;
+    reply := public.sync_catalog_outlet_prices_v2(rows,scopes);
+    if jsonb_array_length(reply->'accepted')<>2 or jsonb_array_length(reply->'latest')<>1
+        or (reply->'latest'->0->>'observed_at_ms')::bigint<>200
+        then raise exception 'Invalid exact acknowledgement or latest selection'; end if;
+    rows := jsonb_build_array(jsonb_set(rows->0,'{{price_kopecks}}','9999'));
+    reply := public.sync_catalog_outlet_prices_v2(rows,'[]');
+    if jsonb_array_length(reply->'accepted')<>1
+        or (reply->'accepted'->0->>'price_kopecks')::bigint<>1000
+        or jsonb_array_length(reply->'latest')<>0
+        then raise exception 'First-writer acknowledgement or scope isolation failed'; end if;
+    if jsonb_typeof(public.sync_catalog_outlet_prices('[]',scopes)) <> 'array'
+        then raise exception 'V1 protocol changed'; end if;
+end $outlet_ack$;
+rollback;""")
+denied(lambda: catalog_rpc(inactive_token,"sync_catalog_outlet_prices_v2",dict(p_observations=[],p_scopes=[])))
+print("Outlet V2: exact acknowledgement, rejected observations, first-writer rule, V1 and RLS verified")
+
 # Verify revocation against real JWTs, rather than only an inactive profile.
 second_member=request("/auth/v1/token?grant_type=password",{"email":"member@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
 assert catalog_rpc(second_member,"buylist_session_valid",{}) is True
@@ -619,6 +652,7 @@ assert catalog_rpc(member_token,"buylist_revoke_sessions",dict(target=member,kee
 assert catalog_rpc(member_token,"buylist_session_valid",{}) is True
 assert catalog_rpc(second_member,"buylist_session_valid",{}) is False
 denied(lambda: catalog_rpc(second_member,"read_catalog_rows_v2",v2_read))
+denied(lambda: catalog_rpc(second_member,"sync_catalog_outlet_prices_v2",dict(p_observations=[],p_scopes=[])))
 assert catalog_rpc(token,"buylist_revoke_sessions",dict(target=member,keep_current=False))>=1
 assert catalog_rpc(member_token,"buylist_session_valid",{}) is False
 denied(lambda: catalog_rpc(member_token,"read_catalog_rows_v2",v2_read))
