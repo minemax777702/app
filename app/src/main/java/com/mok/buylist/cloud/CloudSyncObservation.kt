@@ -63,6 +63,7 @@ internal class ListProtocolGuard(initiallyActive: Boolean = false) {
     var active: Boolean = initiallyActive
         private set
     private var retryAt: Long = 0L
+    private var persistedActive: Boolean = initiallyActive
 
     fun shouldProbe(now: Long): Boolean = active || now >= retryAt
 
@@ -79,12 +80,16 @@ internal class ListProtocolGuard(initiallyActive: Boolean = false) {
         // При ошибке локального хранилища всё равно запрещаем legacy в памяти.
         active = true
         available()
-        persist(true)
+        if (!persistedActive) {
+            persist(true)
+            persistedActive = true
+        }
     }
 
     fun confirmedLegacy(persist: (Boolean) -> Unit) {
         // Разрешаем старый протокол только после сохранения явного отката.
-        persist(false)
+        if (active || persistedActive) persist(false)
+        persistedActive = false
         active = false
         available()
     }
