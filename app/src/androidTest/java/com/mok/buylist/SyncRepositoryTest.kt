@@ -745,6 +745,36 @@ class SyncRepositoryTest {
             b.applySharedCatalog(later.snapshot)
             assertTrue(b.exportSnapshot().items.isEmpty())
             assertTrue(b.exportSharedCatalog().customProducts.any { it.id == product.custom!!.id })
+
+            // Устаревший маркер в отдельном списке не должен отменять
+            // защищённое объединение общего каталога при его репликации.
+            val source = com.mok.buylist.data.CustomProduct("legacy-source", "Исходный", updatedAt = 10)
+            val target = com.mok.buylist.data.CustomProduct("legacy-target", "Подтверждённый", updatedAt = 10)
+            val wrong = com.mok.buylist.data.CustomProduct("legacy-wrong", "Другой", updatedAt = 10)
+            val sourceKey = "custom:${source.id}"
+            val targetKey = "custom:${target.id}"
+            val stale = com.mok.buylist.data.catalogRedirect(sourceKey, "custom:${wrong.id}", 100)
+            val server = com.mok.buylist.data.catalogRedirect(sourceKey, targetKey, 20)
+            val metadata = com.mok.buylist.sync.Snapshot(customProducts = listOf(source, target, wrong))
+            b.applySharedCatalog(metadata.copy(tombs = listOf(stale)))
+            val privateBefore = b.exportSnapshot()
+            b.applyProtectedSharedCatalog(metadata.copy(tombs = listOf(server)),
+                com.mok.buylist.sync.CatalogCardProtection(), serverRedirects = listOf(server))
+            val protected = b.exportSharedCatalog()
+            assertEquals(targetKey, com.mok.buylist.data.catalogRedirects(protected.tombs)[sourceKey])
+            assertTrue(server in protected.tombs)
+            assertFalse(stale in protected.tombs)
+            assertTrue(protected.customProducts.single { it.id == source.id }.deleted)
+            assertFalse(protected.customProducts.single { it.id == target.id }.deleted)
+            assertFalse(protected.customProducts.single { it.id == wrong.id }.deleted)
+            val privateAfter = b.exportSnapshot()
+            assertEquals(privateBefore.items, privateAfter.items)
+            assertEquals(privateBefore.archives, privateAfter.archives)
+            assertEquals(privateBefore.receipts, privateAfter.receipts)
+            b.applyProtectedSharedCatalog(metadata.copy(tombs = listOf(server)),
+                com.mok.buylist.sync.CatalogCardProtection(), serverRedirects = listOf(server))
+            assertEquals(protected, b.exportSharedCatalog())
+
         } finally {
             names.forEach { context.deleteDatabase(it) }
         }
