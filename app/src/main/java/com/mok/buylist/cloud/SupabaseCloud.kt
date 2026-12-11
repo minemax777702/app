@@ -1471,7 +1471,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             for (cache in replicas) {
                 check(authenticated(uid))
                 if (cache.userId == uid && cache.job.isActive)
-                    cache.repository.applyProtectedSharedCatalog(merged, cardProtection, ::markSyncChanges)
+                    cache.repository.applyProtectedSharedCatalog(merged, cardProtection, ::markSyncChanges,
+                        serverRedirects = serverRedirects)
             }
             check(authenticated(uid))
             confirmedRevision?.let { accountCatalog.acknowledge(uid, it, envelope.watermark) }
