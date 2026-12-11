@@ -574,6 +574,45 @@ class SyncRepositoryTest {
         assertTrue(dbA.shoppingDao().getListOutboxChanges().isEmpty())
         assertEquals(2L, dbA.shoppingDao().getListOutboxScope()!!.acknowledgedRevision)
         assertEquals(setOf("Чай", "Молоко"), cloud.getItems().map { it.name }.toSet())
+
+        // Все строки каталога, экспортируемые в снимке, участвуют в watermark.
+        val dao = dbA.shoppingDao()
+        val product = cloud.saveMagnitProduct(com.mok.buylist.data.MagnitProduct(
+            "1000334343", "Молоко 350 г", 13999L, null, false, "", 8, "992105", 100L))!!
+        assertEquals(null, cloud.saveStoreProduct(product.storeId, product.key, 14000L))
+        dao.upsertCustomProductBarcode(com.mok.buylist.data.CustomProductBarcode(
+            product.custom!!.id, "4607078115610", 101L))
+        val catalogSent = reopened.capture { cloud.exportSnapshot() }
+        val catalogChanges = dao.getListOutboxChanges()
+        assertTrue(catalogChanges.map { it.entityType }.containsAll(
+            setOf("custom_products", "stores", "store_products", "custom_product_barcodes")))
+        assertTrue(catalogChanges.all { it.sequence > newer.watermark })
+        assertEquals(14000L, catalogSent.snapshot.storeProducts.single {
+            it.storeId == product.storeId && it.productKey == product.key
+        }.priceKopecks)
+
+        // Изменение цены во время отправки предыдущего снимка не теряется.
+        assertEquals(null, cloud.saveStoreProduct(product.storeId, product.key, 15000L))
+        reopened.acknowledge(3, catalogSent.watermark)
+        assertTrue(dao.getListOutboxChanges().any {
+            it.entityType == "store_products" && it.sequence > catalogSent.watermark
+        })
+        val latest = reopened.capture { cloud.exportSnapshot() }
+        reopened.acknowledge(4, latest.watermark)
+        assertTrue(dao.getListOutboxChanges().isEmpty())
+
+        // Обновление существующей установки восстанавливает недостающие
+        // триггеры и требует ровно один повторный полный снимок.
+        dbA.openHelper.writableDatabase.execSQL("DROP TRIGGER list_outbox_store_products_update")
+        reopened.enable()
+        val bootstrap = dao.getListOutboxChanges().single()
+        assertEquals("snapshot", bootstrap.entityType)
+        assertEquals("bootstrap", bootstrap.entityKey)
+        reopened.enable()
+        assertEquals(listOf(bootstrap), dao.getListOutboxChanges())
+        val upgraded = reopened.capture { cloud.exportSnapshot() }
+        reopened.acknowledge(5, upgraded.watermark)
+        assertTrue(dao.getListOutboxChanges().isEmpty())
     }
 
     @Test
