@@ -82,19 +82,13 @@ jobs:
       - name: Determine independent Room migration scope
         id: room
         env:
-          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE_GATE: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.candidate)) || contains(github.event.head_commit.message, '[release]') || contains(github.event.head_commit.message, '[beta-candidate]') }}
         shell: bash
         run: |
           set -euo pipefail
-          required=true
-          if [[ "$RELEASE_GATE" != true && -n "$BEFORE" ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            changed="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
-            if ! grep -Eq '^(app/|gradle/|gradlew($|\.bat$)|gradle\.properties$|settings\.gradle\.kts$|build\.gradle\.kts$|scripts/(ci-scope\.py|test-ci-scope\.py|run-room-migration-tests\.sh)$|\.github/workflows/)' <<< "$changed"; then
-              required=false
-            fi
-          fi
-          echo "required=$required" >> "$GITHUB_OUTPUT"
+          python3 scripts/test-room-migration-scope.py
+          python3 scripts/room-migration-scope.py
       - name: Determine version and channel
         id: version
         env:
