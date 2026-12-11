@@ -6,6 +6,7 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'supabase/checks/**'
+      - 'supabase/staged/**'
       - 'scripts/supabase-migration-order.sh'
       - 'scripts/test-supabase-migration-order.sh'
       - 'scripts/prepare-capture-supabase.sh'
@@ -16,6 +17,7 @@ on:
       - "app/**"
       - "supabase/migrations/**"
       - "supabase/checks/**"
+      - "supabase/staged/**"
       - "scripts/supabase-migration-order.sh"
       - "scripts/test-supabase-migration-order.sh"
       - "scripts/ci-scope.py"
@@ -119,7 +121,7 @@ jobs:
           required=false
           if [[ "${{ github.event_name }}" == "push" ]]; then
             required=true
-          elif git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -E '^(supabase/(migrations|checks)/|scripts/(capture-supabase[^/]*|prepare-capture-supabase\.sh|seed-ui-supabase\.py|supabase-migration-order\.sh|test-supabase-migration-order\.sh)|\.github/workflows/(figma-redesign-apk|multi-catalog-checks)\.yml)' >/dev/null; then
+          elif git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -E '^(supabase/(migrations|checks|staged)/|scripts/(capture-supabase[^/]*|prepare-capture-supabase\.sh|seed-ui-supabase\.py|supabase-migration-order\.sh|test-supabase-migration-order\.sh)|\.github/workflows/(figma-redesign-apk|multi-catalog-checks)\.yml)' >/dev/null; then
             required=true
           fi
           echo "required=$required" >> "$GITHUB_OUTPUT"
@@ -132,6 +134,8 @@ jobs:
           version: 2.39.2
       - name: Verify real slim stack, migrations, Auth and RLS fixtures
         if: steps.scope.outputs.required == 'true'
+        env:
+          BUYLIST_ARCHITECTURE_STAGING: '1'
         run: |
           set -euo pipefail
           bash scripts/prepare-capture-supabase.sh slim
