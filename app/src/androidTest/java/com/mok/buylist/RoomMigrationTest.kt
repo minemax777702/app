@@ -34,7 +34,8 @@ class RoomMigrationTest {
                     db.execSQL("INSERT INTO items (id,name,nameKey,createdAt) VALUES ('item-fixture','Молоко','молоко',100)")
                     db.version = version
                 }
-                AppDatabase.create(context, name).use { migrated ->
+                val migrated = AppDatabase.create(context, name)
+                try {
                     val db = migrated.openHelper.writableDatabase
                     assertEquals("Migration from v$version", 28, db.version)
                     db.query("SELECT name,createdAt FROM items WHERE id='item-fixture'").use {
@@ -46,6 +47,8 @@ class RoomMigrationTest {
                         assertTrue(it.moveToFirst())
                         assertEquals("v$version", "ok", it.getString(0))
                     }
+                } finally {
+                    migrated.close()
                 }
             } catch (failure: Exception) {
                 throw AssertionError("Migration from v$version failed", failure)
@@ -60,7 +63,8 @@ class RoomMigrationTest {
         val name = "migration-test-clean.db"
         context.deleteDatabase(name)
         try {
-            AppDatabase.create(context, name).use { migrated ->
+            val migrated = AppDatabase.create(context, name)
+            try {
                 val db = migrated.openHelper.writableDatabase
                 assertEquals(28, db.version)
                 db.query("SELECT count(*) FROM outlet_price_observations").use {
@@ -71,6 +75,8 @@ class RoomMigrationTest {
                     assertTrue(it.moveToFirst())
                     assertEquals("ok", it.getString(0))
                 }
+            } finally {
+                migrated.close()
             }
         } finally {
             context.deleteDatabase(name)
@@ -191,26 +197,26 @@ class RoomMigrationTest {
     }
 
     private fun createHistoricalSchema(db: SQLiteDatabase, version: Int) {
-            val schema = InstrumentationRegistry.getInstrumentation().context.assets
-                .open("com.mok.buylist.data.AppDatabase/$version.json").bufferedReader().use {
-                    JSONObject(it.readText()).getJSONObject("database")
-                }
-            assertEquals(version, schema.getInt("version"))
-            val entities = schema.getJSONArray("entities")
-            for (i in 0 until entities.length()) {
-                val entity = entities.getJSONObject(i)
-                val table = entity.getString("tableName")
-                val placeholder = "\$" + "{TABLE_NAME}"
-                db.execSQL(entity.getString("createSql").replace(placeholder, table))
-                // Room omits the indices property for tables without secondary indices.
-                val indices = entity.optJSONArray("indices")
-                if (indices != null) {
-                    for (j in 0 until indices.length()) {
-                        db.execSQL(indices.getJSONObject(j).getString("createSql").replace(placeholder, table))
-                    }
+        val schema = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("com.mok.buylist.data.AppDatabase/$version.json").bufferedReader().use {
+                JSONObject(it.readText()).getJSONObject("database")
+            }
+        assertEquals(version, schema.getInt("version"))
+        val entities = schema.getJSONArray("entities")
+        for (i in 0 until entities.length()) {
+            val entity = entities.getJSONObject(i)
+            val table = entity.getString("tableName")
+            val placeholder = "\$" + "{TABLE_NAME}"
+            db.execSQL(entity.getString("createSql").replace(placeholder, table))
+            // Room omits the indices property for tables without secondary indices.
+            val indices = entity.optJSONArray("indices")
+            if (indices != null) {
+                for (j in 0 until indices.length()) {
+                    db.execSQL(indices.getJSONObject(j).getString("createSql").replace(placeholder, table))
                 }
             }
-            val setup = schema.getJSONArray("setupQueries")
-            for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
+        }
+        val setup = schema.getJSONArray("setupQueries")
+        for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
     }
 }
