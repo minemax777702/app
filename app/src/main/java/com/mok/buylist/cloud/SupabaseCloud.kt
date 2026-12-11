@@ -162,7 +162,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun syncExpenseConfig(uid: String) {
         val me = directory.value.me?.takeIf { it.id == uid && it.active } ?: return
         try {
-            val config = decodeExpenseConfig(uid, me.admin, sessionRpc("read_expense_config"))
+            val config = decodeExpenseConfig(uid, me.admin, sessionRpc("read_expense_config", expectedAccount = uid))
             if (authenticated(uid) && directory.value.me?.let { it.id == uid && it.admin == me.admin && it.active } == true) {
                 _expenseConfig.value = config
                 _smokingAccess.value = config.toSmokingAccess()
@@ -192,7 +192,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             check(requireCatalogAdmin() == uid)
             check(sessionRpc("set_expense_access", buildJsonObject {
                 put("category", category); put("target", target); put("tracking_enabled", enabled)
-            }).trim().toBooleanStrict())
+            }, expectedAccount = uid).trim().toBooleanStrict())
             check(requireCatalogAdmin() == uid)
             syncExpenseConfig(uid)
         }
@@ -205,7 +205,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             sessionRpc("create_expense_category", buildJsonObject {
                 put("title", name); put("definitions", JsonArray(fields.map { it.json() }))
                 put("quantity_key", quantityKey?.let(::JsonPrimitive) ?: JsonNull)
-            })
+            }, expectedAccount = uid)
             check(requireCatalogAdmin() == uid)
             syncExpenseConfig(uid)
         }
@@ -217,7 +217,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             checkExpensePerson(me)
             val id = Json.parseToJsonElement(sessionRpc("add_expense_directory", buildJsonObject {
                 put("category", category); put("field_key", field); put("title", name); put("description", detail)
-            })).jsonPrimitive.content
+            }, expectedAccount = me.id)).jsonPrimitive.content
             checkExpensePerson(me)
             syncExpenseConfig(me.id)
             _expenseConfig.value?.categories?.firstOrNull { it.id == category }?.directory?.firstOrNull { it.id == id }
@@ -243,24 +243,31 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         check(me.admin || target == me.id && (original == null || original.userId == me.id))
         require(amount in 1L..100_000_000L && !date.isBefore(java.time.LocalDate.of(1900,1,1)) &&
             !date.isAfter(java.time.LocalDate.now()))
-        check(sessionRpc("save_expense", buildJsonObject {
-            put("category", category); put("entry_id", entryId); put("target", target)
-            put("spent_on", date.toString()); put("amount", amount)
-            put("values_json", JsonObject(attributes.mapValues { JsonPrimitive(it.value) }))
-            put("expected_revision", original?.revision?.let(::JsonPrimitive) ?: JsonNull)
-        }).trim().toBooleanStrict()) { "Запись изменилась. Обновите журнал." }
-        checkExpensePerson(me)
-        syncExpenseConfig(me.id)
+        require(original == null || original.id == entryId) { "Запись расхода изменилась" }
+        refreshMutex.withLock {
+            checkExpensePerson(me)
+            check(sessionRpc("save_expense", buildJsonObject {
+                put("category", category); put("entry_id", entryId); put("target", target)
+                put("spent_on", date.toString()); put("amount", amount)
+                put("values_json", JsonObject(attributes.mapValues { JsonPrimitive(it.value) }))
+                put("expected_revision", original?.revision?.let(::JsonPrimitive) ?: JsonNull)
+            }, expectedAccount = me.id).trim().toBooleanStrict()) { "Запись изменилась. Обновите журнал." }
+            checkExpensePerson(me)
+            syncExpenseConfig(me.id)
+        }
         signal()
     }
     internal suspend fun deleteExpense(category: String, original: LedgerExpense) {
         val me = expensePerson()
         check(me.admin || original.userId == me.id)
-        check(sessionRpc("delete_expense", buildJsonObject {
-            put("category", category); put("entry_id", original.id); put("expected_revision", original.revision)
-        }).trim().toBooleanStrict()) { "Запись изменилась. Обновите журнал." }
-        checkExpensePerson(me)
-        syncExpenseConfig(me.id)
+        refreshMutex.withLock {
+            checkExpensePerson(me)
+            check(sessionRpc("delete_expense", buildJsonObject {
+                put("category", category); put("entry_id", original.id); put("expected_revision", original.revision)
+            }, expectedAccount = me.id).trim().toBooleanStrict()) { "Запись изменилась. Обновите журнал." }
+            checkExpensePerson(me)
+            syncExpenseConfig(me.id)
+        }
         signal()
     }
     internal suspend fun readExpenses(category: String, from: java.time.LocalDate?, through: java.time.LocalDate,
@@ -272,9 +279,10 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             put("through_date", through.toString()); put("filters", JsonObject(filters.mapValues { JsonPrimitive(it.value) }))
             if (target != null) put("target", target)
             if (before != null) { put("before_day", before.date.toString()); put("before_id", before.id) }
-        }))
+        }, expectedAccount = me.id))
         checkExpensePerson(me)
         check(me.admin || page.entries.all { it.userId == me.id })
+        check(target == null || page.entries.all { it.userId == target })
         return page
     }
     private val familyLock = Any()
@@ -950,8 +958,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
 
     private class SessionRpcException(val status: Int) : IllegalStateException("Session request failed: $status")
 
-    private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {}): String = withContext(Dispatchers.IO) {
+    private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {},
+        expectedAccount: String? = account): String = withContext(Dispatchers.IO) {
+        val owner = requireNotNull(expectedAccount) { "Войдите в аккаунт" }
+        check(authenticated(owner)) { "Аккаунт изменился" }
         val token = requireNotNull(api().auth.currentAccessTokenOrNull())
+        check(tokenBelongsToAccount(token, owner) && authenticated(owner)) { "Аккаунт изменился" }
         val connection = java.net.URL(BuildConfig.SUPABASE_URL + "/rest/v1/rpc/" + method).openConnection() as java.net.HttpURLConnection
         try {
             connection.requestMethod = "POST"
@@ -965,19 +977,21 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             connection.outputStream.use { it.write(args.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             if (status !in 200..299) throw SessionRpcException(status)
-            connection.inputStream.bufferedReader().use { it.readText() }
+            val result = connection.inputStream.bufferedReader().use { it.readText() }
+            check(authenticated(owner)) { "Аккаунт изменился" }
+            result
         } finally { connection.disconnect() }
     }
 
     suspend fun signOutOtherSessions() {
         val uid = requireNotNull(api().auth.currentUserOrNull()?.id)
-        sessionRpc("buylist_revoke_sessions", buildJsonObject { put("target", uid); put("keep_current", true) }).trim().toInt()
+        sessionRpc("buylist_revoke_sessions", buildJsonObject { put("target", uid); put("keep_current", true) }, expectedAccount = uid).trim().toInt()
     }
 
     suspend fun revokePersonSessions(id: String) {
         val me = requireNotNull(directory.value.me)
         check(me.admin && me.active && me.id != id)
-        sessionRpc("buylist_revoke_sessions", buildJsonObject { put("target", id); put("keep_current", false) }).trim().toInt()
+        sessionRpc("buylist_revoke_sessions", buildJsonObject { put("target", id); put("keep_current", false) }, expectedAccount = me.id).trim().toInt()
     }
 
     suspend fun signOut() {
@@ -1467,7 +1481,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun readFullListForCatalogImport(uid: String, listId: String): Snapshot? {
         check(authenticated(uid))
         val response = try {
-            readFullListProtocol(listId)
+            readFullListProtocol(listId, uid)
         } catch (missing: SessionRpcException) {
             if (missing.status != 404) throw missing
             null
@@ -1484,10 +1498,10 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         return decodeSnapshot(row.string("payload").orEmpty())
     }
 
-    private suspend fun readFullListProtocol(listId: String): JsonObject =
+    private suspend fun readFullListProtocol(listId: String, uid: String): JsonObject =
         Json.parseToJsonElement(sessionRpc("read_list_rows_v3", buildJsonObject {
             put("p_list_id", listId); put("p_known_revision", -1L); put("p_known_digest", "")
-        })).jsonObject
+        }, expectedAccount = uid)).jsonObject
 
     private fun decodeFullListManifest(reply: JsonObject): ListWireManifest =
         ListWireManifest.fromRows(decodeListWireChanges(reply.getValue("rows").jsonArray),
@@ -1566,7 +1580,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     put("p_list_id", cache.listId)
                     put("p_known_revision", known?.revision ?: -1L)
                     put("p_known_digest", known?.rows?.digest.orEmpty())
-                })).jsonObject
+                }, expectedAccount = cache.userId)).jsonObject
             } catch (missing: SessionRpcException) {
                 if (missing.status != 404) throw missing
                 // Never downgrade an already-active V3 workspace.
@@ -1617,7 +1631,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 Json.parseToJsonElement(sessionRpc("read_list_snapshot_v2", buildJsonObject {
                     put("p_list_id", cache.listId)
                     put("p_known_revision", observation.knownRemote()?.revision ?: -1L)
-                })).jsonObject
+                }, expectedAccount = cache.userId)).jsonObject
             } catch (missing: SessionRpcException) {
                 if (missing.status != 404) throw missing
                 cache.conditionalListReadSupported = false
@@ -1652,7 +1666,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     internal suspend fun previewListProtocol(listId: String): ListProtocolPreview = refreshMutex.withLock {
         val uid = requireCatalogAdmin()
         check(directory.value.accessibleLists.any { it.id == listId }) { "Нет доступа к списку" }
-        val reply = readFullListProtocol(listId)
+        val reply = readFullListProtocol(listId, uid)
         check(requireCatalogAdmin() == uid)
         listProtocolPreview(listId, reply)
     }
@@ -1682,7 +1696,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 "Сначала синхронизируйте локальные изменения и повторите проверку"
             }
         }
-        val reply = readFullListProtocol(expected.listId)
+        val reply = readFullListProtocol(expected.listId, uid)
         check(requireCatalogAdmin() == uid)
         check(listProtocolPreview(expected.listId, reply) == expected) { "Список изменился. Повторите проверку." }
         val args = buildJsonObject {
@@ -1700,7 +1714,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
         check(requireCatalogAdmin() == uid)
         val method = if (expected.active) "rollback_list_rows_v3" else "activate_list_rows_v3"
-        val revision = sessionRpc(method, args).trim().toLong()
+        val revision = sessionRpc(method, args, expectedAccount = uid).trim().toLong()
         check(revision == expected.revision + 1 && requireCatalogAdmin() == uid)
         current?.syncObservation?.forgetRemote()
         current?.listRowsSupported = true
@@ -1731,7 +1745,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             put("p_base_digest", base.digest)
             put("p_next_digest", next.digest)
             put("p_changes", encodeListWireChanges(changes))
-        })).jsonObject
+        }, expectedAccount = cache.userId)).jsonObject
         check(authenticated(cache.userId) && cache.job.isActive)
         return when (reply.string("status")) {
             "committed", "replayed" -> {
@@ -1755,7 +1769,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     put("p_list_id", cache.listId)
                     put("p_expected_revision", revision)
                     put("p_payload", data)
-                })).jsonObject
+                }, expectedAccount = cache.userId)).jsonObject
             } catch (missing: SessionRpcException) {
                 if (missing.status != 404) throw missing
                 cache.replaySafeListWriteSupported = false

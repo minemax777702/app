@@ -35,17 +35,22 @@ on:
       - "docs/ARCHITECTURE.md"
       - ".github/workflows/multi-catalog-checks.yml"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      architecture_release:
+        type: boolean
+        default: false
 
 concurrency:
-  group: multi-catalog-${{ github.ref }}
-  cancel-in-progress: true
+  group: multi-catalog-${{ github.ref }}-${{ inputs.architecture_release && 'release' || 'check' }}
+  cancel-in-progress: ${{ !inputs.architecture_release }}
 
 permissions:
   contents: read
 
 jobs:
   android:
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && !inputs.architecture_release
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -104,7 +109,7 @@ jobs:
           if-no-files-found: ignore
 
   supabase-capture-smoke:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || inputs.architecture_release
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -119,7 +124,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           required=false
-          if [[ "${{ github.event_name }}" == "push" ]]; then
+          if [[ "${{ github.event_name }}" == "push" || "${{ inputs.architecture_release }}" == "true" ]]; then
             required=true
           elif git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -E '^(supabase/(migrations|checks|staged)/|scripts/(capture-supabase[^/]*|prepare-capture-supabase\.sh|seed-ui-supabase\.py|supabase-migration-order\.sh|test-supabase-migration-order\.sh)|\.github/workflows/(figma-redesign-apk|multi-catalog-checks)\.yml)' >/dev/null; then
             required=true

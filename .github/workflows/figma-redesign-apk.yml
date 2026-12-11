@@ -248,9 +248,18 @@ jobs:
           retention-days: 14
 
   # Stable requires full capture; beta runs UI only when explicitly requested.
+  # Independent server migration and ACL gate. No emulator, screenshots or
+  # Pixso are required for a beta release.
+  supabase-release-gate:
+    needs: scope
+    if: ${{ needs.scope.result == 'success' && ((github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.candidate)) || contains(github.event.head_commit.message, '[release]') || contains(github.event.head_commit.message, '[beta-candidate]')) }}
+    uses: ./.github/workflows/multi-catalog-checks.yml
+    with:
+      architecture_release: true
+
   publish:
-    needs: [scope, build, room-migrations, ui-handoff]
-    if: ${{ always() && !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' && needs.room-migrations.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]')) && (needs.ui-handoff.result == 'success' || (github.ref == 'refs/heads/beta' && needs.scope.outputs.ui_required == 'false' && needs.ui-handoff.result == 'skipped')) }}
+    needs: [scope, build, room-migrations, supabase-release-gate, ui-handoff]
+    if: ${{ always() && !cancelled() && needs.scope.result == 'success' && needs.build.result == 'success' && needs.room-migrations.result == 'success' && needs.supabase-release-gate.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || contains(github.event.head_commit.message, '[release]')) && (needs.ui-handoff.result == 'success' || (github.ref == 'refs/heads/beta' && needs.scope.outputs.ui_required == 'false' && needs.ui-handoff.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -675,7 +684,7 @@ jobs:
           retention-days: 30
 
   cache-manager:
-    needs: [scope, build, room-migrations, ui-handoff, publish]
+    needs: [scope, build, room-migrations, supabase-release-gate, ui-handoff, publish]
     if: ${{ always() && !cancelled() && (github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main') }}
     permissions:
       contents: read

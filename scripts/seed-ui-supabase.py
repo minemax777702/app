@@ -289,6 +289,39 @@ begin
 end $expense_check$;
 rollback;""")
 print("Configurable expense categories, station reuse, fuel totals and legacy compatibility verified")
+
+# Mixed-version clients must edit the same record, not duplicate it.
+mixed_expense=uid()
+sql(f"""begin;
+set local role authenticated;
+do $expense_parity$
+declare legacy jsonb; ledger jsonb;
+begin
+    perform set_config('request.jwt.claims',{admin_claims},true);
+    perform public.set_expense_access('smoking',{quote(member)},true);
+    perform set_config('request.jwt.claims',{member_claims},true);
+    perform public.add_smoking_expense({quote(mixed_expense)},{quote(member)},current_date,10000);
+    if not public.save_expense('smoking',{quote(mixed_expense)},{quote(member)},current_date,12000,'{{}}',0)
+        then raise exception 'Generic edit of legacy expense failed'; end if;
+    legacy:=public.read_smoking_expenses(null,current_date);
+    ledger:=public.read_expenses('smoking',null,current_date);
+    if legacy->>'total_kopecks' is distinct from ledger->>'total_kopecks'
+        or legacy->>'count' is distinct from ledger->>'count'
+        or legacy->'entries'->0->>'id' is distinct from ledger->'entries'->0->>'id'
+        or legacy->'entries'->0->>'revision' is distinct from ledger->'entries'->0->>'revision'
+        or ledger->>'total_kopecks'<>'12000' then raise exception 'Mixed client ledger mismatch'; end if;
+    if not public.update_smoking_expense({quote(mixed_expense)},1,{quote(member)},current_date,13000)
+        then raise exception 'Legacy edit of generic expense failed'; end if;
+    if (public.read_expenses('smoking',null,current_date)->>'total_kopecks')::bigint<>13000
+        then raise exception 'Legacy update absent in ledger'; end if;
+    if not public.delete_expense('smoking',{quote(mixed_expense)},2)
+        or (public.read_smoking_expenses(null,current_date)->>'count')::int<>0
+        then raise exception 'Generic delete not reflected in legacy view'; end if;
+end $expense_parity$;
+rollback;""")
+print("Expense ledger: mixed legacy and generic CRUD, stable IDs, revisions and totals verified")
+
+
 catalog_path="/rest/v1/shared_catalog?select=id,revision,payload&id=eq.1"
 assert read(catalog_path,token)==read(catalog_path,member_token)==[{"id":1,"revision":0,"payload":""}]
 assert read(catalog_path,inactive_token)==[]
@@ -826,6 +859,8 @@ assert catalog_rpc(member_token,"buylist_session_valid",{}) is True
 assert catalog_rpc(second_member,"buylist_session_valid",{}) is False
 denied(lambda: catalog_rpc(second_member,"read_catalog_rows_v2",v2_read))
 denied(lambda: catalog_rpc(second_member,"sync_catalog_outlet_prices_v2",dict(p_observations=[],p_scopes=[])))
+denied(lambda: catalog_rpc(second_member,"read_expenses",dict(category="smoking",from_date=None,through_date="2026-12-11")))
+denied(lambda: catalog_rpc(second_member,"save_expense",dict(category="smoking",entry_id=uid(),target=member,spent_on="2026-12-11",amount=100,values_json={})))
 denied(lambda: catalog_rpc(second_member,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=full_list["revision"])))
 denied(lambda: catalog_rpc(second_member,"commit_list_snapshot_v2",dict(p_list_id=shared_list,p_expected_revision=full_list["revision"],p_payload=payload)))
 if os.environ.get("BUYLIST_ARCHITECTURE_STAGING")=="1":
