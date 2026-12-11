@@ -487,8 +487,13 @@ class SyncRepositoryTest {
                 com.mok.buylist.data.ReceiptLine("Молоко", 0, java.math.BigDecimal.ONE, 100, 100))
         )
         a.createArchiveFromReceipt(document, "Магнит", emptyMap())
-        val before = a.exportSnapshot()
         val dao = dbA.shoppingDao()
+        // The import transaction itself must materialize the new rows.
+        assertEquals(false, dao.architectureProjectionDirty())
+        assertEquals(1, dao.getTripProjection().size)
+        assertEquals(200L, dao.getPurchaseProjection().single().paidKopecks)
+        assertEquals(2, dao.getFiscalLineProjection().size)
+        val before = a.exportSnapshot()
         val purchases = dao.getPurchaseProjection()
         val fiscal = dao.getFiscalLineProjection()
         val identities = dao.getIdentityMappings()
@@ -507,6 +512,15 @@ class SyncRepositoryTest {
         a.refreshArchitectureProjection()
         assertEquals(false, dao.architectureProjectionDirty())
         assertTrue(dao.getIdentityMappings().containsAll(identities))
+        val eventId = checkNotNull(purchases.single().eventId)
+        assertEquals(null, a.amendPurchase(eventId, 120L, "Магнит"))
+        assertEquals(false, dao.architectureProjectionDirty())
+        assertEquals(eventId, dao.getPurchaseProjection().single().eventId)
+        assertEquals(240L, dao.getPurchaseProjection().single().paidKopecks)
+        // Historical correction does not change fiscal source rows.
+        assertEquals(fiscal, dao.getFiscalLineProjection())
+        assertTrue(a.detachReceipt(before.archives.single().uid, document.key))
+        assertEquals(fiscal, dao.getFiscalLineProjection())
     }
 
     @Test

@@ -148,14 +148,19 @@ internal class ArchitectureProjection(private val db: AppDatabase) {
                 }
             }
         }
-        dao.clearPurchaseProjection()
-        dao.clearTripProjection()
-        dao.clearFiscalLineProjection()
-        dao.clearArchitectureIssues()
-        dao.insertTripProjection(trips)
-        dao.insertPurchaseProjection(purchases)
-        dao.insertFiscalLineProjection(fiscalLines)
-        dao.insertArchitectureIssues(issues.map(::ArchitectureProjectionIssue))
+        val tripDelta = snapshotRowDelta(dao.getTripProjection(), trips) { it.uid }
+        val purchaseDelta = snapshotRowDelta(dao.getPurchaseProjection(), purchases) { Triple(it.archiveUid, it.kind, it.lineIndex) }
+        val fiscalDelta = snapshotRowDelta(dao.getFiscalLineProjection(), fiscalLines) { it.receiptKey to it.lineIndex }
+        val issueDelta = snapshotRowDelta(dao.getArchitectureIssues(), issues.map(::ArchitectureProjectionIssue)) { it.issue }
+
+        dao.deletePurchaseProjectionRows(purchaseDelta.removed)
+        dao.deleteTripProjectionRows(tripDelta.removed)
+        dao.deleteFiscalLineProjectionRows(fiscalDelta.removed)
+        dao.deleteArchitectureIssuesRows(issueDelta.removed)
+        dao.insertTripProjection(tripDelta.changed)
+        dao.insertPurchaseProjection(purchaseDelta.changed)
+        dao.insertFiscalLineProjection(fiscalDelta.changed)
+        dao.insertArchitectureIssues(issueDelta.changed)
         dao.setArchitectureProjectionState(ArchitectureProjectionState(dirty = false))
     }
 }

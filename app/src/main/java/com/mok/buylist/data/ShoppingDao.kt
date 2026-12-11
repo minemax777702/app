@@ -53,29 +53,37 @@ interface ShoppingDao {
 
     @Query("SELECT * FROM trip_projection ORDER BY uid")
     suspend fun getTripProjection(): List<TripProjection>
-    @Insert(onConflict = OnConflictStrategy.ABORT)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTripProjection(rows: List<TripProjection>)
+    @Delete
+    suspend fun deleteTripProjectionRows(rows: List<TripProjection>)
     @Query("DELETE FROM trip_projection")
     suspend fun clearTripProjection()
 
     @Query("SELECT * FROM purchase_projection ORDER BY archiveUid,kind,lineIndex")
     suspend fun getPurchaseProjection(): List<PurchaseProjection>
-    @Insert(onConflict = OnConflictStrategy.ABORT)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPurchaseProjection(rows: List<PurchaseProjection>)
+    @Delete
+    suspend fun deletePurchaseProjectionRows(rows: List<PurchaseProjection>)
     @Query("DELETE FROM purchase_projection")
     suspend fun clearPurchaseProjection()
 
     @Query("SELECT * FROM fiscal_line_projection ORDER BY receiptKey,lineIndex")
     suspend fun getFiscalLineProjection(): List<FiscalLineProjection>
-    @Insert(onConflict = OnConflictStrategy.ABORT)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFiscalLineProjection(rows: List<FiscalLineProjection>)
+    @Delete
+    suspend fun deleteFiscalLineProjectionRows(rows: List<FiscalLineProjection>)
     @Query("DELETE FROM fiscal_line_projection")
     suspend fun clearFiscalLineProjection()
 
     @Query("SELECT * FROM architecture_projection_issues ORDER BY issue")
     suspend fun getArchitectureIssues(): List<ArchitectureProjectionIssue>
-    @Insert(onConflict = OnConflictStrategy.ABORT)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertArchitectureIssues(rows: List<ArchitectureProjectionIssue>)
+    @Delete
+    suspend fun deleteArchitectureIssuesRows(rows: List<ArchitectureProjectionIssue>)
     @Query("DELETE FROM architecture_projection_issues")
     suspend fun clearArchitectureIssues()
     @Query("SELECT dirty FROM architecture_projection_state WHERE id=1")

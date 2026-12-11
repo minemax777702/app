@@ -938,6 +938,7 @@ class ShoppingRepository(
                     else -> ""
                 }, now)
             }
+            refreshArchitectureProjection()
             null
         }
     }
@@ -1123,6 +1124,7 @@ class ShoppingRepository(
             dao.upsertReceiptLinks(dao.getReceiptLinks().filter { it.receiptKey == receipt.key }.map { it.copy(eventIds = "", updatedAt = at) })
         }
         dao.upsertReceipts(listOf(StoredReceipt(receipt.key, uid, store.id, receipt.sanitizedJson(), at)))
+        refreshArchitectureProjection()
         null
     }
 
@@ -1308,6 +1310,7 @@ class ShoppingRepository(
             dao.insertArchived(archive)
             dao.upsertReceipts(listOf(StoredReceipt(receipt.key, uid, store.id, receipt.sanitizedJson(), now)))
             dao.upsertReceiptLinks(events.mapIndexed { index, event -> StoredReceiptLink(receipt.key, index, event.id, now) })
+            refreshArchitectureProjection()
         }
         return ReceiptArchiveResult(uid)
     }
@@ -1338,6 +1341,7 @@ class ShoppingRepository(
                     ?: return@withTransaction "В выбранных архивах есть старые покупки без идентификатора. Изменения не сохранены."
             }
             updated.zip(selected).filter { (new, old) -> new != old }.forEach { (new, _) -> dao.updateArchived(new) }
+            refreshArchitectureProjection()
             null
         }
 
@@ -1395,6 +1399,7 @@ class ShoppingRepository(
             attachBoughtProductToStore(store.id, event.productId?.let { "lenta:$it" } ?: event.customProductId.takeIf { it.isNotBlank() }?.let(::customKey).orEmpty(), now)
             dao.updateArchived(current.copy(purchaseEvents = events.joinToString("\n"), quantities = counts.joinToString("\n")))
         }
+        refreshArchitectureProjection()
         null
     }
 
@@ -1409,6 +1414,7 @@ class ShoppingRepository(
         if (!available.containsAll(ids) || links.any { it.receiptKey == receipt.key && it.lineIndex != index && it.ids.any(ids::contains) })
             return@withTransaction false
         dao.upsertReceiptLinks(listOf(StoredReceiptLink(receipt.key, index, ids.sorted().joinToString("|"), com.mok.buylist.sync.MutationClock.next())))
+        refreshArchitectureProjection()
         true
     }
 
@@ -1451,6 +1457,7 @@ class ShoppingRepository(
             purchaseEvents = (current.events + encodePurchaseEvent(event)).joinToString("\n")))
         attachBoughtProductToStore(store, linkedLentaId?.let { "lenta:$it" } ?: customKey(linkedCustomId), now)
         dao.upsertReceiptLinks(listOf(StoredReceiptLink(receipt.key, index, event.id, now)))
+        refreshArchitectureProjection()
         null
     }
 
@@ -1482,6 +1489,7 @@ class ShoppingRepository(
         dao.updateArchived(current.copy(items = (current.names + portion.name).joinToString("\n"), itemCount = current.names.size + 1,
             buyers = (current.buyerIds + portion.buyer).joinToString("\n"), quantities = counts.joinToString("\n"), purchaseEvents = events.joinToString("\n")))
         dao.upsertReceiptLinks(listOf(StoredReceiptLink(selected.key, index, id, at)))
+        refreshArchitectureProjection()
         null
     }
 
@@ -1490,6 +1498,7 @@ class ShoppingRepository(
         val at = com.mok.buylist.sync.MutationClock.next()
         dao.upsertReceipts(listOf(row.copy(updatedAt = at, deleted = true)))
         dao.upsertReceiptLinks(dao.getReceiptLinks().filter { it.receiptKey == key }.map { it.copy(eventIds = "", updatedAt = at) })
+        refreshArchitectureProjection()
         true
     }
 
@@ -1538,6 +1547,7 @@ class ShoppingRepository(
             val at = com.mok.buylist.sync.MutationClock.next()
             dao.upsertReceiptLinks(confirmed.map { (index, key) -> StoredReceiptLink(selected.key, index, key, at) })
         }
+        refreshArchitectureProjection()
         null
     }
 
@@ -1552,6 +1562,7 @@ class ShoppingRepository(
         dao.updateArchived(current.copy(items = kept.map { current.names[it] }.joinToString("\n"), itemCount = kept.size,
             buyers = kept.map { current.buyerIds[it] }.joinToString("\n"), quantities = kept.map { current.counts[it] }.joinToString("\n"),
             purchaseEvents = kept.map { current.events[it] }.joinToString("\n")))
+        refreshArchitectureProjection()
         null
     }
 
@@ -1578,6 +1589,7 @@ class ShoppingRepository(
             // повторного появления архивного списка от отставшего устройства.
             dao.upsertTombstone(tomb(TombKind.ARCHIVE, uid, com.mok.buylist.sync.MutationClock.next()))
             dao.deleteArchived(id)
+            refreshArchitectureProjection()
         }
     }
 
@@ -1693,6 +1705,7 @@ class ShoppingRepository(
         // Купленное стирается из списка; надгробие не даёт второму телефону вернуть его при обмене.
         dao.upsertTombstones(bought.map { tomb(TombKind.ITEM, it.nameKey, completedAt) })
         dao.purgeBought()
+        refreshArchitectureProjection()
         return true
     }
 
@@ -1747,8 +1760,10 @@ class ShoppingRepository(
             SharedCatalog.sanitizeLegacyResidue(local) != local) {
             onChange()
             writeCatalog(SharedCatalog.withLocalPrices(merged, local))
-            dao.clearTombstonesByKind(TombKind.PRODUCT.code)
-            dao.upsertTombstones(merged.tombs.map { Tombstone(it.kind.code, it.key, it.at) })
+            val delta = snapshotRowDelta(dao.getTombstones().filter { it.kind == TombKind.PRODUCT.code },
+                merged.tombs.map { Tombstone(it.kind.code, it.key, it.at) }) { it.kind to it.target }
+            dao.deleteTombstoneRows(delta.removed)
+            dao.upsertTombstones(delta.changed)
         }
     }
 
@@ -1805,6 +1820,7 @@ class ShoppingRepository(
             val merged = SyncMerge.merge(local, remote)
             val prepared = if (preserveLocalOutletPrices) merged.copy(products = SharedCatalog.withLocalPrices(SharedCatalog.only(merged), local).products) else merged
             write(prepared)
+            refreshArchitectureProjection()
             summarize(local, prepared)
         }
         // НЕ завершаем поход автоматически во время сетевого обмена.
