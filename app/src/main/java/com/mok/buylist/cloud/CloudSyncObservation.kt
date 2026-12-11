@@ -54,3 +54,42 @@ internal class CloudSyncObservation {
         return changed && canonical != acknowledged
     }
 }
+
+/** Протокол закрепляется за конкретной локальной копией списка. Потеря
+ * сетевого кэша или перезапуск не разрешают запись в устаревшем формате.
+ * Доступ к состоянию сериализован refreshMutex.
+ */
+internal class ListProtocolGuard(initiallyActive: Boolean = false) {
+    var active: Boolean = initiallyActive
+        private set
+    private var retryAt: Long = 0L
+
+    fun shouldProbe(now: Long): Boolean = active || now >= retryAt
+
+    fun missing(now: Long, knownRows: Boolean) {
+        check(!active && !knownRows) { "V3 list protocol unavailable" }
+        retryAt = now + 60_000L
+    }
+
+    fun available() {
+        retryAt = 0L
+    }
+
+    fun confirmedRows(persist: (Boolean) -> Unit) {
+        // При ошибке локального хранилища всё равно запрещаем legacy в памяти.
+        active = true
+        available()
+        persist(true)
+    }
+
+    fun confirmedLegacy(persist: (Boolean) -> Unit) {
+        // Разрешаем старый протокол только после сохранения явного отката.
+        persist(false)
+        active = false
+        available()
+    }
+
+    fun requireLegacy(knownRows: Boolean = false) {
+        check(!active && !knownRows) { "V3 list protocol unavailable" }
+    }
+}
