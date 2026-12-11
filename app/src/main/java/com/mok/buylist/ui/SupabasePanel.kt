@@ -269,6 +269,7 @@ internal fun SupabasePanel(
         val canEditVisibility = directory.canEditMemberVisibility(group)
         val visibilityChanged = canEditVisibility && membersVisibility != (row?.membersVisibility ?: "all_members")
         val listChanged = title.trim()!=row?.name.orEmpty() || group!=(row?.group ?: newListGroup) || visibilityChanged
+        var protocol by remember(row?.id) { mutableStateOf<com.mok.buylist.cloud.ListProtocolPreview?>(null) }
         AppSheet(onDismissRequest={if(!busy) closeListEditor()},hasUnsavedChanges=listChanged,containerColor=p.sheet,title={SheetHeader(if(row==null)"Новый список" else "Список")},text={
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
                 SheetTextField(title,{title=it.take(100)},"Название")
@@ -281,6 +282,27 @@ internal fun SupabasePanel(
                         if(membersVisibility=="admin_only") "Только администратор" else "Все пользователи",
                         listOf("Только администратор","Все пользователи")) { index ->
                         if(!busy) membersVisibility=if(index==0) "admin_only" else "all_members"
+                    }
+                }
+                if (adminOnly && me.admin && row != null && directory.canOpen(row)) {
+                    FreshCutSectionTitle("Протокол синхронизации")
+                    val checked = protocol
+                    if (checked == null) {
+                        FreshCutSecondaryButton("Проверить совместимость V3",
+                            { perform { protocol = cloud.previewListProtocol(row.id) } }, enabled = !busy && !listChanged)
+                    } else {
+                        Text(if (checked.active) "V3 · Изменённые записи" else "V2 · Полный снимок",
+                            color = p.text, style = UiTextStyles.body)
+                        Text("Ревизия ${checked.revision} · ${checked.items} товаров · ${checked.archives} архивов · ${checked.receipts} чеков",
+                            color = p.textSecondary, style = UiTextStyles.body)
+                        Text(if (checked.active) "Возврат к V2 сохранит текущие записи."
+                            else "Старые версии приложения не смогут открыть этот список. Обновите все устройства перед переключением.",
+                            color = p.textSecondary, style = UiTextStyles.body)
+                        FreshCutSecondaryButton(if (checked.active) "Вернуть V2" else "Включить V3",
+                            { perform { cloud.switchListProtocol(checked); protocol = null; notify("Протокол списка изменён") } },
+                            enabled = !busy && !listChanged)
+                        FreshCutSecondaryButton("Повторить проверку",
+                            { perform { protocol = cloud.previewListProtocol(row.id) } }, enabled = !busy && !listChanged)
                     }
                 }
                 val listGroup=directory.groups.firstOrNull { it.id==group }

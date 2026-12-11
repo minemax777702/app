@@ -1761,6 +1761,18 @@ class ShoppingRepository(
         SharedCatalog.only(buildCatalogSnapshot()).also { com.mok.buylist.sync.MutationClock.observe(it) }
     }
 
+    /** Account hub storage. The caller passes the final merged metadata-only
+     * snapshot while holding the hub transaction. No personal records are written.
+     */
+    internal suspend fun replaceAccountCatalog(source: Snapshot) = db.withTransaction {
+        require(source == SharedCatalog.only(source)) { "Account catalog contains private list data" }
+        writeCatalog(source)
+        val delta = snapshotRowDelta(dao.getTombstones().filter { it.kind == TombKind.PRODUCT.code },
+            source.tombs.map { Tombstone(it.kind.code, it.key, it.at) }) { it.kind to it.target }
+        dao.deleteTombstoneRows(delta.removed)
+        dao.upsertTombstones(delta.changed)
+    }
+
     /** Catalog-only transaction: do not rewrite items, buyers, archives or receipts. */
     internal suspend fun applySharedCatalog(remote: Snapshot, onChange: () -> Unit = {}) =
         applyProtectedSharedCatalog(remote, com.mok.buylist.sync.CatalogCardProtection(), onChange)

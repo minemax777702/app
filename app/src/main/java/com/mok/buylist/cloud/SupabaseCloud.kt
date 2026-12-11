@@ -46,6 +46,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
+internal data class ListProtocolPreview(val listId: String, val revision: Long, val active: Boolean,
+    val digest: String, val rows: Int, val items: Int, val archives: Int, val receipts: Int)
+
 internal data class CloudPerson(val id: String, val name: String, val admin: Boolean, val active: Boolean)
 internal data class CloudGroup(val id: String, val name: String, val owner: String)
 internal data class CloudList(val id: String, val name: String, val owner: String?, val group: String?, val revision: Long, val membersVisibility: String = "all_members", val isPrimary: Boolean = false)
@@ -131,6 +134,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private val mutex = Mutex() // local cache and pending mutations; no network calls under this lock
     private val refreshMutex = Mutex()
     private val catalogReadMutex = Mutex()
+    private val accountCatalog = com.mok.buylist.data.AccountCatalogStore(context)
     private val _smokingAccess = MutableStateFlow<SmokingAccess?>(null)
     internal val smokingAccess = _smokingAccess.asStateFlow()
 
@@ -1175,8 +1179,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             // This prevents showing an empty replacement list during the transition.
             migrateGuest(me, directory)
             // Open Room without any network wait. Incoming data will be merged afterwards.
-            if (_workspace.value?.listId != selected?.id)
-                publishWorkspace(selected?.let { open(me, it, cachedOnly = true) })
+            val nextWorkspace = selected?.let { open(me, it, cachedOnly = true) }
             // Reopen other existing per-list caches: an offline edit must not require
             // manually selecting that list again after a process restart.
             for (list in directory.accessibleLists) {
@@ -1187,6 +1190,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     catch (e: Exception) { reportFailure("local cache", e) }
                 }
             }
+            mergeLocalCatalogs(uid)
+            if (_workspace.value !== nextWorkspace) publishWorkspace(nextWorkspace)
             caches.values.toList()
         }
         updateWidget()
@@ -1278,6 +1283,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val value = CloudWorkspace(namespace, me.id, list.id, db, profile, repository, catalog, job)
         try {
             repository.listChangeOutbox(me.id, list.id).enable()
+            val metadata = accountCatalog.merge(me.id, listOf(repository.exportSharedCatalog()))
+            repository.applySharedCatalog(metadata)
             // Pull before making a new list editable. Never treat a missing remote row as an empty list.
             if (!cachedOnly) sync(value)
             repository.exportSnapshot() // Advance the clock before permitting any local edit.
@@ -1329,9 +1336,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
      */
     private suspend fun mergeLocalCatalogs(uid: String) {
         val replicas = caches.values.filter { it.userId == uid && it.job.isActive }
-        val catalog = replicas.fold(Snapshot()) { result, cache ->
-            SharedCatalog.merge(result, cache.repository.exportSharedCatalog())
-        }
+        val catalog = accountCatalog.merge(uid, replicas.map { it.repository.exportSharedCatalog() })
         for (cache in replicas) cache.repository.applySharedCatalog(catalog)
     }
 
@@ -1399,9 +1404,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         var legacy = Snapshot()
         for (id in legacyIds.distinct().filterNot { it in imported }) {
             check(authenticated(uid))
-            val row = api().from("list_states").select { filter { eq("list_id", id) } }.rows().singleOrNull()
-                ?: continue
-            legacy = SharedCatalog.merge(legacy, decodeSnapshot(row.string("payload").orEmpty()))
+            val snapshot = readFullListForCatalogImport(uid, id) ?: continue
+            legacy = SharedCatalog.merge(legacy, snapshot)
             completed += id
         }
         repeat(4) {
@@ -1409,17 +1413,19 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val baseline = readCatalogRemote(uid)
             val revision = baseline.revision
             val rawRemote = baseline.snapshot()
-            val serverRedirects = readCatalogRedirects(uid)
+            var serverRedirects = readCatalogRedirects(uid)
             var cardProtection = baseline.cardProtection
             fun protect(snapshot: Snapshot) = com.mok.buylist.data.withServerCatalogRedirects(snapshot, serverRedirects)
             val remote = SharedCatalog.merge(Snapshot(), protect(rawRemote))
-            var merged = SharedCatalog.merge(remote, protect(legacy))
+            val sources = mutableListOf(remote, legacy)
             for (cache in replicas) {
                 check(authenticated(uid))
                 if (cache.userId == uid && cache.job.isActive)
-                    merged = SharedCatalog.merge(merged, protect(cache.repository.exportSharedCatalog()))
+                    sources += cache.repository.exportSharedCatalog()
             }
-            merged = protect(cardProtection.apply(SharedCatalog.merge(Snapshot(), protect(merged))))
+            // Persist the union before attempting network writes. Pending metadata
+            // survives a process restart even if the originating list is closed.
+            var merged = accountCatalog.merge(uid, sources, cardProtection, serverRedirects)
             if (merged != rawRemote) {
                 markSyncChanges()
                 check(authenticated(uid))
@@ -1436,7 +1442,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                         check(committed.revision > revision)
                         // A concurrent administrator merge may have updated the protected ledger.
                         cardProtection = committed.cardProtection
-                        merged = cardProtection.apply(SharedCatalog.merge(Snapshot(), protectedCatalog(committed, uid)))
+                        serverRedirects = readCatalogRedirects(uid)
+                        merged = accountCatalog.merge(uid, listOf(committed.snapshot()), cardProtection, serverRedirects)
                     }
                     else -> error("Unknown catalog commit response")
                 }
@@ -1453,6 +1460,38 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
         error("Concurrent shared catalog update")
     }
+
+    /** V3 hides legacy payloads with RLS. Import old catalogs through the
+     * same access-checked row RPC, including lists never opened on this device.
+     */
+    private suspend fun readFullListForCatalogImport(uid: String, listId: String): Snapshot? {
+        check(authenticated(uid))
+        val response = try {
+            readFullListProtocol(listId)
+        } catch (missing: SessionRpcException) {
+            if (missing.status != 404) throw missing
+            null
+        }
+        check(authenticated(uid))
+        if (response != null) return when (response.string("mode")) {
+            "legacy_full" -> decodeSnapshot(requireNotNull(response.string("payload")))
+            "rows_full" -> decodeFullListManifest(response).snapshot()
+            else -> error("Expected complete list response")
+        }
+        val row = api().from("list_states").select { filter { eq("list_id", listId) } }.rows().singleOrNull()
+            ?: return null
+        check(authenticated(uid))
+        return decodeSnapshot(row.string("payload").orEmpty())
+    }
+
+    private suspend fun readFullListProtocol(listId: String): JsonObject =
+        Json.parseToJsonElement(sessionRpc("read_list_rows_v3", buildJsonObject {
+            put("p_list_id", listId); put("p_known_revision", -1L); put("p_known_digest", "")
+        })).jsonObject
+
+    private fun decodeFullListManifest(reply: JsonObject): ListWireManifest =
+        ListWireManifest.fromRows(decodeListWireChanges(reply.getValue("rows").jsonArray),
+            requireNotNull(reply.string("digest")))
 
     /** Separate catalog price exchange; never include private fiscal receipts or addresses. */
     private suspend fun syncOutletPrices(uid: String, replicas: List<CloudWorkspace>) {
@@ -1607,6 +1646,73 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP)))
     }
 
+    /** Admin-only, access-checked and revision-bound conversion. The preview
+     * never writes; an explicit second action is required to switch protocol.
+     */
+    internal suspend fun previewListProtocol(listId: String): ListProtocolPreview = refreshMutex.withLock {
+        val uid = requireCatalogAdmin()
+        check(directory.value.accessibleLists.any { it.id == listId }) { "Нет доступа к списку" }
+        val reply = readFullListProtocol(listId)
+        check(requireCatalogAdmin() == uid)
+        listProtocolPreview(listId, reply)
+    }
+
+    private fun listProtocolPreview(listId: String, reply: JsonObject): ListProtocolPreview {
+        val active = reply.string("mode") == "rows_full"
+        check(active || reply.string("mode") == "legacy_full")
+        val manifest = if (active) decodeFullListManifest(reply)
+            else ListWireManifest.verifiedForCutover(decodeSnapshot(requireNotNull(reply.string("payload"))))
+        val source = manifest.verifiedLegacySnapshot()
+        val digest = if (active) manifest.digest else java.security.MessageDigest.getInstance("MD5")
+            .digest(requireNotNull(reply.string("payload")).toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return ListProtocolPreview(listId, reply.getValue("revision").jsonPrimitive.long, active,
+            digest, manifest.rows.size, source.items.size, source.archives.size, source.receipts.size)
+    }
+
+    internal suspend fun switchListProtocol(expected: ListProtocolPreview) = refreshMutex.withLock {
+        val uid = requireCatalogAdmin()
+        check(directory.value.accessibleLists.any { it.id == expected.listId }) { "Нет доступа к списку" }
+        val current = mutex.withLock { caches.values.firstOrNull { it.userId == uid && it.listId == expected.listId } }
+        if (current != null) {
+            val local = SharedCatalog.withoutOutletPrices(current.repository.exportSnapshot())
+            val known = current.syncObservation.knownRemote()
+            check(known != null && known.revision == expected.revision &&
+                SyncMerge.merge(local, known.snapshot) == SyncMerge.merge(known.snapshot, known.snapshot)) {
+                "Сначала синхронизируйте локальные изменения и повторите проверку"
+            }
+        }
+        val reply = readFullListProtocol(expected.listId)
+        check(requireCatalogAdmin() == uid)
+        check(listProtocolPreview(expected.listId, reply) == expected) { "Список изменился. Повторите проверку." }
+        val args = buildJsonObject {
+            put("p_list_id", expected.listId); put("p_expected_revision", expected.revision)
+            if (expected.active) {
+                val source = decodeFullListManifest(reply).verifiedLegacySnapshot()
+                val encoded = Base64.encodeToString(SyncCodec.encodeCurrent(source), Base64.NO_WRAP)
+                require(encoded.length <= 8_388_608) { "Список превышает предел старого формата" }
+                put("p_digest", expected.digest); put("p_payload", encoded)
+            } else {
+                val manifest = ListWireManifest.verifiedForCutover(decodeSnapshot(requireNotNull(reply.string("payload"))))
+                put("p_legacy_digest", expected.digest); put("p_digest", manifest.digest)
+                put("p_rows", encodeListWireChanges(manifest.rows.map { ListWireChange(it.key, it.value) }))
+            }
+        }
+        check(requireCatalogAdmin() == uid)
+        val method = if (expected.active) "rollback_list_rows_v3" else "activate_list_rows_v3"
+        val revision = sessionRpc(method, args).trim().toLong()
+        check(revision == expected.revision + 1 && requireCatalogAdmin() == uid)
+        current?.syncObservation?.forgetRemote()
+        current?.listRowsSupported = true
+        signal()
+    }
+
+    private fun encodeListWireChanges(changes: List<ListWireChange>) = JsonArray(changes.map { change -> buildJsonObject {
+        put("section", change.identity.section)
+        put("row_key", change.identity.key)
+        put("payload", change.payload?.let(::JsonPrimitive) ?: JsonNull)
+    } })
+
     private fun decodeListWireChanges(rows: JsonArray): List<ListWireChange> = rows.map { element ->
         val row = element.jsonObject
         ListWireChange(ListWireKey(requireNotNull(row.string("section")), requireNotNull(row.string("row_key"))),
@@ -1624,11 +1730,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             put("p_expected_revision", server.revision)
             put("p_base_digest", base.digest)
             put("p_next_digest", next.digest)
-            put("p_changes", JsonArray(changes.map { change -> buildJsonObject {
-                put("section", change.identity.section)
-                put("row_key", change.identity.key)
-                put("payload", change.payload?.let(::JsonPrimitive) ?: JsonNull)
-            } }))
+            put("p_changes", encodeListWireChanges(changes))
         })).jsonObject
         check(authenticated(cache.userId) && cache.job.isActive)
         return when (reply.string("status")) {

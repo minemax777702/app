@@ -70,7 +70,10 @@ internal class ListWireManifest private constructor(val rows: Map<ListWireKey, S
         }
     }
 
-    fun snapshot(): Snapshot {
+    /** Original decoded rows, without LWW normalization. Used for lossless
+     * cutover/rollback verification rather than ordinary conflict resolution.
+     */
+    private fun rawSnapshot(): Snapshot {
         val records = rows.entries.map { (key, payload) -> decodeRow(key, payload) }
         return Snapshot(
             users = records.flatMap { it.users }, items = records.flatMap { it.items },
@@ -81,10 +84,33 @@ internal class ListWireManifest private constructor(val rows: Map<ListWireKey, S
             customProductBarcodes = records.flatMap { it.customProductBarcodes },
             storeProducts = records.flatMap { it.storeProducts }, receipts = records.flatMap { it.receipts },
             receiptLinks = records.flatMap { it.receiptLinks },
-        ).let { SyncMerge.merge(it, it) }
+        )
+    }
+
+    fun snapshot(): Snapshot = rawSnapshot().let { SyncMerge.merge(it, it) }
+
+    fun verifiedLegacySnapshot(): Snapshot {
+        val source = rawSnapshot()
+        val canonical = snapshot()
+        require(source.wireRecords().toMap() == canonical.wireRecords().toMap()) {
+            "List rows require reconciliation before protocol conversion"
+        }
+        val encoded = SyncCodec.encodeCurrent(source)
+        require(SyncCodec.decodeCurrent(encoded).wireRecords().toMap() == source.wireRecords().toMap()) {
+            "Legacy codec cannot preserve every list row"
+        }
+        return source
     }
 
     companion object {
+        fun verifiedForCutover(source: Snapshot): ListWireManifest {
+            val manifest = fromSnapshot(source)
+            require(manifest.verifiedLegacySnapshot().wireRecords().toMap() == source.wireRecords().toMap()) {
+                "Protocol conversion would change list data"
+            }
+            return manifest
+        }
+
         fun fromSnapshot(snapshot: Snapshot, previous: ListWireManifest? = null): ListWireManifest {
             val records = snapshot.wireRecords()
             require(records.map { it.first }.distinct().size == records.size)

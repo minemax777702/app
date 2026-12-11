@@ -41,6 +41,14 @@ class ListWireManifestTest {
         assertTrue(runCatching { base.apply(changes + changes.first(), next.digest) }.isFailure)
     }
 
+    @Test fun losslessCutoverAndRollbackKeepAllFiscalRows() {
+        val verified = ListWireManifest.verifiedForCutover(source)
+        assertEquals(source, SyncMerge.merge(verified.verifiedLegacySnapshot(), verified.verifiedLegacySnapshot()))
+        val obsolete = source.copy(tombs = listOf(SyncTomb(TombKind.ITEM, item.key, 1000)))
+        assertTrue(runCatching { ListWireManifest.verifiedForCutover(obsolete) }.isFailure)
+        assertTrue(runCatching { ListWireManifest.verifiedForCutover(source.copy(items = listOf(item, item))) }.isFailure)
+    }
+
     @Test fun fullRowIdentityAndDigestAreValidated() {
         val original = ListWireManifest.fromSnapshot(source)
         val rows = original.rows.map { ListWireChange(it.key, it.value) }

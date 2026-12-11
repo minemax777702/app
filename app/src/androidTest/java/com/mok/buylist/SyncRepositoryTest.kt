@@ -644,6 +644,31 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun accountCatalogSurvivesReopenWithoutPrivateListDataOrOtherAccountLeakage() = runBlocking {
+        val account = java.util.UUID.randomUUID().toString()
+        val other = java.util.UUID.randomUUID().toString()
+        val names = listOf(account, other).map { com.mok.buylist.data.AccountCatalogStore.databaseName(it) }
+        try {
+            val product = a.saveMagnitProduct(com.mok.buylist.data.MagnitProduct(
+                "1000334343", "Молоко 350 г", 13999L, null, false, "", 8, "992105", 100L))!!
+            assertTrue(a.addCustomToList(product.custom!!))
+            val snapshot = a.exportSnapshot()
+            val store = com.mok.buylist.data.AccountCatalogStore(context)
+            val catalog = store.merge(account, listOf(snapshot))
+            assertTrue(catalog.items.isEmpty() && catalog.users.isEmpty() && catalog.archives.isEmpty() && catalog.receipts.isEmpty())
+            assertTrue(catalog.customProducts.any { it.id == product.custom!!.id })
+            val reopened = com.mok.buylist.data.AccountCatalogStore(context)
+            assertEquals(catalog, reopened.merge(account, emptyList()))
+            assertTrue(reopened.merge(other, emptyList()).customProducts.isEmpty())
+            b.applySharedCatalog(catalog)
+            assertTrue(b.exportSnapshot().items.isEmpty())
+            assertTrue(b.exportSharedCatalog().customProducts.any { it.id == product.custom!!.id })
+        } finally {
+            names.forEach { context.deleteDatabase(it) }
+        }
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(
