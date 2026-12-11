@@ -397,8 +397,8 @@ jobs:
             fi
             sleep "$((attempt * 30))"
           done
-          test -s app/schemas/com.mok.buylist.data.AppDatabase/29.json
-          cp app/schemas/com.mok.buylist.data.AppDatabase/29.json room-migration-evidence/
+          test -s app/schemas/com.mok.buylist.data.AppDatabase/30.json
+          cp app/schemas/com.mok.buylist.data.AppDatabase/30.json room-migration-evidence/
           git rev-parse HEAD > room-migration-evidence/commit.txt
       - name: Enable KVM
         run: |

@@ -528,6 +528,36 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun listOutboxRetainsEditsAfterExportAndRejectsOtherWorkspace() = runBlocking {
+        val cloud = ShoppingRepository(context, dbA, profileA, accountId = profileA.id)
+        val outbox = cloud.listChangeOutbox(profileA.id, "list-a")
+        outbox.enable()
+        a.addFixture("Чай")
+        val sent = outbox.capture { cloud.exportSnapshot() }
+        a.addFixture("Молоко")
+        val newer = outbox.capture { cloud.exportSnapshot() }
+        assertTrue(newer.watermark > sent.watermark)
+        assertEquals(listOf("Чай"), sent.snapshot.items.map { it.name })
+        outbox.acknowledge(1, sent.watermark)
+        val remaining = dbA.shoppingDao().getListOutboxChanges()
+        assertTrue(remaining.isNotEmpty())
+        assertTrue(remaining.all { it.sequence > sent.watermark })
+        val reopened = cloud.listChangeOutbox(profileA.id, "list-a")
+        reopened.enable()
+        assertEquals(remaining, dbA.shoppingDao().getListOutboxChanges())
+        val foreign = runCatching { cloud.listChangeOutbox(profileA.id, "other-list").enable() }
+        assertTrue(foreign.isFailure)
+        val otherAccount = runCatching { cloud.listChangeOutbox(profileB.id, "list-a") }
+        assertTrue(otherAccount.isFailure)
+        reopened.acknowledge(0, newer.watermark)
+        assertEquals(remaining, dbA.shoppingDao().getListOutboxChanges())
+        reopened.acknowledge(2, newer.watermark)
+        assertTrue(dbA.shoppingDao().getListOutboxChanges().isEmpty())
+        assertEquals(2L, dbA.shoppingDao().getListOutboxScope()!!.acknowledgedRevision)
+        assertEquals(setOf("Чай", "Молоко"), cloud.getItems().map { it.name }.toSet())
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(

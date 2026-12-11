@@ -9,6 +9,19 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShoppingDao {
+    @Query("SELECT * FROM list_outbox_scope WHERE id=1")
+    suspend fun getListOutboxScope(): ListOutboxScope?
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putListOutboxScope(scope: ListOutboxScope)
+    @Insert
+    suspend fun appendListOutboxChange(change: ListOutboxChange)
+    @Query("SELECT max(sequence) FROM list_outbox_changes")
+    suspend fun listOutboxWatermark(): Long?
+    @Query("SELECT * FROM list_outbox_changes ORDER BY sequence")
+    suspend fun getListOutboxChanges(): List<ListOutboxChange>
+    @Query("DELETE FROM list_outbox_changes WHERE sequence <= :watermark")
+    suspend fun acknowledgeListOutbox(watermark: Long)
+
     @Query("SELECT * FROM catalog_identity_map ORDER BY legacyKey")
     suspend fun getIdentityMappings(): List<CatalogIdentityMapping>
     @Insert(onConflict = OnConflictStrategy.IGNORE)

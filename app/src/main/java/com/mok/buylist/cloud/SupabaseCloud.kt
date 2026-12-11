@@ -1261,6 +1261,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val repository = ShoppingRepository(context, db, profile, catalog, me.id)
         val value = CloudWorkspace(namespace, me.id, list.id, db, profile, repository, catalog, job)
         try {
+            repository.listChangeOutbox(me.id, list.id).enable()
             // Pull before making a new list editable. Never treat a missing remote row as an empty list.
             if (!cachedOnly) sync(value)
             repository.exportSnapshot() // Advance the clock before permitting any local edit.
@@ -1475,6 +1476,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     }
 
     private suspend fun sync(cache: CloudWorkspace) {
+        val outbox = cache.repository.listChangeOutbox(cache.userId, cache.listId)
         repeat(4) {
             check(authenticated(cache.userId) && cache.job.isActive)
             val row = api().from("list_states").select { filter { eq("list_id",cache.listId) } }.rows().single()
@@ -1491,8 +1493,11 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             }
             // Applying remote changes is transactional, but local edits may have
             // arrived since the first export. Publish the latest durable snapshot.
-            val outgoing = SyncMerge.merge(SharedCatalog.withoutOutletPrices(cache.repository.exportSnapshot()), remote)
+            val envelope = outbox.capture { cache.repository.exportSnapshot() }
+            val outgoing = SyncMerge.merge(SharedCatalog.withoutOutletPrices(envelope.snapshot), remote)
             if (outgoing == SyncMerge.merge(rawRemote, rawRemote)) {
+                check(authenticated(cache.userId) && cache.job.isActive)
+                outbox.acknowledge(revision, envelope.watermark)
                 cache.syncObservation.acknowledge(outgoing)
                 return
             }
@@ -1504,8 +1509,10 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 put("revision", revision+1); put("payload", data)
             }) { select(); filter { eq("list_id", cache.listId); eq("revision", revision) } }.rows()
             if (saved.size == 1) {
-                // Подтверждаем именно отправленный снимок, а не новый export:
-                // последующая локальная правка должна инициировать обмен.
+                // A failed request or a closed workspace leaves the outbox pending.
+                // Only the exact exported watermark is acknowledged, not later edits.
+                check(authenticated(cache.userId) && cache.job.isActive)
+                outbox.acknowledge(revision + 1, envelope.watermark)
                 cache.syncObservation.acknowledge(outgoing)
                 return
             }

@@ -1704,6 +1704,11 @@ class ShoppingRepository(
 
     internal fun normalizationQueue(namespace: String) = ReceiptNormalizationQueue(context, namespace, db)
 
+    internal fun listChangeOutbox(userId: String, listId: String): ListChangeOutbox {
+        require(accountId == userId) { "List outbox must belong to the authenticated workspace" }
+        return ListChangeOutbox(db, userId, listId)
+    }
+
     private suspend fun buildCatalogSnapshot(): Snapshot = Snapshot(
         products = dao.getLentaProducts(),
         productBarcodes = dao.getProductBarcodes(),

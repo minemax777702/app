@@ -17,6 +17,7 @@ class RoomMigrationTest {
     @Test fun simulatedV26PreservesReceipts() = checkUpgrade(26)
     @Test fun simulatedV27PreservesPlannedStore() = checkUpgrade(27)
     @Test fun simulatedV28PreservesOutletObservations() = checkUpgrade(28)
+    @Test fun simulatedV29PreservesIdentityReservationsAndJobs() = checkUpgrade(29)
 
     @Test fun historicalVersionsPreserveListItem() {
         for (version in 1..23) {
@@ -38,7 +39,7 @@ class RoomMigrationTest {
                 val migrated = AppDatabase.create(context, name)
                 try {
                     val db = migrated.openHelper.writableDatabase
-                    assertEquals("Migration from v$version", 29, db.version)
+                    assertEquals("Migration from v$version", 30, db.version)
                     db.query("SELECT name,createdAt FROM items WHERE id='item-fixture'").use {
                         assertTrue("Item from v$version", it.moveToFirst())
                         assertEquals("Молоко", it.getString(0))
@@ -67,8 +68,8 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(29, db.version)
-                for (table in listOf("catalog_identity_map", "trip_projection", "purchase_projection", "fiscal_line_projection", "architecture_projection_issues", "normalization_jobs")) {
+                assertEquals(30, db.version)
+                for (table in listOf("catalog_identity_map", "trip_projection", "purchase_projection", "fiscal_line_projection", "architecture_projection_issues", "normalization_jobs", "list_outbox_changes", "list_outbox_scope")) {
                     db.query("SELECT count(*) FROM $table").use {
                         assertTrue(it.moveToFirst())
                         assertEquals(0, it.getInt(0))
@@ -133,12 +134,28 @@ class RoomMigrationTest {
                     db.execSQL("CREATE INDEX index_outlet_price_observations_provider_outletId_productKey ON outlet_price_observations (provider,outletId,productKey)")
                     db.execSQL("INSERT INTO outlet_price_observations VALUES ('lenta','50','lenta:10',100,9999,1,'card',0)")
                 }
+                // v29 reconstructed from v28 and migration 28→29, not an authentic export.
+                if (version >= 29) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS catalog_identity_map (legacyKey TEXT NOT NULL PRIMARY KEY, productUuid TEXT NOT NULL)")
+                    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_catalog_identity_map_productUuid ON catalog_identity_map (productUuid)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS trip_projection (uid TEXT NOT NULL PRIMARY KEY, completedAt INTEGER NOT NULL, itemCount INTEGER NOT NULL, tripMillis INTEGER NOT NULL, visits INTEGER NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS purchase_projection (archiveUid TEXT NOT NULL, kind TEXT NOT NULL, lineIndex INTEGER NOT NULL, eventId TEXT, legacyProductKey TEXT, productUuid TEXT, name TEXT NOT NULL, buyer TEXT NOT NULL, storeId TEXT NOT NULL, quantity INTEGER, weightGrams INTEGER, unitPriceKopecks INTEGER, paidKopecks INTEGER, boughtAt INTEGER, rawEvent TEXT NOT NULL, PRIMARY KEY(archiveUid,kind,lineIndex))")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_projection_eventId ON purchase_projection (eventId)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_projection_productUuid ON purchase_projection (productUuid)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS fiscal_line_projection (receiptKey TEXT NOT NULL, lineIndex INTEGER NOT NULL, groupedIndex INTEGER NOT NULL, name TEXT NOT NULL, unit INTEGER NOT NULL, quantity TEXT NOT NULL, unitPriceKopecks INTEGER NOT NULL, sumKopecks INTEGER NOT NULL, barcode TEXT NOT NULL, PRIMARY KEY(receiptKey,lineIndex))")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS architecture_projection_issues (issue TEXT NOT NULL PRIMARY KEY)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS architecture_projection_state (id INTEGER NOT NULL PRIMARY KEY, dirty INTEGER NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS normalization_jobs (jobKey TEXT NOT NULL PRIMARY KEY, failures INTEGER NOT NULL, nextAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_normalization_jobs_nextAt ON normalization_jobs (nextAt)")
+                    db.execSQL("INSERT INTO catalog_identity_map VALUES ('lenta:123','68722525-1885-3fb1-a66c-885e754eb23d')")
+                    db.execSQL("INSERT INTO normalization_jobs VALUES ('fixture',1,61000,1000)")
+                }
                 db.version = version
             }
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(29, db.version)
+                assertEquals(30, db.version)
                 db.query("SELECT plannedStoreId,plannedStoreAt FROM items WHERE id='item-fixture'").use {
                     assertTrue(it.moveToFirst())
                     assertEquals(if (version >= 27) "store-fixture" else "", it.getString(0))
@@ -197,6 +214,21 @@ class RoomMigrationTest {
                         assertEquals(1, it.getInt(5))
                         assertEquals("card", it.getString(6))
                         assertEquals(0, it.getInt(7))
+                    }
+                }
+                db.query("SELECT count(*) FROM list_outbox_changes").use {
+                    assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0))
+                }
+                db.query("SELECT count(*) FROM list_outbox_scope").use {
+                    assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0))
+                }
+                if (version >= 29) {
+                    db.query("SELECT productUuid FROM catalog_identity_map WHERE legacyKey='lenta:123'").use {
+                        assertTrue(it.moveToFirst())
+                        assertEquals("68722525-1885-3fb1-a66c-885e754eb23d", it.getString(0))
+                    }
+                    db.query("SELECT nextAt FROM normalization_jobs WHERE jobKey='fixture'").use {
+                        assertTrue(it.moveToFirst()); assertEquals(61000L, it.getLong(0))
                     }
                 }
                 db.query("SELECT count(*) FROM lenta_products").use {
