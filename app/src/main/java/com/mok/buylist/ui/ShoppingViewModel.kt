@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -145,9 +146,16 @@ class ShoppingViewModel internal constructor(application: Application, workspace
     val customBarcodes: StateFlow<List<CustomProductBarcode>> = repository.observeCustomBarcodes()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    internal val magnitOffers = combine(repository.observeOutletPrices(), app.catalogSearchSettings.forAccount(workspace?.userId)) { rows, settings ->
-        com.mok.buylist.data.latestOutletObservations(rows, "magnit", settings.magnitStoreCode)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    internal val magnitOffers = app.catalogSearchSettings.forAccount(workspace?.userId)
+        .map { it.magnitStoreCode }
+        .distinctUntilChanged()
+        .flatMapLatest { outlet ->
+            kotlinx.coroutines.flow.flow {
+                // Invalidate the previous outlet immediately, before the new SQL query completes.
+                emit(emptyList<com.mok.buylist.data.OutletPriceObservation>())
+                repository.observeLatestOutletPrices("magnit", outlet).collect { emit(it) }
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val storeProducts: StateFlow<List<com.mok.buylist.data.StoreProduct>> =
         repository.observeStoreProducts()
@@ -171,6 +179,8 @@ class ShoppingViewModel internal constructor(application: Application, workspace
             }
         }, storeProducts, stores
     ) { project, links, shops -> project(links, shops) }
+        .distinctUntilChanged()
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
     private val priceInputs = combine(catalogIdentityInputs, lenta.address, magnitOffers) { input, address, offers ->
         Triple(input.first, address, input.second) to offers
     }

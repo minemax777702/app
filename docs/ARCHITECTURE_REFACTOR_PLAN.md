@@ -334,7 +334,7 @@ sequenceDiagram
 
 ### Чек-лист
 
-- [ ] A01. Kotlin/JVM и миграции Room обязательны при изменении данных; визуальный beta gate запускается по запросу.
+- [x] A01. Kotlin/JVM и миграции Room обязательны при изменении данных; визуальный beta gate запускается по запросу. Подтверждено CI для `9142e36e`: build и room-migrations успешны, 12 instrumented tests, UI skipped ([run 48723160715](https://github.com/minemax777702/app/actions/runs/48723160715)).
 - [ ] A02. Зафиксированы версии PostgreSQL, устранены или изолированы сироты и спорные заявки, replay проверен.
 - [ ] A03. UUID, legacy mapping, tombstones, redirect и все ссылки сверены.
 - [ ] A04. Входы используют единый resolver, регрессии и офлайн-очередь проходят.

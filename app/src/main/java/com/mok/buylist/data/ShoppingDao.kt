@@ -9,8 +9,21 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShoppingDao {
+    @Query("""
+        SELECT observation.* FROM outlet_price_observations AS observation
+        WHERE observation.provider = :provider AND observation.outletId = :outletId
+          AND NOT EXISTS (
+            SELECT 1 FROM outlet_price_observations AS newer
+            WHERE newer.provider = observation.provider
+              AND newer.outletId = observation.outletId
+              AND newer.productKey = observation.productKey
+              AND newer.observedAt > observation.observedAt
+          )
+        ORDER BY observation.productKey
+    """)
+    fun observeLatestOutletPrices(provider: String, outletId: String): Flow<List<OutletPriceObservation>>
     @Query("SELECT * FROM outlet_price_observations")
-    fun observeOutletPrices(): Flow<List<OutletPriceObservation>>
+    suspend fun getAllOutletPrices(): List<OutletPriceObservation>
     @Query("SELECT * FROM outlet_price_observations WHERE synced=0 ORDER BY observedAt LIMIT :limit")
     suspend fun pendingOutletPrices(limit: Int): List<OutletPriceObservation>
     @Query("SELECT * FROM outlet_price_observations WHERE provider=:provider AND outletId=:outletId")

@@ -396,6 +396,28 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun catalogPreflightAndOutletReadDoNotRewriteHistoricalData() = runBlocking {
+        val remote = com.mok.buylist.data.MagnitProduct(
+            "1000334343", "Колбаса 350 г", 13999L, null, false, "", 8,
+            outletId = "992105", observedAt = 100L)
+        val saved = a.saveMagnitProduct(remote)!!
+        a.saveMagnitProduct(remote.copy(priceKopecks = 11999L, observedAt = 200L))
+        a.saveMagnitProduct(remote.copy(outletId = "992106", priceKopecks = 14999L, observedAt = 300L))
+        assertTrue(a.addCustomToList(saved.custom!!, plannedStoreId = saved.storeId))
+        val before = a.exportSnapshot()
+        val inventory = a.catalogIdentityPreflight()
+        assertTrue(saved.key in inventory.ids)
+        assertEquals(inventory, a.catalogIdentityPreflight())
+        assertEquals(before, a.exportSnapshot())
+        val first = a.observeLatestOutletPrices("magnit", "992105").first()
+        val second = a.observeLatestOutletPrices("magnit", "992106").first()
+        assertEquals(1, first.size)
+        assertEquals(11999L, first.single().priceKopecks)
+        assertEquals(14999L, second.single().priceKopecks)
+        assertEquals(3, dbA.shoppingDao().getAllOutletPrices().size)
+    }
+
+    @Test
     fun restoringBackupAdoptsIdentityAfterSuccessfulMerge() = runBlocking {
         a.addFixture("Хлеб")
         val backup = com.mok.buylist.sync.BackupContents(

@@ -35,3 +35,21 @@ internal fun decodeSmokingExpensePage(raw: String): SmokingExpensePage {
                 row.getValue("amount_kopecks").jsonPrimitive.long, row["revision"]?.jsonPrimitive?.longOrNull ?: 0L)
         }, result.getValue("has_more").jsonPrimitive.boolean)
 }
+
+/** Legacy smoking presentation is a projection of the same ledger records. */
+internal const val SMOKING_CATEGORY_ID = "smoking"
+
+internal fun ExpenseConfig.toSmokingAccess(): SmokingAccess? {
+    val category = categories.singleOrNull { it.id == SMOKING_CATEGORY_ID } ?: return null
+    return SmokingAccess(account, administrator, category.users.filter { administrator || it.userId == account }.map {
+        SmokingTracking(it.userId, category.active && it.enabled, it.active, it.hasHistory)
+    })
+}
+
+internal fun SmokingExpense.toLedgerExpense(): LedgerExpense =
+    LedgerExpense(id, userId, date, amountKopecks, revision, emptyMap())
+
+internal fun LedgerPage.toSmokingExpensePage(): SmokingExpensePage =
+    SmokingExpensePage(amount, count, entries.map {
+        SmokingExpense(it.id, it.userId, it.date, it.amount, it.revision)
+    }, hasMore)

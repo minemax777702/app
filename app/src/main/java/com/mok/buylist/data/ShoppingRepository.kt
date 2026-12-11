@@ -52,7 +52,8 @@ class ShoppingRepository(
     private val profile: UserProfile,
 ) {
     private val dao = db.shoppingDao()
-    internal fun observeOutletPrices(): Flow<List<OutletPriceObservation>> = dao.observeOutletPrices()
+    internal fun observeLatestOutletPrices(provider: String, outletId: String): Flow<List<OutletPriceObservation>> =
+        dao.observeLatestOutletPrices(provider, outletId)
     private fun selectedMagnitOutlet(): String {
         val app = context.applicationContext as com.mok.buylist.ShoppingApp
         return app.catalogSearchSettings.forAccount(app.lentaAddressSettings.current.value.account).value.magnitStoreCode
@@ -1720,8 +1721,13 @@ class ShoppingRepository(
         }
     }
 
-    private suspend fun buildSnapshot(): Snapshot {
-        migrateLegacyReceipts()
+    /** A consistent local preflight; never rewrite IDs or import legacy files during an audit. */
+    internal suspend fun catalogIdentityPreflight(): CatalogUuidInventory = db.withTransaction {
+        catalogUuidInventory(buildSnapshot(importLegacyReceipts = false), dao.getAllOutletPrices())
+    }
+
+    private suspend fun buildSnapshot(importLegacyReceipts: Boolean = true): Snapshot {
+        if (importLegacyReceipts) migrateLegacyReceipts()
         return Snapshot(
             receipts = dao.getReceipts(), receiptLinks = dao.getReceiptLinks(),
             products = dao.getLentaProducts(),
