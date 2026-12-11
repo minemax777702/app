@@ -1440,7 +1440,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             }
             // Persist the union before attempting network writes. Pending metadata
             // survives a process restart even if the originating list is closed.
-            var merged = accountCatalog.merge(uid, sources, cardProtection, serverRedirects)
+            val envelope = accountCatalog.capture(uid, sources, cardProtection, serverRedirects)
+            var merged = envelope.snapshot
+            var confirmedRevision: Long? = revision.takeIf { merged == rawRemote }
             if (merged != rawRemote) {
                 markSyncChanges()
                 check(authenticated(uid))
@@ -1455,6 +1457,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                         check(authenticated(uid))
                         val committed = readCatalogRemote(uid)
                         check(committed.revision > revision)
+                        // Подтверждаем только отправленный снимок. При изменении
+                        // сервером его состава очередь останется до следующей сверки.
+                        if (committed.snapshot() == envelope.snapshot) confirmedRevision = committed.revision
                         // A concurrent administrator merge may have updated the protected ledger.
                         cardProtection = committed.cardProtection
                         serverRedirects = readCatalogRedirects(uid)
@@ -1468,6 +1473,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 if (cache.userId == uid && cache.job.isActive)
                     cache.repository.applyProtectedSharedCatalog(merged, cardProtection, ::markSyncChanges)
             }
+            check(authenticated(uid))
+            confirmedRevision?.let { accountCatalog.acknowledge(uid, it, envelope.watermark) }
             check(authenticated(uid))
             if (completed.isNotEmpty())
                 check(prefs.edit().putStringSet(importKey, imported + completed).commit())
