@@ -88,7 +88,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val storeLinks by viewModel.storeProducts.collectAsStateWithLifecycle()
     val archive by viewModel.archive.collectAsStateWithLifecycle()
     val bought by viewModel.bought.collectAsStateWithLifecycle()
-    val knownPurchases = remember(archive, bought) { expensePurchases(archive, bought) }
+    val knownPurchases by catalogComputation(emptyList<ExpensePurchase>(), archive, bought) { expensePurchases(archive, bought) }
     val barcodeRows by catalog.barcodeRows.collectAsStateWithLifecycle()
     val customBarcodeRows by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val batch by viewModel.batchPriceRefresh.collectAsStateWithLifecycle()
@@ -110,7 +110,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     var customName by remember { mutableStateOf("") }
     var customBarcode by remember { mutableStateOf("") }
     var shownCount by rememberSaveable(query) { mutableStateOf(20) }
-    val rows = remember(products, query, barcodeRows) {
+    val rows by catalogComputation(emptyList<LentaProduct>(), products, query, barcodeRows) {
         val key = nameKeyOf(query)
         products.filter { key.isEmpty() || matchesProductSearch(it.name, it.pack, query) ||
             catalog.barcodeAliases(it.id).any { alias -> com.mok.buylist.sync.barcodeSearchMatches(alias, key) } }
@@ -127,24 +127,21 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             { viewModel.refreshPrice(product.id) }
         }
     }
-    val identities = remember(products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects, storeLinks, stores) {
-        com.mok.buylist.data.receiptAwareCatalogIdentities(
-            products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects, storeLinks, stores)
-    }
+    val identities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
     val localIndex = remember(customProducts, customBarcodeRows) {
         LocalProductSearchIndex(customProducts, customBarcodeRows)
     }
-    val ownRows = remember(localIndex, query) {
+    val ownRows by catalogComputation(emptyList<com.mok.buylist.data.CustomProduct>(), localIndex, query) {
         localIndex.search(query, showAllWhenBlank = true).sortedBy { nameKeyOf(it.name) }
     }
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
-    val priceIndex = remember(stores, storeLinks, knownPurchases, identities, products, address, magnitOffers, customProducts) {
+    val priceIndex by catalogComputation(ProductShopPriceIndex(emptyList(), emptyList(), emptyList()), stores, storeLinks, knownPurchases, identities, products, address, magnitOffers, customProducts) {
         ProductShopPriceIndex(stores, storeLinks, knownPurchases, identities, products, address, magnitOffers, customProducts)
     }
-    val shopPrices = remember(ownRows, rows, priceIndex) {
+    val shopPrices by catalogComputation(emptyMap<String, List<ProductShopPrice>>(), ownRows, rows, priceIndex) {
         (ownRows.map { "custom:" + it.id } + rows.map { "lenta:" + it.id }).associateWith(priceIndex::prices)
     }
-    val catalogRows = remember(ownRows, rows, shopPrices, address, identities, customProducts, products, priceIndex, catalogRedirects, storeLinks, stores, customBarcodeRows) {
+    val catalogRows by catalogComputation(emptyList<ProductSearchRow>(), ownRows, rows, shopPrices, address, identities, customProducts, products, priceIndex, catalogRedirects, storeLinks, stores, customBarcodeRows) {
         (ownRows.map { product ->
             ProductSearchRow.custom(product, cheapestShopPrice(shopPrices["custom:" + product.id].orEmpty())?.priceKopecks ?: product.estimatedPriceKopecks)
         } + rows.map { product ->
@@ -203,7 +200,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     }
     // Поиск во вкладке вариантов фильтрует целые семейства, а не их отдельные SKU.
     // Это сохраняет все фасовки даже при запросе по одному названию или штрихкоду.
-    val familyCatalogRows = remember(products, customProducts, priceIndex, address) {
+    val familyCatalogRows by catalogComputation(emptyList<ProductSearchRow>(), products, customProducts, priceIndex, address) {
         (
             customProducts.filterNot { it.deleted }.map { product ->
                 ProductSearchRow.custom(product, cheapestShopPrice(priceIndex.prices("custom:" + product.id))?.priceKopecks
@@ -214,8 +211,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         ).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
-    val familySuggestionsByKey = remember(familyCatalogRows, confirmedFamilies, excludedFamilyMembers, rejectedFamilies, familyTitles) {
-        productFamilySuggestions(familyCatalogRows, excludedFamilyMembers, confirmedFamilies, rejectedFamilies, familyTitles).associateBy { it.key }
+    val familySuggestionsByKey by catalogComputation(emptyMap<String, FamilySuggestion>(), variantsOnly, familyCatalogRows, confirmedFamilies, excludedFamilyMembers, rejectedFamilies, familyTitles) {
+        if (variantsOnly) productFamilySuggestions(familyCatalogRows, excludedFamilyMembers, confirmedFamilies, rejectedFamilies, familyTitles).associateBy { it.key }
+        else emptyMap()
     }
     val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly, familySuggestionsByKey, query) {
         val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }
@@ -254,7 +252,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         }
         return null
     }
-    val manualProducts = remember(familyCatalogRows, priceIndex, barcodeRows, customBarcodeRows, catalogRedirects) {
+    val manualProducts by catalogComputation(emptyList<FamilySelectionProduct>(), familyCatalogRows, priceIndex, barcodeRows, customBarcodeRows, catalogRedirects) {
         familyCatalogRows.mapNotNull { row ->
             val custom = row.custom
             val lenta = row.lenta
@@ -646,4 +644,15 @@ private fun CatalogProductManagementRow(
                 }
             }
         })
+}
+
+/** Подготовка каталога не выполняется во время отрисовки или прокрутки.
+ * При смене исходных данных устаревший результат не публикуется. */
+@Composable
+private fun <T> catalogComputation(
+    initial: T,
+    vararg keys: Any?,
+    compute: () -> T,
+): androidx.compose.runtime.State<T> = androidx.compose.runtime.produceState(initial, *keys) {
+    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { compute() }
 }
