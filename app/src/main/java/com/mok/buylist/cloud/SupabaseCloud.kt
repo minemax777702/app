@@ -165,7 +165,19 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private val catalogReadMutex = Mutex()
     private val catalogRedirectReadMutex = Mutex()
     private val catalogRedirectCache = CatalogRedirectLedgerCache(prefs)
-    private val accountCatalog = com.mok.buylist.data.AccountCatalogStore(context)
+    // One Room connection pool and one catalog per authenticated account.
+    // All list repositories use the same transaction manager with a private scope.
+    private val accountDatabases = mutableMapOf<String, AppDatabase>()
+    private fun accountDatabase(uid: String): AppDatabase = synchronized(accountDatabases) {
+        accountDatabases.getOrPut(uid) {
+            AppDatabase.create(context, com.mok.buylist.data.AccountCatalogStore.databaseName(uid))
+        }
+    }
+    private val accountCatalog = com.mok.buylist.data.AccountCatalogStore(context, ::accountDatabase)
+
+    private suspend fun hasLocalWorkspace(uid: String, listId: String, namespace: String): Boolean =
+        accountDatabase(uid).shoppingDao(listId).getListOutboxScope() != null ||
+            context.getDatabasePath("$namespace.db").exists()
 
     internal suspend fun importCatalogNormalization(uid: String, jobs: List<com.mok.buylist.data.NormalizationJob>) {
         check(authenticated(uid))
@@ -799,9 +811,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
 
     private suspend fun publishWorkspace(value: CloudWorkspace?) {
         if (value != null) {
-            // All callers hold the workspace mutex. Rehydrate before exposing
-            // the list to Compose or the widget, even with no connection.
-            reconcileLocalCatalogs(value.userId, value)
+            // The catalog already lives in this workspace's account database.
             if (_workspace.value !== value) value.repository.exportSnapshot()
             value.wasPublished = true
             publishedNamespaces.add(value.namespace)
@@ -1297,8 +1307,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         cache.job.cancel()
         scope.launch(Dispatchers.IO) {
             cache.job.join()
-            delay(1500)
-            cache.db.close()
+            // Other lists can still use the same account database.
+            // Never close their transaction manager from a workspace job.
         }
     }
 
@@ -1356,7 +1366,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             // offline process restart. Never open another account's cache.
             for (list in directory.accessibleLists) {
                 val namespace = "cloud-${me.id}-${list.id}"
-                if (context.getDatabasePath("$namespace.db").exists()) {
+                if (hasLocalWorkspace(me.id, list.id, namespace)) {
                     try { open(me, list, cachedOnly = true) }
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) { reportFailure("local catalog cache", e) }
@@ -1462,7 +1472,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             // manually selecting that list again after a process restart.
             for (list in directory.accessibleLists) {
                 val namespace = "cloud-${me.id}-${list.id}"
-                if (namespace !in caches && context.getDatabasePath("$namespace.db").exists()) {
+                if (namespace !in caches && hasLocalWorkspace(me.id, list.id, namespace)) {
                     try { open(me, list, cachedOnly = true) }
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) { reportFailure("local cache", e) }
@@ -1489,7 +1499,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         if (authenticated(uid)) {
             try {
                 val legacy = _directory.value.accessibleLists.map { it.id }.filter { it in realLists }
-                syncSharedCatalog(uid, currentCaches, legacy)
+                syncSharedCatalog(uid, legacy)
                 syncCatalogFamilies(uid)
                 try { syncOutletPrices(uid, currentCaches) }
                 catch (e: CancellationException) { throw e }
@@ -1551,25 +1561,18 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun open(me: CloudPerson, list: CloudList, cachedOnly: Boolean = false): CloudWorkspace {
         val namespace = "cloud-${me.id}-${list.id}"
         caches[namespace]?.let { return it }
-        val db = AppDatabase.create(context, "$namespace.db")
+        val db = accountDatabase(me.id)
         val job = SupervisorJob(scope.coroutineContext[Job])
         val cacheScope = CoroutineScope(scope.coroutineContext + job)
         val profile = UserProfile(context, "profile-$namespace").apply { adopt(me.id, me.name) }
-        val catalog = LentaCatalog(context, db, cacheScope, lentaSettings, me.id)
-        val repository = ShoppingRepository(context, db, profile, catalog, me.id)
+        val catalog = LentaCatalog(context, db, cacheScope, lentaSettings, me.id, list.id)
+        val repository = ShoppingRepository(context, db, profile, catalog, me.id, list.id, "$namespace.db")
         val value = CloudWorkspace(namespace, me.id, list.id, db, profile, repository, catalog, job)
         try {
-            repository.listChangeOutbox(me.id, list.id).enable()
-            val protection = cachedCatalogProtection(me.id)
-            val redirects = catalogRedirectCache.read(me.id)
-            accountCatalog.merge(me.id, listOf(repository.exportSharedCatalog()), protection, redirects)
+            com.mok.buylist.data.AccountWorkspaceMigration.importIfNeeded(context, db, me.id,
+                list.id, "$namespace.db", lentaSettings.read(me.id)?.address.orEmpty(),
+                cachedCatalogProtection(me.id), catalogRedirectCache.read(me.id))
             value.wasPublished = namespace in publishedNamespaces
-            if (!value.wasPublished) {
-                val history = accountCatalog.importOutletHistory(me.id, repository.exportOutletHistory())
-                repository.compactOutletHistory(history, keepLatest = false)
-            }
-            // Cold replicas need not contain the full catalog. Publication
-            // rehydrates the chosen list before any UI operation can use it.
             if (!cachedOnly) sync(value)
             repository.prepareReceipts()
             repository.exportSyncSnapshot() // Advance the clock before permitting any local edit.
@@ -1593,7 +1596,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             return value
         } catch (e: Exception) {
             job.cancel()
-            db.close()
             throw e
         }
     }
@@ -1611,34 +1613,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     }
     private suspend fun updateWidget() {
         try { ShoppingWidget().updateAll(context) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
-    }
-
-    /**
-     * Commit metadata to the account before compacting cold workspaces.
-     * Only the selected workspace receives a complete materialization.
-     * Previously displayed workspaces are left intact until a cold start.
-     * Called with the workspace mutex held.
-     */
-    private suspend fun reconcileLocalCatalogs(uid: String, selected: CloudWorkspace) {
-        check(selected.userId == uid && selected.job.isActive)
-        val replicas = caches.values.filter { it.userId == uid && it.job.isActive }
-        val protection = cachedCatalogProtection(uid)
-        val redirects = catalogRedirectCache.read(uid)
-        val catalog = accountCatalog.merge(uid, replicas.map { it.repository.exportSharedCatalog() }, protection, redirects)
-        selected.repository.applyProtectedSharedCatalog(catalog, protection, serverRedirects = redirects)
-        if (_workspace.value !== selected) {
-            // Recover prices before publication, including offline observations
-            // previously moved from a cold list into the account ledger.
-            val address = lentaSettings.read(uid)?.address.orEmpty()
-            val app = context.applicationContext as com.mok.buylist.ShoppingApp
-            val magnitOutlet = app.catalogSearchSettings.forAccount(uid).value.magnitStoreCode
-            val scopes = replicas.flatMap { it.repository.outletScopes(address, magnitOutlet) }.toSet()
-            selected.repository.hydrateOutletPrices(accountCatalog.latestOutletPrices(uid, scopes), address)
-        }
-        for (cache in replicas) {
-            if (cache !== selected && !cache.wasPublished)
-                cache.repository.compactInactiveCatalog(catalog)
-        }
     }
 
     /**
@@ -1695,7 +1669,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         result
     }
 
-    private suspend fun syncSharedCatalog(uid: String, replicas: List<CloudWorkspace>, legacyIds: List<String>) {
+    private suspend fun syncSharedCatalog(uid: String, legacyIds: List<String>) {
         val importKey = "shared_catalog_imported_$uid"
         val imported = prefs.getStringSet(importKey, emptySet()).orEmpty().toSet()
         val completed = mutableSetOf<String>()
@@ -1715,16 +1689,11 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             var cardProtection = baseline.cardProtection
             fun protect(snapshot: Snapshot) = com.mok.buylist.data.withServerCatalogRedirects(snapshot, serverRedirects)
             val remote = SharedCatalog.merge(Snapshot(), protect(rawRemote))
-            val sources = mutableListOf(remote, legacy)
-            for (cache in replicas) {
-                check(authenticated(uid))
-                if (cache.userId == uid && cache.job.isActive)
-                    sources += cache.repository.exportSharedCatalog()
-            }
+            val sources = listOf(remote, legacy)
             // Persist the union before attempting network writes. Pending metadata
             // survives a process restart even if the originating list is closed.
             val envelope = accountCatalog.capture(uid, sources, cardProtection, serverRedirects)
-            var merged = envelope.snapshot
+            val merged = envelope.snapshot
             var confirmedRevision: Long? = revision.takeIf { merged == rawRemote }
             if (merged != rawRemote) {
                 markSyncChanges()
@@ -1746,17 +1715,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                         // A concurrent administrator merge may have updated the protected ledger.
                         cardProtection = committed.cardProtection
                         serverRedirects = readCatalogRedirects(uid)
-                        merged = accountCatalog.merge(uid, listOf(committed.snapshot()), cardProtection, serverRedirects)
+                        accountCatalog.merge(uid, listOf(committed.snapshot()), cardProtection, serverRedirects)
                     }
                     else -> error("Unknown catalog commit response")
                 }
             }
-            for (cache in replicas) {
-                check(authenticated(uid))
-                if (cache.userId == uid && cache.job.isActive && cache === _workspace.value)
-                    cache.repository.applyProtectedSharedCatalog(merged, cardProtection, ::markSyncChanges,
-                        serverRedirects = serverRedirects)
-            }
+            // The account capture is already visible to every authorized list.
             check(authenticated(uid))
             confirmedRevision?.let { accountCatalog.acknowledge(uid, it, envelope.watermark) }
             check(authenticated(uid))
@@ -1796,22 +1760,12 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val address = lentaSettings.read(uid)?.address.orEmpty()
         val app = context.applicationContext as com.mok.buylist.ShoppingApp
         val magnitOutlet = app.catalogSearchSettings.forAccount(uid).value.magnitStoreCode
-        val scopes = active.flatMap { it.repository.outletScopes(address, magnitOutlet) }.distinct().take(20)
-        val pages = active.map { cache ->
-            val rows = cache.repository.pendingOutletPrices(offset = cache.outletPendingOffset)
-            if (rows.isEmpty() && cache.outletPendingOffset != 0) {
-                cache.outletPendingOffset = 0
-                cache.repository.pendingOutletPrices()
-            } else rows
-        }
-        // Persist pending evidence from every replica before any RPC.
-        // On restart the account ledger replays the same observation keys.
-        val imported = pages.flatten().distinctBy { it.observationKey() }
-        val batch = accountCatalog.captureOutletPrices(uid, imported,
+        val repository = active.first().repository
+        val scopes = repository.outletScopes(address, magnitOutlet).toList().take(20)
+        val batch = accountCatalog.captureOutletPrices(uid, emptyList(),
             accountOutletCursor?.takeIf { it.first == uid }?.second ?: 0)
         check(authenticated(uid))
         val pending = batch.pending
-        val importedKeys = imported.mapTo(hashSetOf()) { it.observationKey() }
         val args = buildJsonObject {
             put("p_observations", JsonArray(pending.map { row -> buildJsonObject {
                 put("provider", row.provider); put("outlet_id", row.outletId); put("product_key", row.productKey)
@@ -1840,33 +1794,13 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         // Persist authoritative rows before touching the list projections.
         // A crash after this point can be recovered without another upload.
         accountCatalog.confirmOutletPrices(uid, confirmed + latest)
-        val accepted = (confirmed + batch.alreadyConfirmed + latest.filter { it.observationKey() in importedKeys })
-            .distinctBy { it.observationKey() }
-        val confirmedKeys = accepted.mapTo(hashSetOf()) { it.observationKey() }
+        val confirmedKeys = confirmed.mapTo(hashSetOf()) { it.observationKey() }
         accountOutletCursor = uid to (batch.offset + pending.count { it.observationKey() !in confirmedKeys })
         check(authenticated(uid))
         if (lentaSettings.read(uid)?.address.orEmpty() != address || app.catalogSearchSettings.forAccount(uid).value.magnitStoreCode != magnitOutlet) return
-        mutex.withLock {
-            check(authenticated(uid))
-            val selected = _workspace.value?.takeIf { it.userId == uid && it.job.isActive }
-            for ((index, cache) in active.withIndex()) {
-                if (!cache.job.isActive) continue
-                cache.repository.acknowledgeExistingOutletPrices(accepted)
-                // All imported rows are durable in the account queue. Advance past
-                // unacknowledged rows to admit subsequent pages fairly.
-                cache.outletPendingOffset += pages[index].count { it.observationKey() !in confirmedKeys }
-            }
-            if (selected != null) {
-                // A list is only a latest-price projection. Never fan the
-                // historical server response out to every list database.
-                selected.repository.applyOutletPrices(emptyList(), latest, address)
-                val history = accountCatalog.importOutletHistory(uid, selected.repository.exportOutletHistory())
-                selected.repository.compactOutletHistory(history, keepLatest = true)
-                // Compaction can remove pending rows that are already durable
-                // in the account queue. Restart the local page, not the hub cursor.
-                selected.outletPendingOffset = 0
-            }
-        }
+        // Every list reads the same durable observations. Apply local Lenta
+        // display quotes once, without another copy or history compaction.
+        repository.applyOutletPrices(confirmed, latest, address)
         if (pending.size >= 200 && confirmed.isNotEmpty() && confirmed.size == pending.size) signal()
     }
 
@@ -1971,12 +1905,11 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             // Applying remote changes is transactional, but local edits may have
             // arrived since the first export. Publish the latest durable snapshot.
             val envelope = outbox.capture { cache.repository.exportSyncSnapshot() }
-            val catalogSources = SharedCatalog.only(envelope.snapshot) to SharedCatalog.only(rawRemote)
+            val catalogSources = Snapshot() to SharedCatalog.only(rawRemote)
             if (cache.capturedCatalog != catalogSources) {
                 check(authenticated(cache.userId) && cache.job.isActive)
-                // A failed/cancelled hub write must leave the list outbox
-                // unacknowledged. Both local and older remote metadata enter
-                // the hub before a list-only commit can be confirmed.
+                // Local metadata is already durable in the same Room database.
+                // Import only the old remote payload before acknowledging V3.
                 accountCatalog.capture(cache.userId, listOf(catalogSources.first, catalogSources.second),
                     cachedCatalogProtection(cache.userId), catalogRedirectCache.read(cache.userId))
                 check(authenticated(cache.userId) && cache.job.isActive)
@@ -2235,7 +2168,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 check(authenticated(me.id))
                 directory.value.lists.filter { it.group == id }.mapNotNull { list ->
                     val namespace = "cloud-${me.id}-${list.id}"
-                    if (namespace in caches || context.getDatabasePath("$namespace.db").exists())
+                    if (namespace in caches || hasLocalWorkspace(me.id, list.id, namespace))
                         open(me, list, cachedOnly = true)
                     else null
                 }

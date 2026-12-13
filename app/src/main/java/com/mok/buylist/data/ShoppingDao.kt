@@ -415,8 +415,9 @@ interface RoomShoppingDao {
     @Query("SELECT uid FROM archived_lists WHERE id = :id AND scopeId=:scopeId")
     suspend fun archiveUid(id: Long, scopeId: String): String?
 
-    @Update
-    suspend fun updateArchived(list: ArchivedList)
+    @Query("UPDATE archived_lists SET completedAt=:completedAt,itemCount=:itemCount,items=:items,tripMillis=:tripMillis,visits=:visits,uid=:uid,buyers=:buyers,quantities=:quantities,purchaseEvents=:purchaseEvents,remainingEvents=:remainingEvents WHERE id=:id AND scopeId=:scopeId")
+    suspend fun updateArchived(id: Long, completedAt: Long, itemCount: Int, items: String, tripMillis: Long,
+        visits: Int, uid: String, buyers: String, quantities: String, purchaseEvents: String, remainingEvents: String, scopeId: String)
 
     @Query("SELECT * FROM tombstones WHERE ((scopeId=:scopeId AND kind<>5) OR (scopeId='' AND kind=5))")
     suspend fun getTombstones(scopeId: String): List<Tombstone>
@@ -738,7 +739,9 @@ class ShoppingDao internal constructor(private val raw: RoomShoppingDao, private
 
     suspend fun archiveUid(id: Long): String? = raw.archiveUid(id, scopeId)
 
-    suspend fun updateArchived(list: ArchivedList): Unit = raw.updateArchived(list.let { it.copy(scopeId = scopeId) })
+    suspend fun updateArchived(list: ArchivedList): Unit = raw.updateArchived(list.id, list.completedAt,
+        list.itemCount, list.items, list.tripMillis, list.visits, list.uid, list.buyers, list.quantities,
+        list.purchaseEvents, list.remainingEvents, scopeId)
 
     suspend fun getTombstones(): List<Tombstone> = raw.getTombstones(scopeId).map { it.copy(scopeId = "") }
 

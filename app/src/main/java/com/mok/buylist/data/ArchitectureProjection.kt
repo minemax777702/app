@@ -55,11 +55,22 @@ internal class ArchitectureProjection(private val db: AppDatabase, scopeId: Stri
 
     private fun installDirtyTracking() {
         val sqlite = db.openHelper.writableDatabase
+        val installed = sqlite.query("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'architecture_dirty_%'").use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
         for (table in listOf("items", "archived_lists", "archive_receipts", "receipt_links",
             "lenta_products", "custom_products", "product_barcodes", "custom_product_barcodes",
             "store_products", "stores", "tombstones", "outlet_price_observations")) {
             for (operation in listOf("INSERT", "UPDATE", "DELETE")) {
-                sqlite.execSQL("CREATE TRIGGER IF NOT EXISTS architecture_dirty_${table}_${operation.lowercase(java.util.Locale.ROOT)} AFTER $operation ON $table BEGIN UPDATE architecture_projection_state SET dirty=1 WHERE id=1; END")
+                val trigger = "architecture_dirty_${table}_${operation.lowercase(java.util.Locale.ROOT)}"
+                if (trigger in installed) continue
+                val row = if (operation == "DELETE") "OLD" else "NEW"
+                val scope = when (table) {
+                    "items", "archived_lists", "archive_receipts", "receipt_links" -> " AND scopeId=$row.scopeId"
+                    "tombstones" -> " AND ($row.kind=5 OR scopeId=$row.scopeId)"
+                    else -> ""
+                }
+                sqlite.execSQL("CREATE TRIGGER IF NOT EXISTS $trigger AFTER $operation ON $table BEGIN UPDATE architecture_projection_state SET dirty=1 WHERE id=1$scope; END")
             }
         }
     }
@@ -75,10 +86,8 @@ internal class ArchitectureProjection(private val db: AppDatabase, scopeId: Stri
         }
         val dirty = dao.architectureProjectionDirty()
         if (dirty == false) return@withTransaction
-        if (dirty == null) {
-            dao.setArchitectureProjectionState(ArchitectureProjectionState())
-            installDirtyTracking()
-        }
+        if (dirty == null) dao.setArchitectureProjectionState(ArchitectureProjectionState())
+        installDirtyTracking()
         val source = snapshot()
         val archives = dao.getArchives()
         val receipts = dao.getReceipts()

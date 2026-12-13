@@ -48,8 +48,9 @@ data class LentaProduct(
 }
 
 class LentaCatalog internal constructor(context: Context, private val db: AppDatabase, scope: CoroutineScope,
-    private val addressSettings: LentaAddressSettings, private val accountId: String? = null) {
-    private val dao = db.shoppingDao()
+    private val addressSettings: LentaAddressSettings, private val accountId: String? = null,
+    scopeId: String = "") {
+    private val dao = db.shoppingDao(scopeId)
     private val refreshMutex = Mutex()
     val address = addressSettings.addressFor(accountId)
     private val _ready = MutableStateFlow(false)
