@@ -177,27 +177,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     internal suspend fun completeCatalogNormalization(uid: String, key: String, now: Long) {
         if (authenticated(uid)) accountCatalog.completeNormalization(uid, key, now)
     }
-    private val _smokingAccess = MutableStateFlow<SmokingAccess?>(null)
-    internal val smokingAccess = _smokingAccess.asStateFlow()
-
-    // Compatibility façade for the old UI. The universal ledger is the only
-    // write/read path on current clients; server RPCs remain for old APKs.
-    internal suspend fun setSmokingTracking(target: String, enabled: Boolean) =
-        setExpenseAccess(SMOKING_CATEGORY_ID, target, enabled)
-
-    internal suspend fun addSmokingExpense(entryId: String, target: String, date: java.time.LocalDate, amount: Long) =
-        saveExpense(SMOKING_CATEGORY_ID, entryId, target, date, amount, emptyMap(), null)
-
-    internal suspend fun updateSmokingExpense(original: SmokingExpense, target: String, date: java.time.LocalDate, amount: Long) =
-        saveExpense(SMOKING_CATEGORY_ID, original.id, target, date, amount, emptyMap(), original.toLedgerExpense())
-
-    internal suspend fun deleteSmokingExpense(original: SmokingExpense) =
-        deleteExpense(SMOKING_CATEGORY_ID, original.toLedgerExpense())
-
-    internal suspend fun readSmokingExpenses(from: java.time.LocalDate?, through: java.time.LocalDate,
-        target: String?, before: SmokingExpense? = null): SmokingExpensePage =
-        readExpenses(SMOKING_CATEGORY_ID, from, through, target, emptyMap(), before?.toLedgerExpense()).toSmokingExpensePage()
-
     private val _expenseConfig = MutableStateFlow<ExpenseConfig?>(null)
     internal val expenseConfig = _expenseConfig.asStateFlow()
     private val expenseJournal = ExpenseOfflineJournal(context)
@@ -223,7 +202,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             decodeExpenseConfig(person.id, person.admin, it.toString())
         }
         _expenseConfig.value = config
-        _smokingAccess.value = config?.toSmokingAccess()
         publishExpenseState(person, state)
     }
 
@@ -342,17 +320,15 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             if (authenticated(uid) && e.expenseRetryable()) {
                 try { readCachedExpenseConfig(me) }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { _expenseConfig.value = null; _smokingAccess.value = null }
+                catch (_: Exception) { _expenseConfig.value = null }
             } else if (account == uid) {
                 _expenseConfig.value = null
-                _smokingAccess.value = null
             }
             return
         }
         checkExpensePerson(me)
         val config = decodeExpenseConfig(uid, me.admin, raw)
         _expenseConfig.value = config
-        _smokingAccess.value = config.toSmokingAccess()
         try {
             val state = expenseJournal.read(uid)
             writeExpenseState(me, state.copy(config = privateExpenseConfig(raw, uid), admin = me.admin))
@@ -1294,7 +1270,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun resetWorkspace() {
         synchronized(familyLock) { _catalogFamilies.value = null }
         _catalogCardAuthority.value = null
-        _smokingAccess.value = null
         _expenseConfig.value = null
         _expenseSyncState.value = null
         publishWorkspace(null)

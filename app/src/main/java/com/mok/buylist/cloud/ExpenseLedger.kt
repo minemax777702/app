@@ -4,6 +4,8 @@ import kotlinx.serialization.json.*
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 
 internal data class ExpenseField(val key: String, val label: String, val kind: String, val required: Boolean,
     val unit: String = "", val options: List<String> = emptyList(), val defaultValue: String = "") {
@@ -47,6 +49,13 @@ internal data class LedgerExpense(val id: String, val userId: String, val date: 
 internal data class ExpenseDailyPrice(val date: LocalDate, val price: Long)
 internal data class LedgerPage(val amount: Long, val count: Long, val entries: List<LedgerExpense>, val hasMore: Boolean,
     val quantity: BigDecimal?, val averagePrice: Long?, val series: List<ExpenseDailyPrice>, val offline: Boolean = false)
+
+internal val expenseDateFormat: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd.MM.uuuu").withResolverStyle(ResolverStyle.STRICT)
+
+internal fun parseExpenseDate(value: String, today: LocalDate): LocalDate? =
+    runCatching { LocalDate.parse(value.trim(), expenseDateFormat) }.getOrNull()
+        ?.takeIf { !it.isBefore(LocalDate.of(1900, 1, 1)) && !it.isAfter(today) }
 
 internal fun parseExpenseQuantity(value: String): BigDecimal? {
     val normalized = value.trim().replace(',', '.')

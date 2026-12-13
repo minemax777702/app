@@ -33,10 +33,9 @@ import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-private val ledgerDate = DateTimeFormatter.ofPattern("dd.MM.uuuu")
+private val ledgerDate = expenseDateFormat
 private fun moneyInput(amount: Long) = BigDecimal.valueOf(amount, 2).toPlainString().replace('.', ',')
 private fun quantityInput(amount: BigDecimal) = amount.stripTrailingZeros().toPlainString().replace('.', ',')
 private fun userLabel(directory: CloudDirectory, id: String): String {
@@ -485,7 +484,7 @@ private fun ExpenseEntrySheet(cloud: SupabaseCloud, config: ExpenseConfig, categ
             else -> value.length <= 200
         }
     }
-    val day = parseSmokingDate(date, LocalDate.now())
+    val day = parseExpenseDate(date, LocalDate.now())
     val locked = busy || attempted
     val dirty = if (original == null) amount.isNotBlank() || draft.sources.any { draft.text(it).isNotBlank() } || attrs != initial
         else total != original.amount || values != original.attributes || day != original.date || target != original.userId
