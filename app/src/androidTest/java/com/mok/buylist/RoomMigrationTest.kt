@@ -171,7 +171,7 @@ class RoomMigrationTest {
                 sql.execSQL("INSERT INTO items(id,name,nameKey,createdAt,updatedAt,customProductId) VALUES('same-item',?, 'custom:shared',100,100,'shared')",
                     arrayOf(title))
                 sql.execSQL("INSERT INTO custom_products(id,name,barcode,updatedAt,deleted) VALUES('shared',?,'',?,0)",
-                    arrayOf(title, stamp))
+                    arrayOf<Any>(title, stamp))
                 sql.execSQL("INSERT INTO archived_lists(id,completedAt,itemCount,items,uid,buyers,quantities,purchaseEvents) VALUES(7,100,1,?,'same-archive','buyer','1','raw-purchase')",
                     arrayOf(title))
                 sql.execSQL("INSERT INTO users VALUES('buyer',?,100)", arrayOf(title))
