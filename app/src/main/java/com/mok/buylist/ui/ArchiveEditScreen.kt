@@ -217,8 +217,6 @@ private fun ArchiveBuyerEditor(archive: ArchivedList, archives: List<ArchivedLis
                     targetId = it; issue = null
                 }
                 if (count > 0) Text("Покупок: $count · Архивов: ${selectedArchives.size}", color = p.textSecondary, fontSize = 13.sp)
-                Text("Изменятся только покупатели в выбранных архивах текущего списка. Товары, цены, чеки и профили останутся без изменений.",
-                    color = p.textSecondary, fontSize = 13.sp)
                 SheetFormError(issue)
             }
         },

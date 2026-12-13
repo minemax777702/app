@@ -251,12 +251,9 @@ internal fun ReceiptReviewScreen(initialArchive: ArchivedList, viewModel: Shoppi
                     itemsIndexed(unmatched, key = { _, candidate -> "extra:" + candidate.key }) { _, candidate ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("${candidate.name} · ${oldAmount(candidate)} · ${candidate.sum?.let(::formatUiMoney) ?: "Без цены"}", color = p.text, style = UiTextStyles.bodySmall)
-                            Text("Покупка может относиться к другому чеку.", color = p.textSecondary, style = UiTextStyles.caption)
                         }
                     }
                 }
-                item { Text("Недостающие позиции можно добавить вручную. Цена каталога не изменится.",
-                    color = p.textSecondary, style = UiTextStyles.caption) }
             }
             message?.let { issue -> item { Text(issue, color = p.text, style = UiTextStyles.body) } }
         }
