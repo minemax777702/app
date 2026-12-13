@@ -16,4 +16,3 @@ internal class SessionRpcException(val status: Int, private val code: String? = 
 internal fun postgrestErrorCode(body: String): String? =
     runCatching { Json.parseToJsonElement(body).jsonObject["code"]?.jsonPrimitive?.contentOrNull }.getOrNull()
 
-/** В URL попадают только проверенный идентификатор списка и ревизия CAS. */

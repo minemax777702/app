@@ -1,7 +1,6 @@
 package com.mok.buylist.cloud
 
 import android.content.Context
-import android.util.Base64
 import androidx.glance.appwidget.updateAll
 import com.mok.buylist.BuildConfig
 import com.mok.buylist.data.AppDatabase
@@ -993,7 +992,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
      * отправки, поэтому смена аккаунта не меняет владельца запроса.
      */
     private suspend fun sessionRequest(method: String, path: String, body: JsonObject?,
-        expectedAccount: String, returnRepresentation: Boolean = false): String = withContext(Dispatchers.IO) {
+        expectedAccount: String): String = withContext(Dispatchers.IO) {
         check(authenticated(expectedAccount)) { "Аккаунт изменился" }
         val token = requireNotNull(api().auth.currentAccessTokenOrNull())
         check(tokenBelongsToAccount(token, expectedAccount) && authenticated(expectedAccount)) { "Аккаунт изменился" }
@@ -1003,7 +1002,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             .header("Authorization", "Bearer $token")
             .header("Accept", "application/json")
             .method(method, body?.toString()?.toRequestBody("application/json".toMediaType()))
-        if (returnRepresentation) builder.header("Prefer", "return=representation")
         ensureActive()
         check(authenticated(expectedAccount)) { "Аккаунт изменился" }
         sessionHttp.newCall(builder.build()).execute().use { response ->
@@ -1397,9 +1395,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             cache.repository.applyProtectedSharedCatalog(catalog, protection, serverRedirects = redirects)
         }
     }
-
-    private fun decodeSnapshot(encoded: String): Snapshot =
-        if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP))
 
     /**
      * Compare-and-swap a separate global catalog. First import every authorized

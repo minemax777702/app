@@ -27,6 +27,28 @@ BEGIN
         RAISE EXCEPTION 'Private ledger exposed';
     END IF;
 
+    -- The catalog must not mutate private V3 lists or retired recovery data.
+    IF EXISTS (
+        SELECT 1 FROM public.shopping_lists l
+        LEFT JOIN public.list_states s ON s.list_id=l.id
+        LEFT JOIN buylist_private.list_rows_state_v3 v ON v.list_id=l.id
+        WHERE s.list_id IS NULL OR NOT coalesce(v.active,false)
+            OR v.revision<>s.revision OR l.revision<>s.revision
+            OR v.digest<>buylist_private.list_rows_digest_v3(l.id)
+    ) OR EXISTS (
+        SELECT 1 FROM buylist_private.list_legacy_backups_v2 b
+        WHERE b.digest<>buylist_private.list_rows_hash_v3(b.payload)
+    ) THEN
+        RAISE EXCEPTION 'Invalid V3 list state or recovery backup before catalog test';
+    END IF;
+    IF has_table_privilege('authenticated','public.list_states','SELECT')
+        OR has_any_column_privilege('authenticated','public.list_states','UPDATE')
+        OR has_table_privilege('authenticated','buylist_private.list_legacy_backups_v2','SELECT')
+        OR to_regprocedure('public.read_list_snapshot_v2(uuid,bigint)') IS NOT NULL
+        OR to_regprocedure('public.commit_list_snapshot_v2(uuid,bigint,text)') IS NOT NULL THEN
+        RAISE EXCEPTION 'Retired list transport is exposed';
+    END IF;
+
     PERFORM buylist_private.register_catalog_uuid_v3(custom_key);
     PERFORM buylist_private.register_catalog_uuid_v3(collision_key);
     IF (SELECT count(*) FROM buylist_private.catalog_identity_map_v3 WHERE legacy_key IN(custom_key,collision_key))<>1
@@ -52,7 +74,14 @@ BEGIN
     END IF;
 
     SELECT revision INTO rev FROM public.shared_catalog WHERE id=1 AND payload='rows:v2' FOR UPDATE;
-    SELECT md5(coalesce(string_agg(list_id::text||':'||revision::text||':'||md5(payload),',' ORDER BY list_id),'')) INTO before_lists FROM public.list_states;
+    SELECT md5(coalesce(string_agg(jsonb_build_array(
+        s.list_id, s.revision, l.revision, v.active, v.revision, v.digest,
+        buylist_private.list_rows_digest_v3(s.list_id), b.retired_at_revision, b.digest,
+        CASE WHEN b.list_id IS NOT NULL THEN buylist_private.list_rows_hash_v3(b.payload) END
+    )::text, ',' ORDER BY s.list_id),'')) INTO before_lists FROM public.list_states s
+    LEFT JOIN public.shopping_lists l ON l.id=s.list_id
+    LEFT JOIN buylist_private.list_rows_state_v3 v ON v.list_id=s.list_id
+    LEFT JOIN buylist_private.list_legacy_backups_v2 b ON b.list_id=s.list_id;
     INSERT INTO public.catalog_products(product_key,name,weighted,updated_at_ms,deleted,wire_present)
         VALUES(prod,'CI UUID fixture',false,100,false,true);
     INSERT INTO public.catalog_stores(store_id,name,name_key,updated_at_ms,deleted,wire_present)
@@ -79,7 +108,14 @@ BEGIN
     IF buylist_private.retire_catalog_memberships_v3(rev+1)<>0 THEN
         RAISE EXCEPTION 'Retirement not idempotent';
     END IF;
-    IF before_lists IS DISTINCT FROM (SELECT md5(coalesce(string_agg(list_id::text||':'||revision::text||':'||md5(payload),',' ORDER BY list_id),'')) FROM public.list_states) THEN
+    IF before_lists IS DISTINCT FROM (SELECT md5(coalesce(string_agg(jsonb_build_array(
+        s.list_id, s.revision, l.revision, v.active, v.revision, v.digest,
+        buylist_private.list_rows_digest_v3(s.list_id), b.retired_at_revision, b.digest,
+        CASE WHEN b.list_id IS NOT NULL THEN buylist_private.list_rows_hash_v3(b.payload) END
+    )::text, ',' ORDER BY s.list_id),'')) FROM public.list_states s
+    LEFT JOIN public.shopping_lists l ON l.id=s.list_id
+    LEFT JOIN buylist_private.list_rows_state_v3 v ON v.list_id=s.list_id
+    LEFT JOIN buylist_private.list_legacy_backups_v2 b ON b.list_id=s.list_id) THEN
         RAISE EXCEPTION 'Private list state changed during catalog maintenance';
     END IF;
 END;
