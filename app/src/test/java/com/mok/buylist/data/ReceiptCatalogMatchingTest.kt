@@ -205,6 +205,31 @@ class ReceiptCatalogMatchingTest {
         assertFalse(match.allowCreate)
     }
 
+    @Test fun conflictingUnitOrUuidForSameKeyBlocksAutomaticIdentity() {
+        val receipt = line("Апельсины")
+        val first = ReceiptCatalogOption("a", "Апельсины", true, 12999, official = true, productUuid = "uuid-a")
+        for (second in listOf(first.copy(weighted = false), first.copy(productUuid = "uuid-b"))) {
+            val result = receiptCatalogMatch(receipt, listOf(first, second))
+            assertNull(result.suggested)
+            assertFalse(result.allowCreate)
+            assertTrue(result.options.isEmpty())
+        }
+    }
+
+    @Test fun contradictoryProviderPagesDoNotOverwriteIdentityEvidence() = kotlinx.coroutines.runBlocking {
+        val receipt = line("ЯБЛОКИ Гала 1кг")
+        val first = ReceiptCatalogOption("a", "Яблоки Гала", true, 12999, official = true)
+        var calls = 0
+        val lookup = lookupReceiptCatalog(receipt, false) {
+            if (++calls == 1) listOf(first) else listOf(first.copy(weighted = false))
+        }
+        assertTrue(calls >= 2)
+        assertEquals(2, lookup.options.size)
+        val match = receiptCatalogMatch(receipt, lookup.options)
+        assertNull(match.suggested)
+        assertFalse(match.allowCreate)
+    }
+
     @Test fun aKnownBarcodeWithIncompatibleUnitBlocksNewCard() {
         val other = ReceiptCatalogOption("other", "Апельсины", false, 12999, codes = setOf("4607078115627"))
         val result = receiptCatalogMatch(line("Апельсины 1кг", code = "4607078115627"), listOf(other))

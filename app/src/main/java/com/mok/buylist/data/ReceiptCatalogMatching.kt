@@ -102,7 +102,7 @@ internal suspend fun lookupReceiptCatalog(
 ): ReceiptCatalogLookup {
     val code = line.barcode.trim().takeIf(::validProductBarcode).takeIf { searchBarcode }
     val queries = (listOfNotNull(code) + receiptCatalogSearchQueries(line)).distinct()
-    val options = linkedMapOf<String, ReceiptCatalogOption>()
+    val options = linkedMapOf<Triple<String, Boolean?, String?>, ReceiptCatalogOption>()
     var completed = false
     var failed = false
     for (query in queries) {
@@ -112,7 +112,8 @@ internal suspend fun lookupReceiptCatalog(
             continue
         }
         completed = true
-        page.forEach { options[it.key] = it }
+        // Retain contradictory identity evidence across provider pages.
+        page.forEach { options[Triple(it.key, it.weighted, it.productUuid)] = it }
         val exact = receiptCatalogMatch(line, options.values.toList())
         val official = exact.options.filter { it.official }
         if (official.size > 1 || (official.size == 1 &&
@@ -146,7 +147,24 @@ internal fun shouldLookupReceiptCatalog(line: ReceiptLine, match: ReceiptCatalog
 internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCatalogOption>): ReceiptCatalogMatch {
     val name = receiptCatalogName(line.name, line.weighted)
     val code = line.barcode.trim().takeIf(::validProductBarcode)
-    val all = candidates.groupBy { it.key }.values.map { rows ->
+    fun matchesName(row: ReceiptCatalogOption): Boolean =
+        row.storeLinked && (code == null || row.codes.isEmpty()) &&
+            (receiptCatalogNamesMatch(row.name, line.name, line.weighted) &&
+                (line.weighted || row.pack.isBlank() || !packMeasure.containsMatchIn(row.pack) ||
+                    receiptCatalogName(row.name, false).contains(receiptCatalogName(row.pack, false))) ||
+                (!line.weighted && row.pack.isNotBlank() && receiptCatalogName(row.name + " " + row.pack, false) == name))
+    val groups = candidates.groupBy { it.key }
+    // A provider key cannot establish identity if its unit or verified UUID contradicts itself.
+    val conflict = groups.values.any { rows ->
+        val inconsistent = rows.mapNotNull { it.weighted }.distinct().size > 1 ||
+            rows.mapNotNull { it.productUuid }.distinct().size > 1
+        inconsistent && rows.any { row ->
+            (code != null && row.codes.any { barcodeMatches(it, code) }) ||
+                (row.weighted == line.weighted && matchesName(row))
+        }
+    }
+    if (conflict) return ReceiptCatalogMatch(emptyList(), allowCreate = false)
+    val all = groups.values.map { rows ->
         // The live provider result must not be hidden by an unpriced local copy.
         val primary = rows.firstOrNull { it.lenta != null || it.magnit != null }
             ?: rows.first()
@@ -159,13 +177,7 @@ internal fun receiptCatalogMatch(line: ReceiptLine, candidates: List<ReceiptCata
     val knownCode = code?.let { value -> all.filter { row -> row.codes.any { barcodeMatches(it, value) } } }.orEmpty()
     val barcodeMatches = knownCode.filter { it.weighted == line.weighted }
     if (knownCode.isNotEmpty() && barcodeMatches.isEmpty()) return ReceiptCatalogMatch(emptyList(), allowCreate = false)
-    val matches = if (barcodeMatches.isNotEmpty()) barcodeMatches else compatible.filter { row ->
-        row.storeLinked && (code == null || row.codes.isEmpty()) &&
-            (receiptCatalogNamesMatch(row.name, line.name, line.weighted) &&
-                (line.weighted || row.pack.isBlank() || !packMeasure.containsMatchIn(row.pack) ||
-                    receiptCatalogName(row.name, false).contains(receiptCatalogName(row.pack, false))) ||
-                (!line.weighted && row.pack.isNotBlank() && receiptCatalogName(row.name + " " + row.pack, false) == name))
-    }
+    val matches = if (barcodeMatches.isNotEmpty()) barcodeMatches else compatible.filter(::matchesName)
     if (matches.isEmpty()) return ReceiptCatalogMatch(emptyList())
     val ordered = matches.sortedWith(compareByDescending<ReceiptCatalogOption> { it.official }
         .thenByDescending { it.price == line.price }.thenBy { it.key })

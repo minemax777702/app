@@ -21,7 +21,7 @@ internal fun postgrestErrorCode(body: String): String? =
 internal fun legacyListPath(listId: String, expectedRevision: Long? = null): String {
     val id = UUID.fromString(listId).toString()
     require(id.equals(listId, ignoreCase = true)) { "Invalid list identity" }
-    require(expectedRevision == null || expectedRevision in 0 until Long.MAX_VALUE) { "Invalid list revision" }
+    require(expectedRevision == null || expectedRevision in 0L until Long.MAX_VALUE) { "Invalid list revision" }
     val selection = if (expectedRevision == null) "revision,payload" else "revision"
     val revision = expectedRevision?.let { "&revision=eq.$it" }.orEmpty()
     return "/rest/v1/list_states?select=$selection&list_id=eq.$id$revision"
