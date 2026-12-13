@@ -1564,6 +1564,10 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val redirects = catalogRedirectCache.read(me.id)
             accountCatalog.merge(me.id, listOf(repository.exportSharedCatalog()), protection, redirects)
             value.wasPublished = namespace in publishedNamespaces
+            if (!value.wasPublished) {
+                val history = accountCatalog.importOutletHistory(me.id, repository.exportOutletHistory())
+                repository.compactOutletHistory(history, keepLatest = false)
+            }
             // Cold replicas need not contain the full catalog. Publication
             // rehydrates the chosen list before any UI operation can use it.
             if (!cachedOnly) sync(value)
@@ -1622,6 +1626,15 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val redirects = catalogRedirectCache.read(uid)
         val catalog = accountCatalog.merge(uid, replicas.map { it.repository.exportSharedCatalog() }, protection, redirects)
         selected.repository.applyProtectedSharedCatalog(catalog, protection, serverRedirects = redirects)
+        if (_workspace.value !== selected) {
+            // Recover prices before publication, including offline observations
+            // previously moved from a cold list into the account ledger.
+            val address = lentaSettings.read(uid)?.address.orEmpty()
+            val app = context.applicationContext as com.mok.buylist.ShoppingApp
+            val magnitOutlet = app.catalogSearchSettings.forAccount(uid).value.magnitStoreCode
+            val scopes = replicas.flatMap { it.repository.outletScopes(address, magnitOutlet) }.toSet()
+            selected.repository.hydrateOutletPrices(accountCatalog.latestOutletPrices(uid, scopes), address)
+        }
         for (cache in replicas) {
             if (cache !== selected && !cache.wasPublished)
                 cache.repository.compactInactiveCatalog(catalog)
@@ -1833,12 +1846,26 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         accountOutletCursor = uid to (batch.offset + pending.count { it.observationKey() !in confirmedKeys })
         check(authenticated(uid))
         if (lentaSettings.read(uid)?.address.orEmpty() != address || app.catalogSearchSettings.forAccount(uid).value.magnitStoreCode != magnitOutlet) return
-        for ((index, cache) in active.withIndex()) {
-            check(authenticated(uid) && cache.job.isActive)
-            cache.repository.applyOutletPrices(accepted, latest, address)
-            // All imported rows are durable in the account queue. Advance past
-            // unacknowledged rows to admit subsequent pages fairly.
-            cache.outletPendingOffset += pages[index].count { it.observationKey() !in confirmedKeys }
+        mutex.withLock {
+            check(authenticated(uid))
+            val selected = _workspace.value?.takeIf { it.userId == uid && it.job.isActive }
+            for ((index, cache) in active.withIndex()) {
+                if (!cache.job.isActive) continue
+                cache.repository.acknowledgeExistingOutletPrices(accepted)
+                // All imported rows are durable in the account queue. Advance past
+                // unacknowledged rows to admit subsequent pages fairly.
+                cache.outletPendingOffset += pages[index].count { it.observationKey() !in confirmedKeys }
+            }
+            if (selected != null) {
+                // A list is only a latest-price projection. Never fan the
+                // historical server response out to every list database.
+                selected.repository.applyOutletPrices(emptyList(), latest, address)
+                val history = accountCatalog.importOutletHistory(uid, selected.repository.exportOutletHistory())
+                selected.repository.compactOutletHistory(history, keepLatest = true)
+                // Compaction can remove pending rows that are already durable
+                // in the account queue. Restart the local page, not the hub cursor.
+                selected.outletPendingOffset = 0
+            }
         }
         if (pending.size >= 200 && confirmed.isNotEmpty() && confirmed.size == pending.size) signal()
     }

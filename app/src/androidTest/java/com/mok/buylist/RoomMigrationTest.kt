@@ -80,6 +80,45 @@ class RoomMigrationTest {
         }
     }
 
+    @Test fun accountOutletHistorySurvivesCompactionAndOfflineReopen() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val account = "outlet-history-test"
+        val name = "outlet-history-projection-test.db"
+        val hub = com.mok.buylist.data.AccountCatalogStore.databaseName(account)
+        context.deleteDatabase(name)
+        context.deleteDatabase(hub)
+        val database = AppDatabase.create(context, name)
+        try {
+            val repository = com.mok.buylist.data.ShoppingRepository(context, database,
+                com.mok.buylist.data.UserProfile(context, "profile-$name"), accountId = account)
+            val old = com.mok.buylist.data.OutletPriceObservation("magnit", "50", "custom:test", 100, 1000, false, "storefront", true)
+            val pending = old.copy(observedAt = 200, priceKopecks = 2000, synced = false)
+            database.shoppingDao().upsertOutletPrices(listOf(old, pending))
+            val store = com.mok.buylist.data.AccountCatalogStore(context)
+            val covered = store.importOutletHistory(account, repository.exportOutletHistory())
+            repository.compactOutletHistory(covered, keepLatest = false)
+            assertTrue(repository.exportOutletHistory().isEmpty())
+
+            val reopened = com.mok.buylist.data.AccountCatalogStore(context)
+            val latest = reopened.latestOutletPrices(account, setOf("magnit" to "50"))
+            assertEquals(listOf(pending), latest)
+            repository.hydrateOutletPrices(latest, "")
+            assertEquals(listOf(pending), repository.exportOutletHistory())
+            assertEquals(listOf(pending), reopened.captureOutletPrices(account, emptyList()).pending)
+            reopened.confirmOutletPrices(account, listOf(pending))
+            assertTrue(reopened.captureOutletPrices(account, emptyList()).pending.isEmpty())
+            val stored = AppDatabase.create(context, hub)
+            try {
+                assertEquals(2, stored.shoppingDao().getAllOutletPrices().size)
+                assertTrue(stored.shoppingDao().getAllOutletPrices().all { it.synced })
+            } finally { stored.close() }
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+            context.deleteDatabase(hub)
+        }
+    }
+
     @Test fun v24PreservesCatalogPricesAndArchive() = checkUpgrade(24)
     @Test fun simulatedV25PreservesWeightedFlag() = checkUpgrade(25)
     @Test fun simulatedV26PreservesReceipts() = checkUpgrade(26)

@@ -206,7 +206,7 @@ jobs:
           BUYLIST_KEY_ALIAS: ${{ secrets.BUYLIST_KEY_ALIAS }}
           BUYLIST_KEY_PASSWORD: ${{ secrets.BUYLIST_KEY_PASSWORD }}
         run: |
-          set -eu
+          set -euo pipefail
           for variable in BUYLIST_KEYSTORE_BASE64 BUYLIST_STORE_PASSWORD BUYLIST_KEY_ALIAS BUYLIST_KEY_PASSWORD; do
             if [ -z "${!variable}" ]; then
               echo "::error::Missing GitHub Actions secret: $variable"
@@ -221,7 +221,17 @@ jobs:
           chmod +x ./gradlew
           tasks=(:app:assembleRelease)
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then tasks+=(:app:lintRelease); fi
-          ./gradlew "${tasks[@]}" --stacktrace --build-cache
+          build_log="$RUNNER_TEMP/release-gradle.log"
+          if ! ./gradlew "${tasks[@]}" --stacktrace --build-cache 2>&1 | tee "$build_log"; then
+            # A restored dependency cache can contain metadata for missing AARs.
+            # Retry only the dependency-cache failure, not compilation errors.
+            if grep -Eq 'FileNotFoundException: .*[/]\.gradle/caches/.*\.aar \(No such file or directory\)|Could not find .*\.aar' "$build_log"; then
+              echo "::warning::Incomplete Gradle dependency cache; refreshing dependencies"
+              ./gradlew "${tasks[@]}" --stacktrace --build-cache --refresh-dependencies --no-configuration-cache
+            else
+              exit 1
+            fi
+          fi
           "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -jar "${ANDROID_HOME}/build-tools/37.0.0/lib/apksigner.jar" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
           # Reject stale version metadata even when Gradle restores cached tasks.
           badging="$("${ANDROID_HOME}/build-tools/37.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk)"

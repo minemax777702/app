@@ -62,6 +62,39 @@ class ShoppingRepository(
         val app = context.applicationContext as com.mok.buylist.ShoppingApp
         return app.catalogSearchSettings.forAccount(accountId).value.magnitStoreCode
     }
+    internal suspend fun exportOutletHistory(): List<OutletPriceObservation> = dao.getAllOutletPrices()
+
+    /** Called after the corresponding account ledger transaction commits.
+     * Re-read the local rows in this transaction to protect concurrent writes. */
+    internal suspend fun compactOutletHistory(covered: List<OutletPriceObservation>, keepLatest: Boolean) = db.withTransaction {
+        if (covered.isEmpty()) return@withTransaction
+        val safe = covered.associateBy { it.observationKey() }
+        val local = dao.getAllOutletPrices()
+        val latestKeys = if (keepLatest) local.groupBy { listOf(it.provider, it.outletId, it.productKey, it.weighted) }
+            .values.mapTo(hashSetOf()) { rows -> rows.maxBy { it.observedAt }.observationKey() }
+            else emptySet()
+        val redundant = local.filter { row ->
+            row.observationKey() !in latestKeys && safe[row.observationKey()] == row
+        }
+        if (redundant.isNotEmpty()) dao.deleteOutletPriceRows(redundant)
+    }
+
+    /** Server-confirmed evidence may update existing cold rows, but must not
+     * create another copy of the account's history in an inactive list. */
+    internal suspend fun acknowledgeExistingOutletPrices(rows: List<OutletPriceObservation>) = db.withTransaction {
+        val existing = rows.mapNotNull { row ->
+            val previous = dao.getOutletObservation(row.provider, row.outletId, row.productKey, row.observedAt)
+                ?: return@mapNotNull null
+            row.copy(synced = true).takeIf { it != previous }
+        }
+        if (existing.isNotEmpty()) dao.upsertOutletPrices(existing)
+    }
+
+    internal suspend fun hydrateOutletPrices(rows: List<OutletPriceObservation>, address: String) = db.withTransaction {
+        for (row in rows.filterNot { it.synced }) dao.insertOutletPrice(row)
+        applyOutletPrices(emptyList(), rows.filter { it.synced }, address)
+    }
+
     internal suspend fun pendingOutletPrices(limit: Int = 200, offset: Int = 0): List<OutletPriceObservation> =
         dao.pendingOutletPrices(limit, offset)
     internal suspend fun outletPrices(provider: String, outletId: String): List<OutletPriceObservation> =
@@ -69,7 +102,10 @@ class ShoppingRepository(
     internal suspend fun applyOutletPrices(confirmed: List<OutletPriceObservation>, remote: List<OutletPriceObservation>, address: String) = db.withTransaction {
         // Both inputs contain authoritative server rows, not optimistic uploads.
         val rows = (remote + confirmed).distinctBy { it.observationKey() }
-        if (rows.isNotEmpty()) dao.upsertOutletPrices(rows.map { it.copy(synced = true) })
+        val changed = rows.map { it.copy(synced = true) }.filter { row ->
+            dao.getOutletObservation(row.provider, row.outletId, row.productKey, row.observedAt) != row
+        }
+        if (changed.isNotEmpty()) dao.upsertOutletPrices(changed)
         val latest = rows.filter { it.provider == "lenta" }
             .groupBy { Triple(it.outletId, it.productKey, it.weighted) }
             .mapValues { (_, offers) -> offers.maxBy { it.observedAt } }

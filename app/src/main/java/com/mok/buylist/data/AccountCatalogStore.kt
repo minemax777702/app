@@ -98,6 +98,37 @@ internal class AccountCatalogStore(private val context: Context) {
             }
         }
 
+    /** Preserve old history and pending observations before reducing a list
+     * projection. Only identical stored evidence is safe to remove locally. */
+    suspend fun importOutletHistory(account: String, rows: List<OutletPriceObservation>): List<OutletPriceObservation> {
+        if (rows.isEmpty()) return emptyList()
+        return withDatabase(account, trackCatalog = false) { _, _, db ->
+            db.withTransaction {
+                val dao = db.shoppingDao()
+                val covered = mutableListOf<OutletPriceObservation>()
+                for (row in rows) {
+                    dao.insertOutletPrice(row)
+                    val stored = checkNotNull(dao.getOutletObservation(row.provider, row.outletId,
+                        row.productKey, row.observedAt))
+                    if (stored.copy(synced = row.synced) != row) continue
+                    if (row.synced && !stored.synced) dao.upsertOutletPrices(listOf(row))
+                    covered.add(row)
+                }
+                covered
+            }
+        }
+    }
+
+    /** Latest prices only; the full history stays in the account ledger. */
+    suspend fun latestOutletPrices(account: String, scopes: Set<Pair<String, String>>): List<OutletPriceObservation> =
+        withDatabase(account, trackCatalog = false) { _, _, db ->
+            db.withTransaction {
+                scopes.flatMap { (provider, outlet) ->
+                    latestOutletObservations(db.shoppingDao().getOutletPrices(provider, outlet), provider, outlet)
+                }
+            }
+        }
+
     suspend fun confirmOutletPrices(account: String, rows: List<OutletPriceObservation>) {
         if (rows.isEmpty()) return
         withDatabase(account, trackCatalog = false) { _, _, db ->

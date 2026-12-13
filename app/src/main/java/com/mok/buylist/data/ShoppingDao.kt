@@ -157,6 +157,8 @@ interface ShoppingDao {
     suspend fun insertOutletPrice(row: OutletPriceObservation)
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertOutletPrices(rows: List<OutletPriceObservation>)
+    @Delete
+    suspend fun deleteOutletPriceRows(rows: List<OutletPriceObservation>)
 
     @Query("SELECT * FROM archive_receipts")
     suspend fun getReceipts(): List<StoredReceipt>
