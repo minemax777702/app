@@ -29,6 +29,19 @@ class CloudSyncObservationTest {
         assertFalse(state.shouldSignal(edited))
     }
 
+    @Test fun forgettingBrokenDeltaDoesNotAllowRevisionRegression() {
+        val state = CloudSyncObservation()
+        val remote = Snapshot(items = listOf(item("Milk")))
+        state.rememberRemote(10, remote)
+        assertTrue(runCatching { state.rememberRemote(9, Snapshot()) }.isFailure)
+        assertEquals(remote, state.knownRemote()?.snapshot)
+        state.forgetRemote()
+        assertTrue(runCatching { state.rememberRemote(9, Snapshot()) }.isFailure)
+        assertNull(state.knownRemote())
+        assertEquals(10L, state.rememberRemote(10, remote).revision)
+        assertEquals(11L, state.rememberRemote(11, remote).revision)
+    }
+
     @Test fun ownRoomInvalidationAfterAcknowledgementDoesNotSignal() {
         val state = CloudSyncObservation()
         val snapshot = Snapshot(items = listOf(item("Milk")))

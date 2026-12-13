@@ -12,6 +12,7 @@ internal data class RemoteListSnapshot(val revision: Long, val snapshot: Snapsho
 
 internal class CloudSyncObservation {
     private var remote: RemoteListSnapshot? = null
+    private var highestRemoteRevision: Long = -1
     private var acknowledged: Snapshot? = null
 
     /** This cache contains only a snapshot read from or committed to the server.
@@ -20,8 +21,16 @@ internal class CloudSyncObservation {
     @Synchronized
     fun rememberRemote(revision: Long, snapshot: Snapshot,
         rows: com.mok.buylist.sync.ListWireManifest? = null): RemoteListSnapshot {
-        require(revision >= 0)
+        requireRevision(revision)
+        highestRemoteRevision = revision
         return RemoteListSnapshot(revision, snapshot, rows).also { remote = it }
+    }
+
+    @Synchronized
+    fun requireRevision(revision: Long) {
+        require(revision >= 0 && revision >= highestRemoteRevision) {
+            "Server list revision moved backwards"
+        }
     }
 
     @Synchronized

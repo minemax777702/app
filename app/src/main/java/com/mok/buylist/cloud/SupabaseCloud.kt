@@ -45,6 +45,10 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 
 internal data class ListProtocolPreview(val listId: String, val revision: Long, val active: Boolean,
     val digest: String, val rows: Int, val items: Int, val archives: Int, val receipts: Int)
@@ -981,32 +985,63 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         return merged to skipped
     }
 
-    private class SessionRpcException(val status: Int) : IllegalStateException("Session request failed: $status")
+    private val sessionHttp = OkHttpClient.Builder()
+        .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        .callTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    /** Один транспорт для RPC и переходного REST: токен фиксируется до
+     * отправки, поэтому смена аккаунта не меняет владельца запроса.
+     */
+    private suspend fun sessionRequest(method: String, path: String, body: JsonObject?,
+        expectedAccount: String, returnRepresentation: Boolean = false): String = withContext(Dispatchers.IO) {
+        check(authenticated(expectedAccount)) { "Аккаунт изменился" }
+        val token = requireNotNull(api().auth.currentAccessTokenOrNull())
+        check(tokenBelongsToAccount(token, expectedAccount) && authenticated(expectedAccount)) { "Аккаунт изменился" }
+        val builder = Request.Builder()
+            .url(BuildConfig.SUPABASE_URL.trimEnd('/') + path)
+            .header("apikey", BuildConfig.SUPABASE_KEY)
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/json")
+            .method(method, body?.toString()?.toRequestBody("application/json".toMediaType()))
+        if (returnRepresentation) builder.header("Prefer", "return=representation")
+        ensureActive()
+        check(authenticated(expectedAccount)) { "Аккаунт изменился" }
+        sessionHttp.newCall(builder.build()).execute().use { response ->
+            val result = response.body?.string().orEmpty()
+            ensureActive()
+            check(authenticated(expectedAccount)) { "Аккаунт изменился" }
+            if (!response.isSuccessful) throw SessionRpcException(response.code, postgrestErrorCode(result))
+            result
+        }
+    }
 
     private suspend fun sessionRpc(method: String, args: JsonObject = buildJsonObject {},
-        expectedAccount: String): String = withContext(Dispatchers.IO) {
-        val owner = expectedAccount
-        check(authenticated(owner)) { "Аккаунт изменился" }
-        val token = requireNotNull(api().auth.currentAccessTokenOrNull())
-        check(tokenBelongsToAccount(token, owner) && authenticated(owner)) { "Аккаунт изменился" }
-        val connection = java.net.URL(BuildConfig.SUPABASE_URL + "/rest/v1/rpc/" + method).openConnection() as java.net.HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
-            connection.doOutput = true
-            connection.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
-            connection.setRequestProperty("Authorization", "Bearer $token")
-            connection.setRequestProperty("Content-Type", "application/json")
-            check(authenticated(owner)) { "Аккаунт изменился" }
-            connection.outputStream.use { it.write(args.toString().toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            if (status !in 200..299) throw SessionRpcException(status)
-            val result = connection.inputStream.bufferedReader().use { it.readText() }
-            check(authenticated(owner)) { "Аккаунт изменился" }
-            result
-        } finally { connection.disconnect() }
+        expectedAccount: String): String =
+        sessionRequest("POST", "/rest/v1/rpc/$method", args, expectedAccount)
+
+    private suspend fun readLegacyList(uid: String, listId: String): JsonObject? =
+        Json.parseToJsonElement(sessionRequest("GET", legacyListPath(listId), null, uid))
+            .jsonArray.map { it.jsonObject }.let { rows ->
+                check(rows.size <= 1) { "Неоднозначный ответ списка" }
+                rows.singleOrNull()
+            }
+
+    private suspend fun commitLegacyList(uid: String, listId: String, revision: Long, data: String): Boolean {
+        val result = sessionRequest("PATCH", legacyListPath(listId, revision), buildJsonObject {
+            put("revision", revision + 1)
+            put("payload", data)
+        }, uid, returnRepresentation = true)
+        val rows = Json.parseToJsonElement(result).jsonArray
+        check(rows.size <= 1) { "Неоднозначное подтверждение списка" }
+        return rows.singleOrNull()?.jsonObject?.let {
+            check(it.getValue("revision").jsonPrimitive.long == revision + 1) { "Некорректная ревизия списка" }
+            true
+        } ?: false
     }
 
     suspend fun signOutOtherSessions() {
@@ -1524,7 +1559,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val response = try {
             readFullListProtocol(listId, uid)
         } catch (missing: SessionRpcException) {
-            if (missing.status != 404) throw missing
+            if (!missing.missingRpc) throw missing
             null
         }
         check(authenticated(uid))
@@ -1533,10 +1568,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             "rows_full" -> decodeFullListManifest(response).snapshot()
             else -> error("Expected complete list response")
         }
-        val row = api().from("list_states").select { filter { eq("list_id", listId) } }.rows().singleOrNull()
-            ?: return null
+        val row = readLegacyList(uid, listId) ?: return null
         check(authenticated(uid))
-        return decodeSnapshot(row.string("payload").orEmpty())
+        return decodeSnapshot(requireNotNull(row.string("payload")))
     }
 
     private suspend fun readFullListProtocol(listId: String, uid: String): JsonObject =
@@ -1581,7 +1615,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         } catch (missing: SessionRpcException) {
             // Deployable with older servers. Permission errors, timeouts and
             // malformed responses must never be treated as an acknowledgement.
-            if (missing.status != 404) throw missing
+            if (!missing.missingRpc) throw missing
             check(authenticated(uid))
             Json.parseToJsonElement(sessionRpc("sync_catalog_outlet_prices", args, expectedAccount = uid))
         }
@@ -1633,7 +1667,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     put("p_known_digest", known?.rows?.digest.orEmpty())
                 }, expectedAccount = cache.userId)).jsonObject
             } catch (missing: SessionRpcException) {
-                if (missing.status != 404) throw missing
+                if (!missing.missingRpc) throw missing
                 // Never downgrade an already-active V3 workspace.
                 protocol.missing(android.os.SystemClock.elapsedRealtime(), known?.rows != null)
                 null
@@ -1645,7 +1679,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     val mode = reply.string("mode")
                     if (mode in setOf("rows_full", "rows_delta", "rows_unchanged")) protocol.confirmedRows(::persist)
                     val revision = reply.getValue("revision").jsonPrimitive.long
-                    require(revision >= 0)
+                    observation.requireRevision(revision)
                     when (mode) {
                         "legacy_unchanged" -> {
                             protocol.requireLegacy(known?.rows != null)
@@ -1654,6 +1688,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                         "legacy_full" -> {
                             val encoded = reply.getValue("payload").jsonPrimitive.content
                             val snapshot = if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP))
+                            // Откат V3 допускается только с полной серверной ревизией,
+                            // которая не предшествует уже принятому состоянию.
+                            if (known?.rows != null) check(revision > known.revision)
                             protocol.confirmedLegacy(::persist)
                             return observation.rememberRemote(revision, snapshot)
                         }
@@ -1690,7 +1727,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     put("p_known_revision", observation.knownRemote()?.revision ?: -1L)
                 }, expectedAccount = cache.userId)).jsonObject
             } catch (missing: SessionRpcException) {
-                if (missing.status != 404) throw missing
+                if (!missing.missingRpc) throw missing
                 cache.conditionalListReadSupported = false
                 null
             }
@@ -1709,10 +1746,10 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             }
         }
         check(authenticated(cache.userId) && cache.job.isActive)
-        val row = api().from("list_states").select { filter { eq("list_id",cache.listId) } }.rows().single()
+        val row = checkNotNull(readLegacyList(cache.userId, cache.listId)) { "Список недоступен" }
         check(authenticated(cache.userId) && cache.job.isActive)
         val revision = row.getValue("revision").jsonPrimitive.long
-        val encoded = row.string("payload").orEmpty()
+        val encoded = requireNotNull(row.string("payload"))
         return observation.rememberRemote(revision,
             if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP)))
     }
@@ -1831,7 +1868,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     put("p_payload", data)
                 }, expectedAccount = cache.userId)).jsonObject
             } catch (missing: SessionRpcException) {
-                if (missing.status != 404) throw missing
+                if (!missing.missingRpc) throw missing
                 cache.replaySafeListWriteSupported = false
                 null
             }
@@ -1849,10 +1886,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             }
         }
         check(authenticated(cache.userId) && cache.job.isActive)
-        val saved = api().from("list_states").update(body = buildJsonObject {
-            put("revision", revision + 1); put("payload", data)
-        }) { select(); filter { eq("list_id", cache.listId); eq("revision", revision) } }.rows()
-        return saved.size == 1
+        return commitLegacyList(cache.userId, cache.listId, revision, data)
     }
 
     private suspend fun sync(cache: CloudWorkspace) {
