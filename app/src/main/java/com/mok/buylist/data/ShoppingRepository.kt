@@ -684,18 +684,11 @@ class ShoppingRepository(
             dao.upsertUser(AppUser(saved.id, saved.name, com.mok.buylist.sync.MutationClock.next()))
             // Старые локальные товары привязываем только при ПЕРВОЙ регистрации.
             // При смене имени нельзя присваивать себе чужие записи без автора.
-            if (firstRegistration) claimLegacyData(saved.id)
+            if (firstRegistration) assignUnownedLocalItems(saved.id)
         }
     }
 
-    /**
-     * На старте нельзя назначать текущего пользователя автором чужих записей,
-     * которые пришли через синхронизацию без информации о покупателе.
-     * Первичная привязка локальных данных выполняется только в saveProfile().
-     */
-    suspend fun claimLegacyData() = Unit
-
-    private suspend fun claimLegacyData(me: String) {
+    private suspend fun assignUnownedLocalItems(me: String) {
         for (item in dao.getAllItems()) {
             val event = reassignPurchaseEvent(item.purchaseEvent, "", me)
             if (event != item.purchaseEvent) dao.updateItem(item.copy(purchaseEvent = event))

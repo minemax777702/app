@@ -232,14 +232,12 @@ class ShoppingViewModel internal constructor(application: Application, private v
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
-        // Приложение могли закрыть сразу после последней покупки (или купить последнее в виджете):
-        // дооформляем список — переносим в архив.
+        // Гостевой профиль создаётся один раз; проекции восстанавливаются при запуске.
         viewModelScope.launch {
             if (workspaceNamespace.isEmpty()) {
                 val local = app.localProfile.profile.value
                 if (local == null || local.name == "На телефоне") repository.saveProfile("Вы")
             }
-            repository.claimLegacyData()
             repository.refreshArchitectureProjection()
         }
     }
