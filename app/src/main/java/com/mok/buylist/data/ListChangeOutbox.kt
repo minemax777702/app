@@ -66,10 +66,13 @@ internal class ListChangeOutbox(private val db: AppDatabase, private val account
         val installed = sqlite.query("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'list_outbox_%'").use { cursor ->
             buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
         }
-        val needsBootstrap = existing == null || keys.keys.any { table ->
+        val missingTables = keys.filterKeys { table ->
             listOf("insert", "update", "delete").any { "list_outbox_${table}_$it" !in installed }
         }
-        for ((table, key) in keys) {
+        val needsBootstrap = existing == null || missingTables.isNotEmpty()
+        // The account catalog opens this database for each durable transaction.
+        // Do not execute DDL for the 36 triggers on every capture or ACK.
+        for ((table, key) in missingTables) {
             fun rowKey(prefix: String): String {
                 val expression = if (key.startsWith("length(")) key.replace("@", prefix) else "$prefix.${key.replace("@", prefix)}"
                 return "CAST($expression AS TEXT)"

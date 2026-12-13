@@ -12,6 +12,74 @@ import org.junit.runner.RunWith
 /** Исторические экспорты Room и явно реконструированные SQLite fixtures. */
 @RunWith(AndroidJUnit4::class)
 class RoomMigrationTest {
+    @Test fun accountCatalogSurvivesReopenAndLateAcknowledgement() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val account = "account-catalog-test-a"
+        val otherAccount = "account-catalog-test-b"
+        val names = listOf(account, otherAccount).map {
+            com.mok.buylist.data.AccountCatalogStore.databaseName(it)
+        }
+        names.forEach { context.deleteDatabase(it) }
+        try {
+            val product = com.mok.buylist.data.CustomProduct("test-product", "Хлеб", "", 100L)
+            val snapshot = com.mok.buylist.sync.Snapshot(
+                customProducts = listOf(product),
+                users = listOf(com.mok.buylist.sync.SyncUser("private-user", "Private name", 100)),
+                items = listOf(com.mok.buylist.sync.SyncItem("Private item", 10, 100, false, "private-user")),
+            )
+            val first = com.mok.buylist.data.AccountCatalogStore(context).capture(account, listOf(snapshot))
+            assertEquals(listOf(product), first.snapshot.customProducts)
+            assertTrue(first.snapshot.users.isEmpty())
+            assertTrue(first.snapshot.items.isEmpty())
+
+            val reopened = com.mok.buylist.data.AccountCatalogStore(context)
+            val repeated = reopened.capture(account, emptyList())
+            assertEquals(first, repeated)
+            val updated = product.copy(name = "Хлеб новый", updatedAt = 200L)
+            val second = reopened.capture(account, listOf(snapshot.copy(customProducts = listOf(updated))))
+            assertTrue(second.watermark > first.watermark)
+            reopened.acknowledge(account, 1, first.watermark)
+
+            val afterAck = com.mok.buylist.data.AccountCatalogStore(context).capture(account, emptyList())
+            assertEquals(second, afterAck)
+            val database = AppDatabase.create(context, names.first())
+            try {
+                assertEquals(first.watermark, database.shoppingDao().getListOutboxScope()?.acknowledgedSequence)
+                assertEquals(second.watermark, database.shoppingDao().listOutboxWatermark())
+            } finally { database.close() }
+            val isolated = reopened.capture(otherAccount, emptyList())
+            assertEquals(com.mok.buylist.sync.Snapshot(), isolated.snapshot)
+        } finally { names.forEach { context.deleteDatabase(it) } }
+    }
+
+    @Test fun outboxEnableIsIdempotentAndRepairsMissingTrigger() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "outbox-trigger-repair-test.db"
+        context.deleteDatabase(name)
+        val database = AppDatabase.create(context, name)
+        try {
+            val outbox = com.mok.buylist.data.ListChangeOutbox(database, "test-account", "test-list")
+            val dao = database.shoppingDao()
+            outbox.enable()
+            val initial = checkNotNull(dao.listOutboxWatermark())
+            outbox.enable()
+            assertEquals(initial, dao.listOutboxWatermark())
+
+            database.openHelper.writableDatabase.execSQL("DROP TRIGGER list_outbox_custom_products_update")
+            outbox.enable()
+            val repaired = checkNotNull(dao.listOutboxWatermark())
+            assertTrue(repaired > initial)
+            database.openHelper.writableDatabase.query(
+                "SELECT name FROM sqlite_master WHERE type='trigger' AND name='list_outbox_custom_products_update'"
+            ).use { assertEquals(1, it.count) }
+            outbox.enable()
+            assertEquals(repaired, dao.listOutboxWatermark())
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
     @Test fun v24PreservesCatalogPricesAndArchive() = checkUpgrade(24)
     @Test fun simulatedV25PreservesWeightedFlag() = checkUpgrade(25)
     @Test fun simulatedV26PreservesReceipts() = checkUpgrade(26)
