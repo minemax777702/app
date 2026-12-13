@@ -12,6 +12,8 @@ DECLARE
 BEGIN
     IF buylist_private.catalog_uuid_candidate_v3('lenta:123') <> '68722525-1885-3fb1-a66c-885e754eb23d'::uuid
         OR buylist_private.catalog_uuid_candidate_v3(custom_key) <> substring(custom_key FROM 8)::uuid
+        OR buylist_private.catalog_uuid_candidate_v3('custom:receipt-product:123:0') IS NULL
+        OR buylist_private.catalog_uuid_candidate_v3('custom:two words') IS NOT NULL
         OR buylist_private.catalog_uuid_candidate_v3('lenta:0123') IS NOT NULL
         OR buylist_private.catalog_uuid_candidate_v3('lenta:9223372036854775808') IS NOT NULL THEN
         RAISE EXCEPTION 'UUID parity or validation failed';
