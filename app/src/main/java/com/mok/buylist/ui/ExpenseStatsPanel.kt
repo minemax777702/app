@@ -41,28 +41,25 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
     val zone = ZoneId.systemDefault()
     val today = remember { LocalDate.now(zone) }
     var interval by rememberSaveable { mutableStateOf(ExpenseInterval.WEEK) }
-    val mineCalculation = catalogComputation(emptyList<ExpensePurchase>(), all, userId, resetKey = userId) { all.filter { userId == null || it.buyer == userId } }
-    val mine by mineCalculation
-    val start = periodStart(period, today)
-    val selectedCalculation = catalogComputation(emptyList<ExpensePurchase>(), mine, start, today, ready = mineCalculation.isReady) { mine.filter { !expenseDate(it, zone).isAfter(today) && (start == null || !expenseDate(it, zone).isBefore(start)) } }
-    val selected by selectedCalculation
-    val allCoverage by catalogComputation(purchaseCoverage(emptyList()), mine) { purchaseCoverage(mine) }
-    val coverageCalculation = catalogComputation(purchaseCoverage(emptyList()), selected, ready = selectedCalculation.isReady) { purchaseCoverage(selected) }
-    val coverage by coverageCalculation
+    val requestedStart = periodStart(period, today)
     val closedIds = remember(closedTrips) { closedTrips.map { it.uid }.toSet() }
-    val closedPurchases by catalogComputation(emptyList<ExpensePurchase>(), mine, closedIds) { mine.filter { it.trip in closedIds } }
-    val closedByStore by catalogComputation(emptyMap<String, StoreExpenseSummary>(), closedPurchases) { expenseByStore(closedPurchases).associateBy { it.id } }
-    val closedByProduct by catalogComputation(emptyMap<String, FrequentProductSummary>(), closedPurchases, familyIndex) { frequentProducts(familyIndex?.groupedPurchases(closedPurchases) ?: closedPurchases).associateBy { it.key } }
-    val pricedClosed by catalogComputation(emptyList<ExpensePurchase>(), closedPurchases) { closedPurchases.filter { it.total != null } }
-    val pricedTrips = closedTripCount(pricedClosed)
+    val projectionCalculation = catalogComputation(null as ExpensePanelProjection?, all, userId, requestedStart, today, zone, closedIds, familyIndex, section, resetKey = userId to section) {
+        expensePanelProjection(all, userId, requestedStart, today, zone, closedIds, familyIndex, section)
+    }
+    val projection = projectionCalculation.value
     var storeLimit by rememberSaveable { mutableIntStateOf(5) }
     var productLimit by rememberSaveable { mutableIntStateOf(5) }
     var impulseLimit by rememberSaveable { mutableIntStateOf(3) }
 
-    if (!coverageCalculation.isReady) {
+    if (projection == null) {
         FreshCutLoading("Загружаем статистику…", Modifier.fillMaxWidth().height(150.dp))
         return
     }
+    val start = projection.start
+    val selected = projection.selected
+    val coverage = projection.coverage
+    val byStore = projection.byStore
+    val topProducts = projection.topProducts
     if (section == 0) PanelCard {
         Text("Расходы за выбранный период", color = p.textSecondary, style = UiTextStyles.bodySmall, fontWeight = FontWeight.Medium)
         Text(tripCountLabel(closedTrips.size), color = p.textSecondary, style = UiTextStyles.caption)
@@ -125,7 +122,6 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
         }
     }
 
-    val byStore by catalogComputation(emptyList<StoreExpenseSummary>(), selected) { expenseByStore(selected) }
     if (section == 1 && byStore.isEmpty()) FreshCutEmptyState(R.drawable.ic_chart, stringResource(R.string.empty_statistics_title),
         description = stringResource(R.string.empty_period_description), fillAvailable = false)
     if (section == 1 && byStore.isNotEmpty()) {
@@ -137,55 +133,45 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
                 store.id == lentaStoreId() -> "Лента"
                 else -> stores.firstOrNull { it.id == store.id }?.name ?: "Другой магазин"
             }
-            FreshCutListRow(R.drawable.ic_store, title, tripCountLabel(closedByStore[store.id]?.trips ?: 0),
+            FreshCutListRow(R.drawable.ic_store, title, tripCountLabel(projection.closedByStore[store.id]?.trips ?: 0),
                 value = if (store.priced > 0) money(store.total) else stringResource(R.string.stats_no_prices_short))
         }
         if (byStore.size > storeLimit) FreshCutSecondaryButton("Показать ещё", { storeLimit += 10 })
     }
     if (section == 0) PanelCard {
         Text("Расходы подробнее", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        FreshCutDetailLine("За всё время", if (allCoverage.priced > 0) money(allCoverage.amount) else stringResource(R.string.stats_no_prices_short))
-        if (pricedTrips > 0) FreshCutDetailLine("Средний чек", money(expenseSum(pricedClosed) / pricedTrips))
+        FreshCutDetailLine("За всё время", if (projection.allCoverage.priced > 0) money(projection.allCoverage.amount) else stringResource(R.string.stats_no_prices_short))
+        projection.averageCheck?.let { FreshCutDetailLine("Средний чек", money(it)) }
     }
 
-    val familyPurchases by catalogComputation(emptyList<ExpensePurchase>(), selected, familyIndex) { familyIndex?.groupedPurchases(selected) ?: selected }
-    val topProducts by catalogComputation(emptyList<FrequentProductSummary>(), familyPurchases, closedByProduct) {
-        frequentProducts(familyPurchases).sortedWith(compareByDescending<FrequentProductSummary> { closedByProduct[it.key]?.trips ?: 0 }
-            .thenByDescending { it.units }.thenBy { it.name })
-    }
     if (section == 2) {
         FreshCutSectionTitle("Чаще всего покупаю")
         if (topProducts.isEmpty()) FreshCutEmptyState(R.drawable.ic_chart, stringResource(R.string.empty_statistics_title),
             description = stringResource(R.string.empty_period_description), fillAvailable = false)
-        val pricedProductKeys = remember(familyPurchases) { familyPurchases.filter { it.total != null }.mapTo(HashSet()) { it.productKey } }
         topProducts.take(productLimit).forEach { product ->
             FreshCutListRow(R.drawable.ic_package, product.name,
-                "${tripCountLabel(closedByProduct[product.key]?.trips ?: 0)} · ${product.units} ед.",
-                value = if (product.key in pricedProductKeys) money(product.knownTotal) else null,
+                "${tripCountLabel(projection.closedByProduct[product.key]?.trips ?: 0)} · ${product.units} ед.",
+                value = if (product.key in projection.pricedProductKeys) money(product.knownTotal) else null,
                 onClick = { onProductClick(product.key) })
         }
         if (topProducts.size > productLimit) FreshCutSecondaryButton("Показать ещё", { productLimit += 10 })
-        val priced = selected.filter { it.unitPrice != null }
-        if (priced.isNotEmpty()) {
+        if (projection.priceExtremes.isNotEmpty()) {
             FreshCutSectionTitle("Цены покупок")
-            listOf("Самая низкая цена" to priced.minBy { it.unitPrice!! },
-                "Самая высокая цена" to priced.maxBy { it.unitPrice!! }).forEach { (label, row) ->
+            listOf("Самая низкая цена", "Самая высокая цена").zip(projection.priceExtremes).forEach { (label, row) ->
                 FreshCutListRow(R.drawable.ic_tag, row.name, label, value = row.unitPrice?.let(::money),
                     onClick = { onProductClick(row.productKey) })
             }
         }
     }
 
-    val impulsive = selected.filter { it.impulsive }
-    if (section == 2 && impulsive.isNotEmpty()) PanelCard {
+    if (section == 2 && projection.impulseGroups.isNotEmpty()) PanelCard {
         Text("Импульсивные покупки", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        val impulseCoverage = purchaseCoverage(impulsive)
+        val impulseCoverage = projection.impulseCoverage
         Text("${impulseCoverage.units} ед." +
             if (impulseCoverage.priced > 0) " · " + money(impulseCoverage.amount) else "",
             color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         val date = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-        val groups = impulsive.groupBy { it.trip }.values
-            .sortedByDescending { rows -> rows.maxOf { it.at } }
+        val groups = projection.impulseGroups
         groups.take(impulseLimit).forEach { rows ->
             val name = if (rows.first().trip == "active") "Текущий список" else date.format(expenseDate(rows.maxBy { it.at }, zone))
             val priced = rows.filter { it.total != null }
@@ -201,7 +187,7 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
         FilterSelect("Группировка", interval.title, ExpenseInterval.entries.map { it.title }) { interval = ExpenseInterval.entries[it] }
         val chartInterval = interval
         val chartCalculation = catalogComputation(
-            emptyList<Pair<List<LocalDate>, Long?>>(), selected, chartInterval, zone, start, today
+            null as ExpenseChartSnapshot?, selected, chartInterval, zone, start, today
         ) {
             val grouped = selected.groupBy {
                 val day = expenseDate(it, zone)
@@ -232,12 +218,14 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
                 end.isAfter(first)
             }.toList().asReversed()
             val bucketSize = ((dates.size + 6) / 7).coerceAtLeast(1)
-            dates.chunked(bucketSize).map { bucket ->
+            val entries = dates.chunked(bucketSize).map { bucket ->
                 val priced = bucket.flatMap { grouped[it].orEmpty() }.filter { it.total != null }
                 bucket to if (priced.isEmpty()) null else expenseSum(priced)
             }
+            ExpenseChartSnapshot(chartInterval, start, today, entries)
         }
-        val chart by chartCalculation
+        val snapshot = chartCalculation.value
+        val chart = snapshot?.entries.orEmpty()
         val buckets = chart.map { it.first }
         val totals = chart.map { it.second }
         val peak = totals.filterNotNull().maxOrNull() ?: 0
@@ -247,18 +235,18 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
             Text(stringResource(R.string.stats_no_prices_title), color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(stringResource(R.string.stats_no_prices_description), color = p.textSecondary, style = UiTextStyles.bodySmall)
         }
-        if (totals.any { it != null }) {
+        if (snapshot != null && totals.any { it != null }) {
             var selectedBucket by remember(chart) {
                 mutableIntStateOf(totals.indexOfLast { it != null })
             }
             val chosen = buckets.getOrNull(selectedBucket)
             if (chosen != null && totals.getOrNull(selectedBucket) != null) {
-                val from = maxOf(chosen.first(), start ?: chosen.first())
-                val until = when (interval) {
+                val from = maxOf(chosen.first(), snapshot.start ?: chosen.first())
+                val until = when (snapshot.interval) {
                     ExpenseInterval.DAY -> chosen.last()
                     ExpenseInterval.WEEK -> chosen.last().plusDays(6)
                     ExpenseInterval.MONTH -> chosen.last().plusMonths(1).minusDays(1)
-                }.coerceAtMost(today)
+                }.coerceAtMost(snapshot.today)
                 val dateFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy")
                 val label = from.format(dateFormat) + if (from == until) "" else " – ${until.format(dateFormat)}"
                 Text("$label · ${money(totals[selectedBucket]!!)}",
@@ -295,6 +283,13 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
 
 
 }
+
+private data class ExpenseChartSnapshot(
+    val interval: ExpenseInterval,
+    val start: LocalDate?,
+    val today: LocalDate,
+    val entries: List<Pair<List<LocalDate>, Long?>>,
+)
 
 @Composable
 private fun ExpenseMetric(label: String, value: String, modifier: Modifier = Modifier) {

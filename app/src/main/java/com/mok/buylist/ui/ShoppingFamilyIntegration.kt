@@ -109,13 +109,10 @@ internal fun rememberShoppingFamilies(viewModel: ShoppingViewModel): ShoppingFam
     val custom by viewModel.customProducts.collectAsStateWithLifecycle()
     val lenta by viewModel.lenta.products.collectAsStateWithLifecycle()
     val address by viewModel.lenta.address.collectAsStateWithLifecycle()
-    val customCodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
-    val lentaCodes by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
     val links by viewModel.storeProducts.collectAsStateWithLifecycle()
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val archive by viewModel.archive.collectAsStateWithLifecycle()
     val bought by viewModel.bought.collectAsStateWithLifecycle()
-    val redirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
     val identities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
     val result by catalogComputation(ShoppingFamilyIndex(emptyMap(), emptyMap(), emptyList()), groups, titles, covers, variantTitles, custom, lenta, address, links, stores, archive, bought, identities, magnitOffers, resetKey = uid to signedIn) {

@@ -86,8 +86,17 @@ internal class ProductShopPriceIndex(
         .takeIf { rows -> rows.map { it.outletId }.distinct().size <= 1 }.orEmpty()
         .groupBy { canonical(it.productKey) }
 
+    // The index belongs to one immutable input snapshot. Cache only the common
+    // unplanned lookup; selected-store queries retain their distinct semantics.
+    private val priceCache = java.util.concurrent.ConcurrentHashMap<String, List<ProductShopPrice>>()
+
     fun prices(productKey: String, preferredStoreId: String? = null): List<ProductShopPrice> {
         val key = canonical(productKey)
+        if (preferredStoreId != null) return computePrices(key, preferredStoreId)
+        return priceCache.computeIfAbsent(key) { computePrices(it, null) }
+    }
+
+    private fun computePrices(key: String, preferredStoreId: String?): List<ProductShopPrice> {
         val linked = linksByKey[key].orEmpty().groupBy { canonicalStore(it.storeId) }
         val knownUnits = units[key].orEmpty()
         val conflictingUnits = knownUnits.size > 1

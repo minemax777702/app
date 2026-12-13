@@ -126,7 +126,7 @@ class ShoppingViewModel internal constructor(application: Application, private v
     /** null — список ещё загружается. */
     val rows: StateFlow<List<ListRow>?> = combine(activeItems, recent) { active, recent ->
         active?.let { mergeRows(it, recent) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
      * Сколько куплено из текущего списка. Когда всё куплено и окно отмены закрылось, список уходит в архив,
@@ -206,15 +206,17 @@ class ShoppingViewModel internal constructor(application: Application, private v
         val (products, address, aliases) = catalogInput
         val purchases = expensePurchases(history, items.filter { it.deleted })
         val index = ProductShopPriceIndex(shops, links, purchases, aliases, products, address, offers, custom)
+        val customByKey = custom.associateBy { "custom:${it.id}" }
         val lines = items.map { item ->
+            val event = if (item.deleted) decodePurchaseEvent(item.purchaseEvent) else null
             val key = if (item.customProductId.isNotBlank()) "custom:${item.customProductId}" else "lenta:${item.productId}"
             val selected = planned[item.id]?.let { aliases["store:$it"]?.removePrefix("store:") ?: it }
             val preferred = displayShopPrice(key, index.prices(key, selected), selected)
-            val price = if (item.deleted) decodePurchaseEvent(item.purchaseEvent)?.unitPrice else
+            val price = if (item.deleted) event?.unitPrice else
                 preferred?.priceKopecks
-                    ?: custom.firstOrNull { "custom:${it.id}" == (aliases[key] ?: key) }?.estimatedPriceKopecks
+                    ?: customByKey[aliases[key] ?: key]?.estimatedPriceKopecks
                         ?.takeIf { preferred == null && planned[item.id] == null }
-            PricedLine(item.quantity, item.deleted, price, if (item.deleted) decodePurchaseEvent(item.purchaseEvent)?.weightGrams else item.weightGrams)
+            PricedLine(item.quantity, item.deleted, price, if (item.deleted) event?.weightGrams else item.weightGrams)
         }
         calculateShoppingTotals(lines)
     }.flowOn(Dispatchers.Default)

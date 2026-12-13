@@ -145,6 +145,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val priceIndex by priceIndexCalculation
     val catalogRowsCalculation = catalogComputation(emptyList<ProductSearchRow>(), ownRows, rows, address, identities, customProducts, products, priceIndex, catalogRedirects, storeLinks, stores, customBarcodeRows,
         resetKey = calculationScope, ready = rowsCalculation.isReady && ownRowsCalculation.isReady && priceIndexCalculation.isReady && catalogReady) {
+        val officialLentaByKey = products.associateBy { "lenta:${it.id}" }
+        val officialCustomByKey = customProducts.filterNot { it.deleted }.associateBy { "custom:${it.id}" }
         val shopPrices = (ownRows.map { "custom:" + it.id } + rows.map { "lenta:" + it.id }).associateWith(priceIndex::prices)
         (ownRows.map { product ->
             ProductSearchRow.custom(product, cheapestShopPrice(shopPrices["custom:" + product.id].orEmpty())?.priceKopecks ?: product.estimatedPriceKopecks)
@@ -154,8 +156,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         }).map { row ->
             val key = identities[row.key] ?: row.key
             if (key == row.key) row else {
-                val officialLenta = products.firstOrNull { "lenta:${it.id}" == key }
-                val officialMagnit = customProducts.firstOrNull { !it.deleted && "custom:${it.id}" == key &&
+                val officialLenta = officialLentaByKey[key]
+                val officialMagnit = officialCustomByKey[key]?.takeIf {
                     com.mok.buylist.data.magnitArticleForProduct(key, catalogRedirects) != null }
                 when {
                     officialLenta != null -> ProductSearchRow.lenta(officialLenta, displayShopPrice(key, priceIndex.prices(key))?.priceKopecks ?: searchCatalogPrice(officialLenta, address))
@@ -222,24 +224,36 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         else emptyMap()
     }
     val familySuggestionsByKey by familySuggestionsCalculation
-    val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly, familySuggestionsByKey, query) {
+    val catalogQuery = query
+    val groupedCalculation = catalogComputation(
+        null as CatalogGroupedRows?, familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly,
+        familySuggestionsByKey, familyTitles, catalogQuery,
+        resetKey = calculationScope to variantsOnly,
+        ready = catalogRowsCalculation.isReady && familyCatalogCalculation.isReady &&
+            (!variantsOnly || familySuggestionsCalculation.isReady),
+    ) {
         val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }
         val byKey = familyCatalogRows.associateBy { it.key }
-        familySuggestionsByKey.mapValues { (_, suggestion) -> suggestion.members.mapNotNull(byKey::get) }.filterValues { variants ->
+        val candidates = familySuggestionsByKey.mapValues { (_, suggestion) -> suggestion.members.mapNotNull(byKey::get) }.filterValues { variants ->
             (!variantsOnly || variants.any { it.key in visibleKeys } ||
-                matchesProductSearch(productFamilyDisplayName(variants.mapNotNull { it.custom?.name ?: it.lenta?.name ?: it.magnit?.name }), "", query)) &&
+                matchesProductSearch(productFamilyDisplayName(variants.mapNotNull { it.custom?.name ?: it.lenta?.name ?: it.magnit?.name }), "", catalogQuery)) &&
                 confirmedFamilies.values.none { members -> variants.all { it.key in members } }
         }
-    }
-    val confirmedRows = remember(familyCatalogRows, catalogRows, confirmedFamilies, familyTitles, query) {
-        val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }
-        confirmedFamilies.mapValues { (_, members) -> familyCatalogRows.filter { it.key in members } }
+        val confirmed = confirmedFamilies.mapValues { (_, members) ->
+            members.mapNotNull(byKey::get).sortedWith(compareBy<ProductSearchRow> {
+                nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty())
+            }.thenBy { it.key })
+        }
             .filter { (familyKey, variants) -> variants.size >= 2 && (variants.any { it.key in visibleKeys } ||
-                matchesProductSearch(familyTitles[familyKey].orEmpty(), "", query) ||
-                matchesProductSearch(productFamilyDisplayName(variants.mapNotNull { it.custom?.name ?: it.lenta?.name ?: it.magnit?.name }), "", query)) }
+                matchesProductSearch(familyTitles[familyKey].orEmpty(), "", catalogQuery) ||
+                matchesProductSearch(productFamilyDisplayName(variants.mapNotNull { it.custom?.name ?: it.lenta?.name ?: it.magnit?.name }), "", catalogQuery)) }
+        val groupedKeys = confirmed.values.flatten().mapTo(HashSet()) { it.key }
+        CatalogGroupedRows(confirmed, candidates, catalogRows.filterNot { it.key in groupedKeys })
     }
-    val groupedKeys = confirmedRows.values.flatten().mapTo(HashSet()) { it.key }
-    val ungroupedRows = catalogRows.filterNot { it.key in groupedKeys }
+    val grouped = groupedCalculation.value
+    val familyCandidates = grouped?.candidates.orEmpty()
+    val confirmedRows = grouped?.confirmed.orEmpty()
+    val ungroupedRows = grouped?.ungrouped.orEmpty()
     var selectedFamily by remember { mutableStateOf<String?>(null) }
     var manualFamilyMembers by remember(uid, signedIn) { mutableStateOf<Set<String>?>(null) }
     fun saveFamily(selection: Set<String>): String? {
@@ -260,12 +274,14 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         return null
     }
     val manualProducts by catalogComputation(emptyList<FamilySelectionProduct>(), familyCatalogRows, priceIndex, barcodeRows, customBarcodeRows, catalogRedirects, resetKey = calculationScope) {
+        val customCodesById = customBarcodeRows.filterNot { it.deleted }.groupBy { it.productId }
+        val lentaCodesById = barcodeRows.filterNot { it.deleted }.groupBy { it.productId }
         familyCatalogRows.mapNotNull { row ->
             val custom = row.custom
             val lenta = row.lenta
             val name = custom?.name ?: lenta?.name ?: return@mapNotNull null
-            val codes = if (custom != null) customBarcodeRows.filter { it.productId == custom.id && !it.deleted }
-                .map { it.code } + custom.barcode else barcodeRows.filter { it.productId == lenta?.id && !it.deleted }
+            val codes = if (custom != null) customCodesById[custom.id].orEmpty()
+                .map { it.code } + custom.barcode else lentaCodesById[lenta?.id].orEmpty()
                 .map { it.code } + lenta?.ean.orEmpty()
             FamilySelectionProduct(row.key, name, lenta?.pack.orEmpty(),
                 custom?.isWeighted == true || lenta?.isWeighted == true,
@@ -377,7 +393,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
             }
             when {
-                !catalogRowsCalculation.isReady || !familySuggestionsCalculation.isReady -> FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
+                grouped == null -> FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
                 familyCandidates.isEmpty() && confirmedRows.isEmpty() -> FreshCutEmptyState(
                     icon = if (query.isBlank()) R.drawable.ic_package else R.drawable.ic_search,
                     title = if (query.isBlank()) "Нет возможных вариантов" else stringResource(R.string.empty_search_title),
@@ -393,9 +409,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
 
                 }
             }
-        } else if (!catalogRowsCalculation.isReady) {
+        } else if (grouped == null) {
             FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
-        } else if (catalogRows.isEmpty()) {
+        } else if (ungroupedRows.isEmpty() && confirmedRows.isEmpty()) {
             FreshCutEmptyState(
                 icon = if (query.isBlank()) R.drawable.ic_package else R.drawable.ic_search,
                 title = stringResource(if (query.isBlank()) R.string.empty_catalog_title else R.string.empty_search_title),
@@ -424,7 +440,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 FreshCutSecondaryButton("Показать ещё", { shownCount += 20 })
             }
         }
-        if (!variantsOnly && catalogRowsCalculation.isReady && catalogRows.isEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        if (!variantsOnly && grouped != null && ungroupedRows.isEmpty() && confirmedRows.isEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
             SheetActionButton(onClick = {
                 customName = query.takeUnless { it.all(Char::isDigit) }.orEmpty()
                 customBarcode = query.takeIf { it.all(Char::isDigit) }.orEmpty()
@@ -596,6 +612,12 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         )
     }
 }
+
+private data class CatalogGroupedRows(
+    val confirmed: Map<String, List<ProductSearchRow>>,
+    val candidates: Map<String, List<ProductSearchRow>>,
+    val ungrouped: List<ProductSearchRow>,
+)
 
 @Composable
 private fun CatalogProductArtwork(row: ProductSearchRow) {

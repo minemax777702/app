@@ -227,8 +227,10 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     var openedTrip by rememberSaveable(productKey) { mutableStateOf<String?>(null) }
     val archive by viewModel.archive.collectAsStateWithLifecycle()
     val profile by viewModel.profile.collectAsStateWithLifecycle()
-    val days by catalogComputation(emptyList<java.time.LocalDate>(), rows, zone, resetKey = calculationScope) { rows.map { expenseDate(it, zone) }.distinct() }
-    val interval by catalogComputation(null as Long?, days, resetKey = calculationScope) { averagePurchaseInterval(days) }
+    val historyRows = rows
+    val interval by catalogComputation(null as Long?, historyRows, zone, resetKey = calculationScope, ready = rowsCalculation.isReady) {
+        averagePurchaseInterval(historyRows.map { expenseDate(it, zone) }.distinct())
+    }
     var pricePeriod by rememberSaveable { mutableStateOf(PricePeriod.MONTH) }
     var priceStoreFilter by rememberSaveable(productKey) { mutableStateOf<String?>(null) }
     val today = LocalDate.now(zone)
@@ -236,10 +238,6 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         ?: (rows.isNotEmpty() && rows.all { it.weightGrams != null })
     val defaultUnit = if (weightedCatalog) "kg" else "piece"
     val effectiveUnit = priceUnit ?: defaultUnit
-    val pricedRows by catalogComputation(emptyList<ExpensePurchase>(), rows, priceStoreFilter, effectiveUnit, resetKey = calculationScope) {
-        rows.filter { (priceStoreFilter == null || it.storeId == priceStoreFilter) &&
-            (if (it.weightGrams != null) "kg" else "piece") == effectiveUnit }
-    }
     fun storeLabel(id: String?): String = if (id == null) "Все магазины" else
         stores.firstOrNull { it.id == id }?.name ?: if (id.isBlank()) "Без магазина" else "Другой магазин"
     if (priceFiltersOpen) {
@@ -260,12 +258,15 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             }
         }
     }
-    val periodRows by catalogComputation(emptyList<ExpensePurchase>(), pricedRows, pricePeriod, today, zone, resetKey = calculationScope) {
-        pricesForPeriod(pricedRows, pricePeriod, today, zone)
-    }
-    val pointsCalculation = catalogComputation(emptyList<ProductPricePoint>(), periodRows, shopPrices, ownProduct, weightedCatalog, effectiveUnit, priceStoreFilter, pricePeriod, today, zone, resetKey = calculationScope) {
-        productPriceChartPoints(periodRows, shopPrices, ownProduct, weightedCatalog, effectiveUnit,
-            priceStoreFilter, pricePeriod, today, zone)
+    val chartStore = priceStoreFilter
+    val chartPeriod = pricePeriod
+    val chartShopPrices = shopPrices
+    val pointsCalculation = catalogComputation(emptyList<ProductPricePoint>(), historyRows, chartShopPrices, ownProduct, weightedCatalog, effectiveUnit, chartStore, chartPeriod, today, zone, resetKey = calculationScope, ready = rowsCalculation.isReady) {
+        val pricedRows = historyRows.filter { (chartStore == null || it.storeId == chartStore) &&
+            (if (it.weightGrams != null) "kg" else "piece") == effectiveUnit }
+        val periodRows = pricesForPeriod(pricedRows, chartPeriod, today, zone)
+        productPriceChartPoints(periodRows, chartShopPrices, ownProduct, weightedCatalog, effectiveUnit,
+            chartStore, chartPeriod, today, zone)
     }
     val points by pointsCalculation
     val formatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm") }

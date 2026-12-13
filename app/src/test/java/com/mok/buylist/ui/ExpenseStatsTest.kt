@@ -238,4 +238,27 @@ class ExpenseStatsTest {
         assertEquals(listOf("month", "half", "year"), ids(PricePeriod.YEAR))
         assertEquals(listOf("month", "half", "year", "older"), ids(PricePeriod.ALL))
     }
+
+    @Test fun panelProjectionKeepsBuyerPeriodAndMissingPricesConsistent() {
+        val zone = ZoneId.of("UTC")
+        val today = LocalDate.of(2026, 12, 13)
+        val at = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val base = ExpensePurchase("a", "lenta:1", "Хлеб", "trip", "u", at, 2, 100, storeId = "store")
+        val rows = listOf(base, base.copy(id = "b", unitPrice = null),
+            base.copy(id = "c", buyer = "other", unitPrice = 900),
+            base.copy(id = "d", at = at - 86400000L, unitPrice = 300))
+        val overview = expensePanelProjection(rows, "u", today, today, zone, setOf("trip"), null, 0)
+        assertEquals(2, overview.coverage.purchases)
+        assertEquals(1, overview.coverage.unpriced)
+        assertEquals(200L, overview.coverage.amount)
+        assertEquals(800L, overview.allCoverage.amount)
+        assertEquals(800L, overview.averageCheck)
+        val products = expensePanelProjection(rows, "u", today, today, zone, setOf("trip"), null, 2)
+        assertEquals(200L, products.topProducts.single().knownTotal)
+        assertEquals(setOf("lenta:1"), products.pricedProductKeys)
+        assertEquals(listOf("a", "a"), products.priceExtremes.map { it.id })
+        val stores = expensePanelProjection(rows, "u", today, today, zone, setOf("trip"), null, 1)
+        assertEquals(200L, stores.byStore.single().total)
+        assertEquals(1, stores.closedByStore.getValue("store").trips)
+    }
 }

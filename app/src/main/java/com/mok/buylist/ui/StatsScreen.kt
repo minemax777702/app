@@ -113,13 +113,14 @@ fun StatsScreen(
     val today = remember { java.time.LocalDate.now(zone) }
     // Выбранного человека могло не стать (например, после обмена): тогда снова показываем всех.
     val userId = selectedUser?.takeIf { id -> buyers.any { it.id == id } }
-    val shownArchiveCalculation = catalogComputation(emptyList<ArchivedList>(), archive, userId, period, resetKey = userId) {
+    val requestedPeriod = period
+    val statsCalculation = catalogComputation(null as StatsArchiveProjection?, archive, userId, requestedPeriod, today, zone, resetKey = userId) {
         val byUser = if (userId == null) archive else filterByUser(archive, userId)
-        closedTripsForPeriod(byUser, periodStart(period, today), today, zone)
+        val filtered = closedTripsForPeriod(byUser, periodStart(requestedPeriod, today), today, zone)
+        StatsArchiveProjection(filtered, computeStats(filtered, System.currentTimeMillis(), zone))
     }
-    val shownArchive by shownArchiveCalculation
-    val statsCalculation = catalogComputation(computeStats(emptyList(), 0L, ZoneId.systemDefault()), shownArchive, resetKey = userId, ready = shownArchiveCalculation.isReady) { computeStats(shownArchive, System.currentTimeMillis(), ZoneId.systemDefault()) }
-    val stats by statsCalculation
+    val shownArchive = statsCalculation.value?.archive.orEmpty()
+    val stats = statsCalculation.value?.stats ?: remember(zone) { computeStats(emptyList(), 0L, zone) }
     // Столбики «вырастают» при открытии экрана: один раз, без повторов при прокрутке.
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var selectedProduct by rememberSaveable { mutableStateOf<String?>(null) }
@@ -239,6 +240,11 @@ fun StatsScreen(
         navigation()
     }
 }
+
+private data class StatsArchiveProjection(
+    val archive: List<ArchivedList>,
+    val stats: ShoppingStats,
+)
 
 @Composable
 private fun HistoryButton(modifier: Modifier = Modifier, onClick: () -> Unit) {

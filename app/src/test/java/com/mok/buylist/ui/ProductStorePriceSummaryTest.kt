@@ -234,4 +234,17 @@ class ProductStorePriceSummaryTest {
         assertEquals(20L, prices.single().catalogPriceAt)
         assertEquals(13499L, link.priceKopecks)
     }
+
+    @Test fun cachedPricesAreScopedToIndexAndPreferredStore() {
+        val aliases = mapOf("custom:milk" to "lenta:100")
+        val first = ProductShopPriceIndex(stores, listOf(StoreProduct("store-a", "lenta:100", 100L)), emptyList(), aliases)
+        val base = first.prices("custom:milk")
+        org.junit.Assert.assertSame(base, first.prices("lenta:100"))
+        assertEquals(listOf("store-a"), base.map { it.storeId })
+        assertEquals(setOf("store-a", "store-b"), first.prices("lenta:100", "store-b").map { it.storeId }.toSet())
+        org.junit.Assert.assertSame(base, first.prices("lenta:100"))
+        val next = ProductShopPriceIndex(stores, listOf(StoreProduct("store-a", "lenta:100", 200L)), emptyList(), aliases)
+        assertEquals(200L, next.prices("custom:milk").single().priceKopecks)
+        assertEquals(100L, base.single().priceKopecks)
+    }
 }
