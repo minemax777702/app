@@ -154,9 +154,15 @@ object SyncMerge {
         val linkRows = (a.receiptLinks + b.receiptLinks).groupBy { it.receiptKey to it.lineIndex }.values.map { versions ->
             versions.maxWith(compareBy<com.mok.buylist.data.StoredReceiptLink> { it.updatedAt }.thenBy { it.toString() })
         }.sortedWith(compareBy<com.mok.buylist.data.StoredReceiptLink> { it.receiptKey }.thenBy { it.lineIndex })
+        val deletedArchives = keptTombs.filter { it.kind == TombKind.ARCHIVE && !it.key.startsWith("purchase:") }
+            .associate { it.key to it.at }
+        val deletedEvents = keptTombs.filter { it.kind == TombKind.ARCHIVE && it.key.startsWith("purchase:") }
+            .associate { it.key.removePrefix("purchase:") to it.at }
+        val reconciledLinks = com.mok.buylist.data.retireDeletedReceiptLinks(receiptRows, linkRows,
+            joinedUids, deletedArchives, deletedEvents)
         return com.mok.buylist.data.enforceCatalogRedirects(Snapshot(
             receipts = receiptRows,
-            receiptLinks = linkRows,
+            receiptLinks = reconciledLinks,
             users = users,
             items = items,
             history = history,

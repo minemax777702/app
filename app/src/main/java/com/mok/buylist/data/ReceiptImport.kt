@@ -94,7 +94,9 @@ internal data class ReceiptCandidate(val key: String, val events: List<PurchaseE
             if (event.weightGrams != null) priceForWeight(event.unitPrice!!, event.weightGrams)
             else runCatching { Math.multiplyExact(event.unitPrice!!, event.quantity.toLong()) }.getOrNull()
         }
-        return if (totals.any { it == null }) null else totals.filterNotNull().sum()
+        return if (totals.any { it == null }) null else runCatching {
+            totals.filterNotNull().fold(0L) { total, amount -> Math.addExact(total, amount) }
+        }.getOrNull()
     }
 }
 
@@ -105,8 +107,10 @@ internal fun receiptCandidates(archive: ArchivedList, codes: Map<String, Set<Str
         event.productId != null -> "lenta:" + event.productId
         else -> "name:" + receiptNameKey(event.name)
     }
-    return archive.events.mapNotNull(::decodePurchaseEvent)
-        .filter { event -> event.id !in excludedIds && (storeId == null || event.storeId == storeId ||
+    val decoded = archive.events.mapNotNull(::decodePurchaseEvent)
+    val counts = decoded.groupingBy { it.id }.eachCount()
+    return decoded
+        .filter { event -> event.id.isNotBlank() && counts[event.id] == 1 && event.id !in excludedIds && (storeId == null || event.storeId == storeId ||
             (event.storeId.isBlank() && (event.productId == null || storeId == lentaStoreId()))) }
         .groupBy { Triple(linkedGroups[it.id] ?: if (it.priceType == "receipt" || separateUnlinked) "receipt:" + it.id else productKey(it), it.weightGrams != null, it.storeId) }
         .map { (_, events) ->

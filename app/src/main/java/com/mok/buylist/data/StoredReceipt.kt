@@ -28,6 +28,31 @@ data class StoredReceiptLink(
 internal fun receiptEventIds(receipt: ReceiptDocument): Set<String> =
     receiptLines(receipt).indices.mapTo(HashSet()) { receiptEntryId(receipt, it) }
 
+/** Only explicit deletion evidence permits retiring a reservation. Clear the
+ * entire group, not just its missing member; a fiscal sum cannot be reconciled
+ * against a silently shortened group. Never modify receipts or purchase facts.
+ */
+internal fun retireDeletedReceiptLinks(
+    receipts: List<StoredReceipt>, links: List<StoredReceiptLink>,
+    archiveIds: Set<String>, deletedArchives: Map<String, Long>,
+    deletedEvents: Map<String, Long>,
+): List<StoredReceiptLink> {
+    val byKey = receipts.associateBy { it.key }
+    return links.map { link ->
+        if (link.ids.isEmpty()) return@map link
+        val receipt = byKey[link.receiptKey] ?: return@map link
+        val deletion = (link.ids.mapNotNull(deletedEvents::get) +
+            listOfNotNull(deletedArchives[receipt.archiveUid]?.takeIf { receipt.archiveUid !in archiveIds })).maxOrNull()
+            ?: return@map link
+        val revision = maxOf(link.updatedAt, deletion)
+        if (revision == Long.MAX_VALUE) return@map link
+        link.copy(eventIds = "", updatedAt = revision + 1)
+    }
+}
+
+internal fun StoredReceipt.matchesDocument(document: ReceiptDocument): Boolean =
+    runCatching { parseReceiptJson(json).sanitizedJson() == document.sanitizedJson() }.getOrDefault(false)
+
 /** Resolve concurrent reservations without discarding their history. A losing link must be reviewed. */
 internal fun effectiveReceiptLinks(receipts: List<StoredReceipt>, links: List<StoredReceiptLink>): List<StoredReceiptLink> {
     val active = receipts.filterNot { it.deleted }.associateBy { it.key }
@@ -50,7 +75,11 @@ internal fun availableReceiptPurchases(archive: ArchivedList, selected: StoredRe
     receipts: List<StoredReceipt>, links: List<StoredReceiptLink>, codes: Map<String, Set<String>>): List<ReceiptCandidate> {
     val others = receipts.filter { !it.deleted && it.key != selected.key }
     val otherKeys = others.mapTo(HashSet()) { it.key }
-    val effective = effectiveReceiptLinks(receipts, links)
+    val archiveEventIds = archive.events.mapNotNull(::decodePurchaseEvent).groupingBy { it.id }.eachCount()
+    val sameArchiveKeys = receipts.filter { !it.deleted && it.archiveUid == archive.uid }.mapTo(HashSet()) { it.key }
+    val validLinks = links.filter { link -> link.receiptKey in sameArchiveKeys &&
+        link.ids.all { archiveEventIds[it] == 1 } }
+    val effective = effectiveReceiptLinks(receipts, validLinks)
     val reserved = effective.filter { it.receiptKey in otherKeys }.flatMapTo(HashSet()) { it.ids }
     others.forEach { row -> runCatching { parseReceiptJson(row.json) }.getOrNull()?.let { reserved += receiptEventIds(it) } }
     val groups = effective.filter { it.receiptKey == selected.key }.flatMap { link -> link.ids.map { it to link.eventIds } }.toMap()

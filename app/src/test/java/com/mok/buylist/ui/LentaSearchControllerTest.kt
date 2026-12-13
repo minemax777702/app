@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LentaSearchControllerTest {
-    private fun product(id: Long, name: String) = LentaProduct(id, name, "", "", "1", "card", "", "address", storeId = 7)
+    private fun product(id: Long, name: String) = LentaProduct(id, name, "", "", "1", "card", "", "address", storeId = 7, isWeighted = false)
 
     @Test fun liveCardPriceSurvivesOlderRoomEmission() = runBlocking {
         val saved = product(7, "Колбаса 400г").copy(price = "329.99", priceType = "regular",

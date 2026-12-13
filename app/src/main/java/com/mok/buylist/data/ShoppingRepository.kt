@@ -1112,7 +1112,26 @@ class ShoppingRepository(
             dao.upsertReceiptLinks(links)
         }
     }
-    internal suspend fun prepareReceipts() = db.withTransaction { migrateLegacyReceipts() }
+    /** Preserve old link versions in the existing append-only history triggers. */
+    private suspend fun retireDeletedReceiptReservations() {
+        val receipts = dao.getReceipts()
+        val links = dao.getReceiptLinks()
+        val tombs = dao.getTombstones().filter { it.kind == TombKind.ARCHIVE.code }
+        val archives = dao.getArchives().mapTo(HashSet()) { it.uid }
+        val deletedArchives = tombs.filterNot { it.target.startsWith("purchase:") }.associate { it.target to it.deletedAt }
+        val deletedEvents = tombs.filter { it.target.startsWith("purchase:") }.associate { it.target.removePrefix("purchase:") to it.deletedAt }
+        val updated = retireDeletedReceiptLinks(receipts, links, archives, deletedArchives, deletedEvents)
+        val changed = updated.zip(links).filter { (new, old) -> new != old }.map { it.first }
+        if (changed.isNotEmpty()) {
+            changed.forEach { com.mok.buylist.sync.MutationClock.observe(it.updatedAt) }
+            dao.upsertReceiptLinks(changed)
+        }
+    }
+
+    internal suspend fun prepareReceipts() = db.withTransaction {
+        migrateLegacyReceipts()
+        retireDeletedReceiptReservations()
+    }
     internal fun observeReceipts() = dao.observeReceipts()
     internal fun observeReceiptLinks() = dao.observeReceiptLinks()
 
@@ -1120,16 +1139,18 @@ class ShoppingRepository(
         migrateLegacyReceipts()
         if (dao.archiveIdByUid(uid) == null) return@withTransaction "Поход не найден"
         val old = dao.getReceipts().firstOrNull { it.key == receipt.key }
-        if (old != null && !old.deleted && old.archiveUid != uid) return@withTransaction "Чек уже прикреплён к другому походу"
+        if (old != null && !old.matchesDocument(receipt)) return@withTransaction "Фискальные данные чека изменились"
+        if (old != null && !old.deleted && old.archiveUid != uid && dao.archiveIdByUid(old.archiveUid) != null)
+            return@withTransaction "Чек уже прикреплён к другому походу"
         if (old != null && old.archiveUid != uid && dao.getArchives().any { it.uid == old.archiveUid && it.events.any { event -> decodePurchaseEvent(event)?.id in receiptEventIds(receipt) } })
             return@withTransaction "Сначала перенесите покупки из прежнего похода"
         val store = activePurchaseStore(normalizeName(storeName).take(100), com.mok.buylist.sync.MutationClock.next())
             ?: return@withTransaction "Выберите действующий магазин"
         val at = com.mok.buylist.sync.MutationClock.next()
-        if (old != null && old.storeId != store.id) {
+        if (old != null && (old.storeId != store.id || old.archiveUid != uid)) {
             dao.upsertReceiptLinks(dao.getReceiptLinks().filter { it.receiptKey == receipt.key }.map { it.copy(eventIds = "", updatedAt = at) })
         }
-        dao.upsertReceipts(listOf(StoredReceipt(receipt.key, uid, store.id, receipt.sanitizedJson(), at)))
+        dao.upsertReceipts(listOf(StoredReceipt(receipt.key, uid, store.id, old?.json ?: receipt.sanitizedJson(), at)))
         refreshArchitectureProjection()
         null
     }
@@ -1308,9 +1329,14 @@ class ShoppingRepository(
         val uid = receiptArchiveUid(receipt)
         val lines = resolvedReceiptImportLines(receipt, units)
         val completed = receiptDateMillis(receipt.date) ?: error("Не удалось определить дату и время чека")
-        db.withTransaction {
+        return db.withTransaction {
             migrateLegacyReceipts()
-            require(dao.getReceipts().none { it.key == receipt.key && !it.deleted }) { "Этот чек уже прикреплён к походу" }
+            val existing = dao.getReceipts().firstOrNull { it.key == receipt.key && !it.deleted }
+            if (existing != null) {
+                require(existing.matchesDocument(receipt)) { "Фискальные данные чека изменились" }
+                require(dao.archiveIdByUid(existing.archiveUid) != null) { "Чек сохранён отдельно от удалённого похода" }
+                return@withTransaction ReceiptArchiveResult(existing.archiveUid)
+            }
             require(dao.getTombstones().none { it.kind == TombKind.ARCHIVE.code && it.target == uid }) { "Архив этого чека был удалён" }
             val archives = dao.getArchives()
             require(archives.none { it.uid == uid }) { "Архив этого чека уже существует" }
@@ -1340,8 +1366,8 @@ class ShoppingRepository(
             dao.upsertReceipts(listOf(StoredReceipt(receipt.key, uid, store.id, receipt.sanitizedJson(), now)))
             dao.upsertReceiptLinks(events.mapIndexed { index, event -> StoredReceiptLink(receipt.key, index, event.id, now) })
             refreshArchitectureProjection()
+            ReceiptArchiveResult(uid)
         }
-        return ReceiptArchiveResult(uid)
     }
 
     /** Перенос покупок между известными профилями только внутри выбранных архивов текущего списка. */
@@ -1436,6 +1462,7 @@ class ShoppingRepository(
         val rows = dao.getReceipts().filterNot { it.deleted }
         val selected = rows.firstOrNull { it.key == receipt.key && it.archiveUid == uid } ?: return@withTransaction false
         val archive = dao.getArchives().firstOrNull { it.uid == uid } ?: return@withTransaction false
+        if (!selected.matchesDocument(receipt)) return@withTransaction false
         if (index !in receiptLines(receipt).indices) return@withTransaction false
         val links = dao.getReceiptLinks()
         val ids = key.split('|').filter { it.isNotBlank() }.toSet()
@@ -1451,11 +1478,15 @@ class ShoppingRepository(
         val current = dao.getArchives().firstOrNull { it.uid == uid } ?: return@withTransaction "Поход не найден"
         val attached = dao.getReceipts().firstOrNull { it.key == receipt.key && it.archiveUid == uid && !it.deleted }
             ?: return@withTransaction "Чек не прикреплён"
+        if (!attached.matchesDocument(receipt)) return@withTransaction "Фискальные данные чека изменились"
         if (attached.storeId.isBlank()) return@withTransaction "Укажите магазин чека"
         val raw = receiptLines(receipt).getOrNull(index) ?: return@withTransaction "Позиция не найдена"
         val line = if (raw.unit == -1) raw.copy(unit = if (weighted) 11 else 0) else raw
         if (!line.supported || line.weighted != weighted || line.computedTotal() != line.sum) return@withTransaction "Проверьте единицу продажи, цену и сумму чека"
         val eventId = receiptEntryId(receipt, index)
+        if (dao.getTombstones().any { it.kind == TombKind.ARCHIVE.code &&
+                it.target == com.mok.buylist.sync.archivePurchaseDeletionKey(eventId) })
+            return@withTransaction "Эта покупка была удалена"
         if (dao.getArchives().any { archive -> archive.events.any { decodePurchaseEvent(it)?.id == eventId } }) return@withTransaction "Позиция уже добавлена в архив"
         val now = com.mok.buylist.sync.MutationClock.next()
         if (productId != null && customId != null) return@withTransaction "Выберите один товар"
@@ -1495,6 +1526,7 @@ class ShoppingRepository(
         if (current.purchaseEvents != expected.purchaseEvents) return@withTransaction "Покупки изменились"
         val rows = dao.getReceipts()
         val selected = rows.firstOrNull { it.key == receipt.key && it.archiveUid == expected.uid && !it.deleted } ?: return@withTransaction "Чек не найден"
+        if (!selected.matchesDocument(receipt)) return@withTransaction "Фискальные данные чека изменились"
         if (selected.storeId.isBlank()) return@withTransaction "Укажите магазин чека"
         val links = dao.getReceiptLinks()
         val candidate = availableReceiptPurchases(current, selected, rows, links, emptyMap()).singleOrNull { it.events.size == 1 && it.events.single().id == eventId }
@@ -1541,6 +1573,7 @@ class ShoppingRepository(
         val selected = receipt?.let { document -> dao.getReceipts().firstOrNull { it.key == document.key && it.archiveUid == expected.uid && !it.deleted } }
         if (receipt != null && (selected == null || selected.storeId.isBlank())) return@withTransaction "Укажите магазин чека"
         if (selected != null) {
+            if (receipt == null || !selected.matchesDocument(receipt)) return@withTransaction "Фискальные данные чека изменились"
             val ids = confirmed.values.flatMap { it.split("|").filter(String::isNotBlank) }
             val rows = dao.getReceipts(); val links = dao.getReceiptLinks()
             val candidates = availableReceiptPurchases(current, selected, rows, links, emptyMap())
@@ -1591,6 +1624,7 @@ class ShoppingRepository(
         dao.updateArchived(current.copy(items = kept.map { current.names[it] }.joinToString("\n"), itemCount = kept.size,
             buyers = kept.map { current.buyerIds[it] }.joinToString("\n"), quantities = kept.map { current.counts[it] }.joinToString("\n"),
             purchaseEvents = kept.map { current.events[it] }.joinToString("\n")))
+        retireDeletedReceiptReservations()
         refreshArchitectureProjection()
         null
     }
@@ -1618,6 +1652,7 @@ class ShoppingRepository(
             // повторного появления архивного списка от отставшего устройства.
             dao.upsertTombstone(tomb(TombKind.ARCHIVE, uid, com.mok.buylist.sync.MutationClock.next()))
             dao.deleteArchived(id)
+            retireDeletedReceiptReservations()
             refreshArchitectureProjection()
         }
     }

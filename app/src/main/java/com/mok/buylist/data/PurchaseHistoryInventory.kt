@@ -97,6 +97,10 @@ internal fun purchaseHistoryInventory(
             if (link.receiptKey !in digests) issues.add("link:$key:missing-receipt")
             continue
         }
+        if (row.archiveUid !in archiveIds) {
+            issues.add("link:$key:missing-archive")
+            continue
+        }
         val line = documents[row.key]?.let(::receiptLines)?.getOrNull(link.lineIndex)
         if (line == null) {
             issues.add("link:$key:missing-fiscal-line")

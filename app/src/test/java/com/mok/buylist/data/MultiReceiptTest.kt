@@ -50,4 +50,29 @@ class MultiReceiptTest {
         val detached = SyncMerge.merge(merged, Snapshot(receipts=listOf(rowA.copy(deleted=true,updatedAt=5))))
         assertTrue(detached.receipts.single { it.key == a.key }.deleted)
     }
+
+    @Test fun deletionRetiresOnlyProvenReservationsAndKeepsFiscalFacts() {
+        val doc = ReceiptDocument("1","2","3","2026-11-29T17:07","Лента",100,
+            listOf(ReceiptLine("Кофе",0,BigDecimal.ONE,100,100)))
+        val receipt = StoredReceipt(doc.key,"archive","store",doc.sanitizedJson(),1)
+        val link = StoredReceiptLink(doc.key,0,"gone|other",5)
+        val snapshot = Snapshot(receipts = listOf(receipt), receiptLinks = listOf(link),
+            tombs = listOf(SyncTomb(TombKind.ARCHIVE, archivePurchaseDeletionKey("gone"), 10)))
+        val merged = SyncMerge.merge(snapshot,snapshot)
+        assertEquals(listOf(receipt),merged.receipts)
+        assertEquals(listOf(link.copy(eventIds = "", updatedAt = 11)),merged.receiptLinks)
+        assertEquals(merged,SyncMerge.merge(merged,snapshot))
+        assertEquals(listOf(link), retireDeletedReceiptLinks(listOf(receipt),listOf(link),
+            emptySet(),emptyMap(),emptyMap()))
+        assertEquals("",retireDeletedReceiptLinks(listOf(receipt),listOf(link),
+            emptySet(),mapOf("archive" to 12L),emptyMap()).single().eventIds)
+    }
+
+    @Test fun changedFiscalDocumentCannotReplaceExistingReceipt() {
+        val doc = ReceiptDocument("1","2","3","2026-11-29T17:07","Лента",100,
+            listOf(ReceiptLine("Кофе",0,BigDecimal.ONE,100,100)))
+        val row = StoredReceipt(doc.key,"archive","store",doc.sanitizedJson(),1)
+        assertTrue(row.matchesDocument(doc))
+        assertFalse(row.matchesDocument(doc.copy(total = 200, lines = listOf(doc.lines.single().copy(price = 200,sum = 200)))))
+    }
 }

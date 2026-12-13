@@ -108,6 +108,12 @@ fun ArchiveScreen(
     var selectedProduct by rememberSaveable { mutableStateOf<String?>(null) }
     var skippedForRepeat by rememberSaveable(expandedId) { mutableStateOf(arrayListOf<Int>()) }
     val allArchive by viewModel.archive.collectAsStateWithLifecycle()
+    val fiscalReceipts by viewModel.archiveReceipts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val orphanReceipts = remember(fiscalReceipts, allArchive, archive) {
+        val known = (allArchive + archive).mapTo(HashSet()) { it.uid }
+        fiscalReceipts.filter { !it.deleted && it.archiveUid !in known }
+    }
+    var orphanPrintKey by rememberSaveable { mutableStateOf<String?>(null) }
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val bought by viewModel.bought.collectAsStateWithLifecycle()
     val products by viewModel.lenta.products.collectAsStateWithLifecycle()
@@ -127,6 +133,12 @@ fun ArchiveScreen(
     val now = remember { System.currentTimeMillis() }
     val userNames = remember(users) { users.associate { it.id to it.name } }
     val multiUser = users.size > 1
+    val orphanPrint = orphanReceipts.firstOrNull { it.key == orphanPrintKey }
+        ?.let { runCatching { com.mok.buylist.data.parseReceiptJson(it.json) }.getOrNull() }
+    if (orphanPrint != null) {
+        ReceiptPrintScreen(fiscalReceiptPrint(orphanPrint), "Сохранённый чек", onBack = { orphanPrintKey = null })
+        return
+    }
     if (importingReceipt) {
         ReceiptCreateScreen(viewModel, onBack = { importingReceipt = false }, onCreated = { result ->
             importingReceipt = false; editMissingBarcodes = true; editUid = result.uid; receiptImportWarning = result.warning
@@ -174,7 +186,7 @@ fun ArchiveScreen(
         }
         if (!displayArchiveCalculation.isReady) {
             FreshCutLoading("Загружаем архив…", Modifier.weight(1f))
-        } else if (displayArchive.isEmpty()) {
+        } else if (displayArchive.isEmpty() && orphanReceipts.isEmpty()) {
             EmptyArchive(Modifier.weight(1f))
         } else {
             LazyColumn(
@@ -188,6 +200,20 @@ fun ArchiveScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (orphanReceipts.isNotEmpty()) {
+                    item(key = "orphan-receipts-header") {
+                        Text("Чеки без похода", color = p.text, style = UiTextStyles.panelTitle)
+                        Text("Исходные чеки сохранены. Удалённые покупки не учитываются в расходах.",
+                            color = p.textSecondary, style = UiTextStyles.caption)
+                    }
+                    items(orphanReceipts, key = { "orphan:" + it.key }) { row ->
+                        val document = remember(row.json) { runCatching { com.mok.buylist.data.parseReceiptJson(row.json) }.getOrNull() }
+                        if (document != null) FreshCutListRow(R.drawable.ic_receipt, "Чек № " + document.fd,
+                            formatUiReceiptDate(document.date), value = receiptMoney(document.total),
+                            onClick = { orphanPrintKey = row.key })
+                        else Text("Сохранённый чек требует проверки", color = p.textSecondary)
+                    }
+                }
                 itemsIndexed(displayArchive, key = { _, list -> list.id }) { index, list ->
                     ArchiveCard(
                         list = list,
