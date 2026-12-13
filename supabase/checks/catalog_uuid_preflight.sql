@@ -55,5 +55,18 @@ FROM public.catalog_product_tombstones
 WHERE entity_key !~ '^[0-9]+$' AND entity_key NOT LIKE 'catalog-redirect:%'
   AND entity_key NOT LIKE 'custom:%' AND entity_key NOT LIKE 'lenta:%';
 
+-- Compare the independent candidate inventory with the actual permanent reservations.
+SELECT status,count(DISTINCT legacy_key) AS distinct_keys
+FROM buylist_private.catalog_uuid_reference_status_v3
+GROUP BY status ORDER BY status;
+
+SELECT origin,status,count(*) AS references
+FROM buylist_private.catalog_uuid_reference_status_v3
+GROUP BY origin,status ORDER BY origin,status;
+
+SELECT count(*) AS reservation_mismatches
+FROM buylist_private.catalog_identity_map_v3
+WHERE product_uuid IS DISTINCT FROM buylist_private.catalog_uuid_candidate_v3(legacy_key);
+
 SELECT revision FROM public.shared_catalog;
 ROLLBACK;

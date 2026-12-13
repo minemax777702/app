@@ -21,6 +21,40 @@ class RoomMigrationTest {
     @Test fun simulatedV30PreservesOutboxAndInvalidatesReferenceProjection() = checkUpgrade(30)
     @Test fun simulatedV31BackfillsExactHistoricalRows() = checkUpgrade(31)
 
+    @Test fun exportedV32InvalidatesProjectionWithoutRekeyingReservations() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "migration-test-v32-identity.db"
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name)
+        file.parentFile?.mkdirs()
+        try {
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+                createHistoricalSchema(db, 32)
+                db.execSQL("INSERT INTO catalog_identity_map VALUES ('lenta:123','68722525-1885-3fb1-a66c-885e754eb23d')")
+                db.execSQL("INSERT INTO architecture_projection_state VALUES (1,0)")
+                db.execSQL("INSERT INTO catalog_references VALUES ('card','lenta:123','product','lenta:123','68722525-1885-3fb1-a66c-885e754eb23d','68722525-1885-3fb1-a66c-885e754eb23d','mapped')")
+                db.version = 32
+            }
+            val migrated = AppDatabase.create(context, name)
+            try {
+                val db = migrated.openHelper.writableDatabase
+                assertEquals(33, db.version)
+                db.query("SELECT dirty FROM architecture_projection_state WHERE id=1").use {
+                    assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0))
+                }
+                db.query("SELECT productUuid FROM catalog_identity_map WHERE legacyKey='lenta:123'").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("68722525-1885-3fb1-a66c-885e754eb23d", it.getString(0))
+                }
+                db.query("SELECT resolvedUuid FROM catalog_references WHERE ownerKey='lenta:123'").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("68722525-1885-3fb1-a66c-885e754eb23d", it.getString(0))
+                }
+                db.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+            } finally { migrated.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test fun historicalVersionsPreserveListItem() {
         for (version in 1..23) {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -41,7 +75,7 @@ class RoomMigrationTest {
                 val migrated = AppDatabase.create(context, name)
                 try {
                     val db = migrated.openHelper.writableDatabase
-                    assertEquals("Migration from v$version", 32, db.version)
+                    assertEquals("Migration from v$version", 33, db.version)
                     db.query("SELECT name,createdAt FROM items WHERE id='item-fixture'").use {
                         assertTrue("Item from v$version", it.moveToFirst())
                         assertEquals("Молоко", it.getString(0))
@@ -70,7 +104,7 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(32, db.version)
+                assertEquals(33, db.version)
                 for (table in listOf("catalog_identity_map", "trip_projection", "purchase_projection", "fiscal_line_projection", "architecture_projection_issues", "normalization_jobs", "list_outbox_changes", "list_outbox_scope", "catalog_references", "history_revisions", "normalization_evidence")) {
                     db.query("SELECT count(*) FROM $table").use {
                         assertTrue(it.moveToFirst())
@@ -172,7 +206,7 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(32, db.version)
+                assertEquals(33, db.version)
                 db.query("SELECT plannedStoreId,plannedStoreAt FROM items WHERE id='item-fixture'").use {
                     assertTrue(it.moveToFirst())
                     assertEquals(if (version >= 27) "store-fixture" else "", it.getString(0))

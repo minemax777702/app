@@ -35,6 +35,28 @@ internal fun candidateCatalogUuid(key: String): UUID? {
     return UUID.nameUUIDFromBytes(("buylist:catalog-identity:v1:" + key).toByteArray(Charsets.UTF_8))
 }
 
+/** Only explicit identifiers are evidence. Keep both keys when a legacy row
+ * contains conflicting identities; do not choose either by name or price.
+ */
+internal data class CatalogProductReference(val keys: List<String>, val problem: String?) {
+    val key: String? get() = keys.singleOrNull()?.takeIf { problem == null }
+}
+
+internal fun catalogProductReference(productId: Long?, customId: String): CatalogProductReference {
+    val keys = buildList {
+        if (productId != null && productId != 0L) add("lenta:$productId")
+        if (customId.isNotBlank()) add(customKey(customId))
+    }
+    return CatalogProductReference(keys, when (keys.size) {
+        0 -> "missing-key"
+        1 -> null
+        else -> "multiple-keys"
+    })
+}
+
+internal fun typedCatalogKey(key: String): String? =
+    key.takeIf { it.startsWith("lenta:") || it.startsWith("custom:") }
+
 /** Collect local snapshot and outlet keys before any schema change.
  * Unreadable purchases and missing cards are reported, not repaired by guessing.
  */
@@ -45,12 +67,12 @@ internal fun catalogUuidInventory(snapshot: Snapshot, observations: List<OutletP
     val references = sortedSetOf<String>()
     val unresolved = sortedSetOf<String>()
     fun productReference(productId: Long?, customId: String, origin: String) {
-        val hasLenta = productId != null && productId != 0L
-        val hasCustom = customId.isNotBlank()
-        if (hasLenta) references.add("lenta:$productId")
-        if (hasCustom) references.add(customKey(customId))
-        if (hasLenta && hasCustom) unresolved.add("$origin:multiple-product-keys")
-        if (!hasLenta && !hasCustom) unresolved.add("$origin:no-product-key")
+        val reference = catalogProductReference(productId, customId)
+        references.addAll(reference.keys)
+        when (reference.problem) {
+            "multiple-keys" -> unresolved.add("$origin:multiple-product-keys")
+            "missing-key" -> unresolved.add("$origin:no-product-key")
+        }
     }
     fun eventReference(encoded: String, origin: String) {
         val event = decodePurchaseEvent(encoded)
@@ -76,6 +98,11 @@ internal fun catalogUuidInventory(snapshot: Snapshot, observations: List<OutletP
     snapshot.customProductBarcodes.forEach { references.add(customKey(it.productId)) }
     snapshot.storeProducts.forEach { references.add(it.productKey) }
     observations.forEach { references.add(it.productKey) }
+    // A list removal or a hidden-item marker is not a product deletion.
+    // Include explicit product keys without interpreting old name-only markers.
+    snapshot.hidden.mapNotNull { typedCatalogKey(it.key) }.forEach { references.add(it) }
+    snapshot.tombs.filter { it.kind == TombKind.ITEM || it.kind == TombKind.HIDDEN }
+        .mapNotNull { typedCatalogKey(it.key) }.forEach { references.add(it) }
     val redirects = catalogRedirects(snapshot.tombs)
     val historicalKeys = sortedSetOf<String>()
     snapshot.tombs.filter { it.kind == TombKind.PRODUCT }.forEach { tomb ->

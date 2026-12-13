@@ -68,46 +68,56 @@ internal fun materializeCatalogReferences(
         result += CatalogReferenceRow(type, owner, role, key, originalUuid,
             targetUuid.takeIf { status == "mapped" || status == "redirected" }, status)
     }
-    fun productKey(lenta: Long?, custom: String): Pair<String?, String?> {
-        val hasLenta = lenta != null && lenta > 0L
-        val hasCustom = custom.isNotBlank()
-        return when {
-            hasLenta && hasCustom -> null to "multiple-keys"
-            hasCustom -> customKey(custom) to null
-            hasLenta -> "lenta:$lenta" to null
-            else -> null to null
-        }
-    }
-    for (item in items) {
-        val (key, problem) = productKey(item.productId, item.customProductId)
-        add("item", item.id, "product", key, problem)
-        if (item.purchaseEvent.isNotBlank()) {
-            val event = decodePurchaseEvent(item.purchaseEvent)
-            if (event == null) add("item", item.id, "purchase", null, "unreadable-event")
-            else {
-                val (eventKey, eventProblem) = productKey(event.productId, event.customProductId)
-                add("item", item.id, "purchase", eventKey, eventProblem)
+    fun addProduct(type: String, owner: String, role: String, reference: CatalogProductReference,
+        problem: String? = null) {
+        add(type, owner, role, reference.key, problem ?: reference.problem)
+        if (reference.keys.size > 1) {
+            for ((index, key) in reference.keys.withIndex()) {
+                // Preserve both original reservations, but never expose either
+                // as the resolved identity of an ambiguous source row.
+                add(type, owner, "$role-source-$index", key, problem ?: "multiple-keys")
             }
         }
     }
+    fun addPurchase(type: String, owner: String, role: String, row: PurchaseProjection,
+        problem: String? = null) {
+        if (row.legacyProductKey != null) {
+            add(type, owner, role, row.legacyProductKey, problem)
+            return
+        }
+        val event = decodePurchaseEvent(row.rawEvent)
+        if (event == null) add(type, owner, role, null, problem ?: "unreadable-event")
+        else addProduct(type, owner, role, catalogProductReference(event.productId, event.customProductId), problem)
+    }
+    for (item in items) {
+        addProduct("item", item.id, "product", catalogProductReference(item.productId, item.customProductId))
+        if (item.purchaseEvent.isNotBlank()) {
+            val event = decodePurchaseEvent(item.purchaseEvent)
+            if (event == null) add("item", item.id, "purchase", null, "unreadable-event")
+            else addProduct("item", item.id, "purchase", catalogProductReference(event.productId, event.customProductId))
+        }
+    }
     for (row in purchases) {
-        add("purchase", referenceKey(row.archiveUid, row.kind, row.lineIndex.toString()), "product", row.legacyProductKey,
-            if (row.eventId == null) "unreadable-event" else null)
+        addPurchase("purchase", referenceKey(row.archiveUid, row.kind, row.lineIndex.toString()), "product", row)
     }
     val events = purchases.filter { it.kind == "bought" && !it.eventId.isNullOrBlank() }.groupBy { it.eventId }
     val receipts = source.receipts.associateBy { it.key }
     for (link in source.receiptLinks) {
         for (eventId in link.ids.sorted()) {
             val owner = referenceKey(link.receiptKey, link.lineIndex.toString(), eventId)
-            val purchase = events[eventId]?.singleOrNull()
+            val matches = events[eventId].orEmpty()
+            val purchase = matches.singleOrNull()
             val receipt = receipts[link.receiptKey]
             val issue = when {
                 receipt == null -> "missing-receipt"
-                purchase == null -> "missing-or-duplicate-event"
-                purchase.archiveUid != receipt.archiveUid -> "foreign-event"
+                receipt.deleted -> "historical-receipt"
+                matches.isEmpty() -> "missing-event"
+                matches.size > 1 -> "duplicate-event"
+                purchase?.archiveUid != receipt.archiveUid -> "foreign-event"
                 else -> null
             }
-            add("receipt-link", owner, "purchase", purchase?.legacyProductKey, issue)
+            if (purchase == null) add("receipt-link", owner, "purchase", null, issue)
+            else addPurchase("receipt-link", owner, "purchase", purchase, issue)
         }
     }
     source.products.forEach { product -> add("card", "lenta:${product.id}", "product", "lenta:${product.id}") }
@@ -125,6 +135,14 @@ internal fun materializeCatalogReferences(
     }
     observations.forEach {
         add("outlet-price", referenceKey(it.provider, it.outletId, it.productKey, it.observedAt.toString()), "product", it.productKey)
+    }
+    source.hidden.forEach { row ->
+        typedCatalogKey(row.key)?.let { add("hidden", row.key, "product", it) }
+    }
+    source.tombs.filter { it.kind == TombKind.ITEM || it.kind == TombKind.HIDDEN }.forEach { tomb ->
+        typedCatalogKey(tomb.key)?.let {
+            add("list-tombstone", referenceKey(tomb.kind.code.toString(), tomb.key), "product", it)
+        }
     }
     source.tombs.filter { it.kind == TombKind.PRODUCT }.forEach { tomb ->
         val raw = tomb.key

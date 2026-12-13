@@ -76,4 +76,69 @@ class CatalogUuidInventoryTest {
         assertNotEquals(inventory.ids[source], inventory.ids[target])
         assertTrue(inventory.readyForReferenceMigration)
     }
+
+    @Test fun typedRemovalMarkersReserveOnlyExplicitProductIds() {
+        val tombs = listOf(
+            com.mok.buylist.sync.SyncTomb(com.mok.buylist.sync.TombKind.ITEM, "lenta:42", 1),
+            com.mok.buylist.sync.SyncTomb(com.mok.buylist.sync.TombKind.HIDDEN, "custom:removed", 2),
+            com.mok.buylist.sync.SyncTomb(com.mok.buylist.sync.TombKind.ITEM, "Молоко", 3)
+        )
+        val inventory = catalogUuidInventory(Snapshot(tombs = tombs))
+        assertEquals(setOf("lenta:42", "custom:removed"), inventory.ids.keys)
+        assertEquals(setOf("lenta:42", "custom:removed"), inventory.missingCards)
+        assertFalse(inventory.readyForReferenceMigration)
+        assertEquals(listOf("lenta:-1"), catalogProductReference(-1L, "").keys)
+        assertNull(candidateCatalogUuid("lenta:-1"))
+    }
+
+    @Test fun ambiguousPurchaseKeepsBothReservationsAndQuarantinesReceiptLink() {
+        val source = "custom:a22d1e8a-0acd-4bea-9e44-a30d27e7d0cd"
+        val customId = source.removePrefix("custom:")
+        val event = PurchaseEvent("event", 7, "Молоко", 100, "receipt", 2, 100,
+            "", "", "", 0, customProductId = customId)
+        val raw = encodePurchaseEvent(event)
+        val snapshot = Snapshot(
+            items = listOf(SyncItem("Молоко", 1, 1, false, "", productId = 7, customProductId = customId)),
+            archives = listOf(SyncArchive("archive", 100, listOf("Молоко"), listOf(""), 0, 0,
+                purchaseEvents = listOf(raw))),
+            customProducts = listOf(CustomProduct(customId, "Молоко", updatedAt = 1)),
+            receipts = listOf(StoredReceipt("receipt", "archive", "store", "{}", 1)),
+            receiptLinks = listOf(StoredReceiptLink("receipt", 0, "event", 1))
+        )
+        val inventory = catalogUuidInventory(snapshot)
+        val mapping = inventory.ids.mapValues { it.value.toString() }
+        val item = ShoppingItem(id = "item", name = "Молоко", productId = 7, customProductId = customId)
+        val purchase = PurchaseProjection("archive", "bought", 0, "event", null, null,
+            "Молоко", "", "store", 2, null, 100, 200, 100, raw)
+        val references = materializeCatalogReferences(snapshot, listOf(item), listOf(purchase), emptyList(), inventory, mapping)
+        for (type in listOf("item", "purchase", "receipt-link")) {
+            val rows = references.filter { it.ownerType == type }
+            assertEquals(3, rows.size)
+            assertTrue(rows.all { it.status == "multiple-keys" && it.resolvedUuid == null })
+            assertEquals(setOf("lenta:7", source), rows.mapNotNull { it.legacyKey }.toSet())
+            assertEquals(setOf(mapping.getValue("lenta:7"), mapping.getValue(source)),
+                rows.mapNotNull { it.productUuid }.toSet())
+        }
+        assertEquals(200L, purchase.paidKopecks)
+        assertEquals(raw, purchase.rawEvent)
+    }
+
+    @Test fun receiptLinkMissingAndDuplicateEventsStayDistinct() {
+        val source = "custom:a22d1e8a-0acd-4bea-9e44-a30d27e7d0cd"
+        val customId = source.removePrefix("custom:")
+        val snapshot = Snapshot(
+            customProducts = listOf(CustomProduct(customId, "Хлеб", updatedAt = 1)),
+            receipts = listOf(StoredReceipt("receipt", "archive", "store", "{}", 1)),
+            receiptLinks = listOf(StoredReceiptLink("receipt", 0, "missing|duplicate|foreign", 1))
+        )
+        val inventory = catalogUuidInventory(snapshot)
+        val verified = inventory.ids.mapValues { it.value.toString() }
+        val purchase = PurchaseProjection("archive", "bought", 0, "duplicate", source,
+            verified.getValue(source), "Хлеб", "", "store", 1, null, 100, 100, 100, "")
+        val rows = materializeCatalogReferences(snapshot, emptyList(),
+            listOf(purchase, purchase.copy(lineIndex = 1), purchase.copy(archiveUid = "other", eventId = "foreign")),
+            emptyList(), inventory, verified).filter { it.ownerType == "receipt-link" }
+        assertEquals(setOf("missing-event", "duplicate-event", "foreign-event"), rows.map { it.status }.toSet())
+        assertTrue(rows.all { it.resolvedUuid == null })
+    }
 }

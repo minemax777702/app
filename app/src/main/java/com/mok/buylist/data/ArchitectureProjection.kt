@@ -113,14 +113,7 @@ internal class ArchitectureProjection(private val db: AppDatabase) {
         }
         fun project(archive: ArchivedList, kind: String, index: Int, raw: String): PurchaseProjection {
             val event = decodePurchaseEvent(raw)
-            val key = event?.let {
-                when {
-                    it.customProductId.isNotBlank() && it.productId != null -> null
-                    it.customProductId.isNotBlank() -> customKey(it.customProductId)
-                    it.productId != null -> "lenta:${it.productId}"
-                    else -> null
-                }
-            }
+            val key = event?.let { catalogProductReference(it.productId, it.customProductId).key }
             if (event == null) issues.add("purchase:${archive.uid}:$kind:$index:unreadable")
             return PurchaseProjection(archive.uid, kind, index, event?.id, key, key?.let(verified::get),
                 event?.name ?: if (kind == "bought") archiveFields.getValue(archive.uid).first.getOrNull(index).orEmpty() else "",
@@ -160,6 +153,10 @@ internal class ArchitectureProjection(private val db: AppDatabase) {
             }
         }
         val references = materializeCatalogReferences(source, dao.getAllItems(), purchases, observations, inventory, verified)
+        references.filter { it.status !in setOf("mapped", "redirected", "historical-receipt") }
+            .forEach { row ->
+                issues.add("reference:${row.ownerType}:${row.ownerKey}:${row.role}:${row.status}")
+            }
         val referenceDelta = snapshotRowDelta(dao.getCatalogReferences(), references) { Triple(it.ownerType, it.ownerKey, it.role) }
         val tripDelta = snapshotRowDelta(dao.getTripProjection(), trips) { it.uid }
         val purchaseDelta = snapshotRowDelta(dao.getPurchaseProjection(), purchases) { Triple(it.archiveUid, it.kind, it.lineIndex) }

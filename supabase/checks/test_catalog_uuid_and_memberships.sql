@@ -188,4 +188,58 @@ BEGIN
     END IF;
 END;
 $$;
+
+-- A03: out-of-band provider observations reserve identity immediately,
+-- without advancing the shared catalog or creating an invented product card.
+DO $$
+DECLARE
+    source_key text;
+    first_uuid uuid;
+    rev bigint;
+    family_key text := 'custom:'||gen_random_uuid()::text;
+    family_uuid uuid;
+BEGIN
+    SELECT 'lenta:'||n::text INTO STRICT source_key
+    FROM generate_series(9223372036854775700::bigint,9223372036854775806::bigint) n
+    WHERE NOT EXISTS(SELECT 1 FROM buylist_private.catalog_identity_map_v3 m WHERE m.legacy_key='lenta:'||n::text)
+    ORDER BY n LIMIT 1;
+    SELECT revision INTO STRICT rev FROM public.shared_catalog WHERE id=1;
+    INSERT INTO buylist_private.catalog_outlet_price_observations
+        (provider,outlet_id,product_key,observed_at_ms,price_kopecks,weighted,price_type)
+    VALUES('lenta','1',source_key,1,12345,false,'card');
+    SELECT product_uuid INTO STRICT first_uuid FROM buylist_private.catalog_identity_map_v3 WHERE legacy_key=source_key;
+    IF first_uuid IS DISTINCT FROM buylist_private.catalog_uuid_candidate_v3(source_key)
+       OR NOT EXISTS(SELECT 1 FROM buylist_private.catalog_uuid_reference_status_v3 r
+           WHERE r.origin='outlet_price' AND r.legacy_key=source_key AND r.status='missing_card'
+              AND r.product_uuid=first_uuid AND r.resolved_uuid IS NULL)
+       OR (SELECT revision FROM public.shared_catalog WHERE id=1)<>rev THEN
+        RAISE EXCEPTION 'Out-of-band reference reservation failed';
+    END IF;
+    INSERT INTO public.catalog_products(product_key,name,weighted,updated_at_ms,deleted,wire_present)
+    VALUES(source_key,'A03 provider fixture',false,100,false,true),
+          (family_key,'A03 family fixture',false,100,false,true);
+    INSERT INTO buylist_private.catalog_family_exclusions(product_key) VALUES(family_key);
+    SELECT product_uuid INTO STRICT family_uuid FROM buylist_private.catalog_identity_map_v3 WHERE legacy_key=family_key;
+    IF family_uuid IS DISTINCT FROM buylist_private.catalog_uuid_candidate_v3(family_key) THEN
+        RAISE EXCEPTION 'Family reference reservation failed';
+    END IF;
+    PERFORM buylist_private.refresh_catalog_uuid_v3();
+    PERFORM buylist_private.refresh_catalog_uuid_v3();
+    IF NOT EXISTS(SELECT 1 FROM buylist_private.catalog_uuid_reference_status_v3 r
+        WHERE r.origin='outlet_price' AND r.legacy_key=source_key AND r.status='mapped'
+          AND r.product_uuid=first_uuid AND r.resolved_uuid=first_uuid)
+       OR NOT EXISTS(SELECT 1 FROM buylist_private.catalog_uuid_reference_status_v3 r
+        WHERE r.origin='family_exclusion' AND r.legacy_key=family_key AND r.status='mapped'
+          AND r.product_uuid=family_uuid AND r.resolved_uuid=family_uuid)
+       OR NOT EXISTS(SELECT 1 FROM buylist_private.catalog_outlet_price_observations
+        WHERE product_key=source_key AND price_kopecks=12345) THEN
+        RAISE EXCEPTION 'Repeated reference projection changed identity or price';
+    END IF;
+    IF has_table_privilege('authenticated','buylist_private.catalog_uuid_reference_keys_v3','SELECT')
+       OR has_table_privilege('authenticated','buylist_private.catalog_uuid_reference_status_v3','SELECT')
+       OR has_function_privilege('authenticated','buylist_private.reserve_catalog_reference_uuid_v3()','EXECUTE') THEN
+        RAISE EXCEPTION 'Private UUID references exposed';
+    END IF;
+END;
+$$;
 ROLLBACK;
