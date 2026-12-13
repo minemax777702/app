@@ -20,7 +20,8 @@ internal data class AccountOutletBatch(val pending: List<OutletPriceObservation>
  * and address-specific offers never enter this database. Legacy list files
  * remain readable as projections until the final schema migration.
  */
-internal class AccountCatalogStore(private val context: Context) {
+internal class AccountCatalogStore(private val context: Context,
+    private val sharedDatabase: ((String) -> AppDatabase)? = null) {
     private val lock = Mutex()
 
     companion object {
@@ -36,14 +37,14 @@ internal class AccountCatalogStore(private val context: Context) {
         action: suspend (ShoppingRepository, ListChangeOutbox, AppDatabase) -> T): T = lock.withLock {
         withContext(Dispatchers.IO) {
             val name = databaseName(account)
-            val db = AppDatabase.create(context, name)
+            val db = sharedDatabase?.invoke(account) ?: AppDatabase.create(context, name)
             try {
                 val repository = ShoppingRepository(context, db, UserProfile(context, "profile-$name"), accountId = account)
                 val outbox = ListChangeOutbox(db, account, "account-catalog")
                 if (trackCatalog) outbox.enable()
                 action(repository, outbox, db)
             } finally {
-                db.close()
+                if (sharedDatabase == null) db.close()
             }
         }
     }

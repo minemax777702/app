@@ -400,7 +400,6 @@ class ShoppingViewModel internal constructor(application: Application, private v
     init {
         viewModelScope.launch {
             val queue = repository.normalizationQueue(workspaceNamespace)
-            var importedAccountQueue = false
             while (true) {
                 try {
                     queue.importLegacy()
@@ -419,10 +418,6 @@ class ShoppingViewModel internal constructor(application: Application, private v
                         fun candidateScope(target: Pair<String, String>) =
                             com.mok.buylist.data.receiptNormalizationScopeKey(target.first, target.second)
                         val claimed = if (uid != null) {
-                            if (!importedAccountQueue) {
-                                app.cloud.importCatalogNormalization(uid, repository.exportNormalizationJobs())
-                                importedAccountQueue = true
-                            }
                             app.cloud.claimCatalogNormalization(uid, pending.map { (_, key, target) ->
                                 com.mok.buylist.data.NormalizationCandidate(key, candidateScope(target))
                             }, now)

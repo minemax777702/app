@@ -1,6 +1,7 @@
 package com.mok.buylist.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.withTransaction
 import com.mok.buylist.sync.Snapshot
@@ -8,21 +9,23 @@ import com.mok.buylist.sync.Snapshot
 /** Durable sequence of changed list and catalog rows, scoped to one workspace DB.
  * Legacy full snapshots remain authoritative during the transition.
  */
-@Entity(tableName = "list_outbox_changes")
+@Entity(tableName = "list_outbox_changes", indices = [Index(value = ["scopeId", "sequence"])])
 data class ListOutboxChange(
     @PrimaryKey(autoGenerate = true) val sequence: Long = 0,
     val entityType: String,
     val entityKey: String,
     val operation: String,
+    @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
 )
 
-@Entity(tableName = "list_outbox_scope")
+@Entity(tableName = "list_outbox_scope", primaryKeys = ["scopeId", "id"])
 data class ListOutboxScope(
-    @PrimaryKey val id: Int = 1,
+    val id: Int = 1,
     val accountId: String,
     val listId: String,
     val acknowledgedRevision: Long = -1,
     val acknowledgedSequence: Long = 0,
+    @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
 )
 
 internal data class ListSyncEnvelope(val snapshot: Snapshot, val watermark: Long)
@@ -31,8 +34,8 @@ internal data class ListSyncEnvelope(val snapshot: Snapshot, val watermark: Long
  * the uploaded snapshot. A concurrent offline edit always has a larger sequence.
  * The ledger is not a new server protocol and never replays a stale snapshot.
  */
-internal class ListChangeOutbox(private val db: AppDatabase, private val accountId: String, private val listId: String) {
-    private val dao = db.shoppingDao()
+internal class ListChangeOutbox(private val db: AppDatabase, private val accountId: String, private val listId: String, private val scopeId: String = "") {
+    private val dao = db.shoppingDao(scopeId)
     private suspend fun scope(): ListOutboxScope {
         val scope = checkNotNull(dao.getListOutboxScope())
         check(scope.accountId == accountId && scope.listId == listId) { "List outbox scope changed" }
@@ -79,10 +82,13 @@ internal class ListChangeOutbox(private val db: AppDatabase, private val account
             }
             val oldKey = rowKey("OLD")
             val newKey = rowKey("NEW")
-            val guard = "WHEN EXISTS(SELECT 1 FROM list_outbox_scope WHERE id=1)"
-            sqlite.execSQL("CREATE TRIGGER IF NOT EXISTS list_outbox_${table}_insert AFTER INSERT ON $table $guard BEGIN INSERT INTO list_outbox_changes(entityType,entityKey,operation) VALUES('$table',$newKey,'upsert'); END")
-            sqlite.execSQL("CREATE TRIGGER IF NOT EXISTS list_outbox_${table}_delete AFTER DELETE ON $table $guard BEGIN INSERT INTO list_outbox_changes(entityType,entityKey,operation) VALUES('$table',$oldKey,'delete'); END")
-            sqlite.execSQL("CREATE TRIGGER IF NOT EXISTS list_outbox_${table}_update AFTER UPDATE ON $table $guard BEGIN INSERT INTO list_outbox_changes(entityType,entityKey,operation) SELECT '$table',$oldKey,'delete' WHERE $oldKey <> $newKey; INSERT INTO list_outbox_changes(entityType,entityKey,operation) VALUES('$table',$newKey,'upsert'); END")
+            val privateRow = table in setOf("items", "archived_lists", "archive_receipts", "receipt_links", "users", "tombstones")
+            val oldScope = if (privateRow) "OLD.scopeId" else "''"
+            val newScope = if (privateRow) "NEW.scopeId" else "''"
+            fun guard(scope: String) = "WHEN EXISTS(SELECT 1 FROM list_outbox_scope WHERE id=1 AND scopeId=$scope)"
+            sqlite.execSQL("CREATE TRIGGER IF NOT EXISTS list_outbox_${table}_insert AFTER INSERT ON $table ${guard(newScope)} BEGIN INSERT INTO list_outbox_changes(scopeId,entityType,entityKey,operation) VALUES($newScope,'$table',$newKey,'upsert'); END")
+            sqlite.execSQL("CREATE TRIGGER IF NOT EXISTS list_outbox_${table}_delete AFTER DELETE ON $table ${guard(oldScope)} BEGIN INSERT INTO list_outbox_changes(scopeId,entityType,entityKey,operation) VALUES($oldScope,'$table',$oldKey,'delete'); END")
+            sqlite.execSQL("CREATE TRIGGER IF NOT EXISTS list_outbox_${table}_update AFTER UPDATE ON $table ${guard(newScope)} BEGIN INSERT INTO list_outbox_changes(scopeId,entityType,entityKey,operation) SELECT $oldScope,'$table',$oldKey,'delete' WHERE $oldKey <> $newKey; INSERT INTO list_outbox_changes(scopeId,entityType,entityKey,operation) VALUES($newScope,'$table',$newKey,'upsert'); END")
         }
         // Existing offline data predates the triggers. Keep a bootstrap marker
         // until its first complete snapshot is acknowledged.

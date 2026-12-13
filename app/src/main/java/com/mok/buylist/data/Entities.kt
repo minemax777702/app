@@ -43,9 +43,9 @@ data class StoredProductBarcode(
  * Товар в списке. Купленный товар не удаляется сразу, а помечается [deleted] — так работает отмена покупки.
  * [authorId] — пользователь, сделавший последнее действие (добавил, купил, вернул); пусто — до регистрации.
  */
-@Entity(tableName = "items", indices = [Index(value = ["nameKey"], unique = true)])
+@Entity(tableName = "items", primaryKeys = ["scopeId", "id"], indices = [Index(value = ["scopeId", "nameKey"], unique = true)])
 data class ShoppingItem(
-    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val id: String = UUID.randomUUID().toString(),
     val name: String,
     val nameKey: String = nameKeyOf(name),
     val createdAt: Long = System.currentTimeMillis(),
@@ -59,6 +59,7 @@ data class ShoppingItem(
     @ColumnInfo(defaultValue = "''") val customProductId: String = "",
     @ColumnInfo(defaultValue = "''") val plannedStoreId: String = "",
     @ColumnInfo(defaultValue = "0") val plannedStoreAt: Long = 0,
+    @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
 )
 
 /** Новый случайный идентификатор записи архива: 32 шестнадцатеричных символа. */
@@ -76,7 +77,7 @@ fun archiveUidOf(completedAt: Long, nameKeys: Collection<String>): String =
  * Завершённый список: все товары куплены. [items] — названия через перевод строки в порядке покупки
  * (в названиях переводов строки нет, их убирает [normalizeName]).
  */
-@Entity(tableName = "archived_lists", indices = [Index(value = ["uid"], unique = true)])
+@Entity(tableName = "archived_lists", indices = [Index(value = ["scopeId", "uid"], unique = true)])
 data class ArchivedList(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     /** Когда куплен последний товар. */
@@ -94,6 +95,7 @@ data class ArchivedList(
     @ColumnInfo(defaultValue = "''") val quantities: String = "",
     @ColumnInfo(defaultValue = "''") val purchaseEvents: String = "",
     @ColumnInfo(defaultValue = "''") val remainingEvents: String = "",
+    @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
 ) {
     val names: List<String> get() = items.split('\n').filter { it.isNotEmpty() }
     val events: List<String> get() = purchaseEvents.split('\n').let { parts -> List(names.size) { parts.getOrElse(it) { "" } } }
@@ -117,9 +119,9 @@ data class ArchivedList(
  * «Надгробие»: запись стёрта в момент [deletedAt]. Без него при обмене телефон, где запись ещё есть, вернул бы её
  * обратно. [kind] — код `TombKind`, [target] — nameKey (или uid для архива).
  */
-@Entity(tableName = "tombstones", primaryKeys = ["kind", "target"])
-data class Tombstone(val kind: Int, val target: String, val deletedAt: Long)
+@Entity(tableName = "tombstones", primaryKeys = ["scopeId", "kind", "target"])
+data class Tombstone(val kind: Int, val target: String, val deletedAt: Long, @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "")
 
 /** Пользователь приложения (в том числе чужой, пришедший при обмене): по нему статистика делится на людей. */
-@Entity(tableName = "users")
-data class AppUser(@PrimaryKey val id: String, val name: String, val updatedAt: Long)
+@Entity(tableName = "users", primaryKeys = ["scopeId", "id"])
+data class AppUser(val id: String, val name: String, val updatedAt: Long, @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "")

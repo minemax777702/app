@@ -119,6 +119,214 @@ class RoomMigrationTest {
         }
     }
 
+    @Test fun accountDatabaseScopesPrivateRowsButSharesCatalog() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "account-scopes-test.db"
+        context.deleteDatabase(name)
+        val database = AppDatabase.create(context, name)
+        try {
+            val first = database.shoppingDao("first")
+            val second = database.shoppingDao("second")
+            val catalog = database.shoppingDao()
+            val item = com.mok.buylist.data.ShoppingItem(id = "same", name = "Молоко")
+            first.insertItem(item)
+            second.insertItem(item.copy(name = "Хлеб"))
+            first.upsertCustomProduct(com.mok.buylist.data.CustomProduct("shared", "Общий товар", "", 100))
+            assertEquals("Молоко", first.getAllItems().single().name)
+            assertEquals("Хлеб", second.getAllItems().single().name)
+            assertTrue(catalog.getAllItems().isEmpty())
+            assertEquals(first.getCustomProducts(), second.getCustomProducts())
+            first.upsertTombstone(com.mok.buylist.data.Tombstone(0, "private", 100))
+            first.upsertTombstone(com.mok.buylist.data.Tombstone(5, "shared", 100))
+            assertEquals(setOf("private", "shared"), first.getTombstones().map { it.target }.toSet())
+            assertEquals(listOf("shared"), second.getTombstones().map { it.target })
+            val firstOutbox = com.mok.buylist.data.ListChangeOutbox(database, "account", "first", "first")
+            val secondOutbox = com.mok.buylist.data.ListChangeOutbox(database, "account", "second", "second")
+            firstOutbox.enable()
+            secondOutbox.enable()
+            val before = second.listOutboxWatermark()
+            first.setQuantity("same", 2, 200, "buyer")
+            assertEquals(before, second.listOutboxWatermark())
+            assertEquals(2, first.getAllItems().single().quantity)
+            assertEquals(1, second.getAllItems().single().quantity)
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test fun catalogReferencesHaveOneSharedPhysicalRowAndPrivateOwnersStayIsolated() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "a07-shared-references.db"
+        context.deleteDatabase(name)
+        val database = AppDatabase.create(context, name)
+        try {
+            val first = database.shoppingDao("first")
+            val second = database.shoppingDao("second")
+            val common = com.mok.buylist.data.CatalogReferenceRow(
+                "card", "custom:shared", "product", "custom:shared", null, null, "unmapped")
+            val privateFirst = common.copy(ownerType = "item", ownerKey = "same", status = "first")
+            val privateSecond = privateFirst.copy(status = "second")
+            first.upsertCatalogReferences(listOf(common, privateFirst))
+            second.upsertCatalogReferences(listOf(common, privateSecond))
+            assertEquals(setOf(common, privateFirst), first.getCatalogReferences().toSet())
+            assertEquals(setOf(common, privateSecond), second.getCatalogReferences().toSet())
+            assertEquals(listOf(common), database.shoppingDao().getCatalogReferences())
+            database.openHelper.writableDatabase.query("SELECT COUNT(*) FROM catalog_references").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(3, it.getInt(0))
+            }
+            first.deleteCatalogReferences(listOf(privateFirst))
+            assertEquals(listOf(common), first.getCatalogReferences())
+            assertEquals(setOf(common, privateSecond), second.getCatalogReferences().toSet())
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test fun v33WorkspaceImportPreservesRawHistoryAndIsIdempotentAcrossLists() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val firstName = "a07-legacy-first.db"
+        val secondName = "a07-legacy-second.db"
+        val targetName = "a07-target.db"
+        val names = listOf(firstName, secondName, targetName)
+        names.forEach { context.deleteDatabase(it) }
+
+        fun fixture(name: String, listId: String, title: String, stamp: Long) {
+            val file = context.getDatabasePath(name)
+            file.parentFile?.mkdirs()
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { sql ->
+                createHistoricalSchema(sql, 33)
+                sql.execSQL("INSERT INTO items(id,name,nameKey,createdAt,updatedAt,customProductId) VALUES('same-item',?, 'custom:shared',100,100,'shared')",
+                    arrayOf(title))
+                sql.execSQL("INSERT INTO custom_products(id,name,barcode,updatedAt,deleted) VALUES('shared',?,'',?,0)",
+                    arrayOf<Any>(title, stamp))
+                sql.execSQL("INSERT INTO archived_lists(id,completedAt,itemCount,items,uid,buyers,quantities,purchaseEvents) VALUES(7,100,1,?,'same-archive','buyer','1','raw-purchase')",
+                    arrayOf(title))
+                sql.execSQL("INSERT INTO users VALUES('buyer',?,100)", arrayOf(title))
+                sql.execSQL("INSERT INTO archive_receipts VALUES('same-receipt','same-archive','store',?,100,0)",
+                    arrayOf("original-fiscal-$listId"))
+                sql.execSQL("INSERT INTO receipt_links VALUES('same-receipt',0,?,100)", arrayOf("event-$listId"))
+                sql.execSQL("INSERT INTO tombstones VALUES(0,?,100)", arrayOf("private-$listId"))
+                sql.execSQL("INSERT INTO history_revisions(entityType,entityKey,operation,archiveUid,storeId,payload,names,buyers,quantities,remaining,itemCount,tripMillis,visits,sourceAt,deleted,recordedAt,fiscalDigest) VALUES('receipt','same-receipt','snapshot','same-archive','store',?,'','','','',NULL,NULL,NULL,100,0,101,'digest')",
+                    arrayOf("historical-fiscal-$listId"))
+                sql.execSQL("INSERT INTO list_outbox_scope VALUES(1,'account',?,3,500)", arrayOf(listId))
+                sql.version = 33
+            }
+        }
+
+        try {
+            fixture(firstName, "first", "Молоко", 100)
+            fixture(secondName, "second", "Молоко новое", 200)
+            val firstSource = context.getDatabasePath(firstName).readBytes()
+            val secondSource = context.getDatabasePath(secondName).readBytes()
+            val database = AppDatabase.create(context, targetName)
+            try {
+                com.mok.buylist.data.AccountWorkspaceMigration.importIfNeeded(context, database, "account", "first", firstName, "")
+                com.mok.buylist.data.AccountWorkspaceMigration.importIfNeeded(context, database, "account", "second", secondName, "")
+                val first = database.shoppingDao("first")
+                val second = database.shoppingDao("second")
+                val global = database.shoppingDao()
+                assertEquals("Молоко", first.getAllItems().single().name)
+                assertEquals("Молоко новое", second.getAllItems().single().name)
+                assertEquals("original-fiscal-first", first.getReceipts().single().json)
+                assertEquals("original-fiscal-second", second.getReceipts().single().json)
+                assertEquals("event-first", first.getReceiptLinks().single().eventIds)
+                assertEquals("event-second", second.getReceiptLinks().single().eventIds)
+                assertTrue(first.getHistoryRevisions("receipt", "same-receipt").any {
+                    it.payload == "historical-fiscal-first" && it.fiscalDigest == "digest"
+                })
+                assertTrue(second.getHistoryRevisions("receipt", "same-receipt").none {
+                    it.payload == "historical-fiscal-first"
+                })
+                assertTrue(global.getAllItems().isEmpty())
+                assertTrue(global.getReceipts().isEmpty())
+                assertEquals("Молоко новое", global.getCustomProducts().single().name)
+                assertEquals(first.getCustomProducts(), second.getCustomProducts())
+                assertEquals("private-first", first.getTombstones().single().target)
+                assertEquals("private-second", second.getTombstones().single().target)
+                val otherArchive = second.getArchives().single()
+                first.updateArchived(otherArchive.copy(items = "foreign"))
+                assertEquals("Молоко новое", second.getArchives().single().items)
+                first.setQuantity("same-item", 3, 300, "buyer")
+                com.mok.buylist.data.AccountWorkspaceMigration.importIfNeeded(context, database, "account", "first", firstName, "")
+                assertEquals(3, first.getAllItems().single().quantity)
+                assertEquals(1, second.getAllItems().single().quantity)
+                assertArrayEquals(firstSource, context.getDatabasePath(firstName).readBytes())
+                assertArrayEquals(secondSource, context.getDatabasePath(secondName).readBytes())
+                val firstOutbox = com.mok.buylist.data.ListChangeOutbox(database, "account", "first", "first")
+                val before = second.listOutboxWatermark()
+                firstOutbox.acknowledge(4, checkNotNull(first.listOutboxWatermark()))
+                assertEquals(before, second.listOutboxWatermark())
+                database.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+            } finally { database.close() }
+            val reopened = AppDatabase.create(context, targetName)
+            try {
+                assertEquals(3, reopened.shoppingDao("first").getAllItems().single().quantity)
+                assertEquals("original-fiscal-second", reopened.shoppingDao("second").getReceipts().single().json)
+                assertEquals(1, reopened.shoppingDao().getCustomProducts().size)
+            } finally { reopened.close() }
+        } finally { names.forEach { context.deleteDatabase(it) } }
+    }
+
+    @Test fun v33OutboxSequenceNeverReusesAcknowledgedWatermark() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "a07-outbox-watermark.db"
+        context.deleteDatabase(name)
+        try {
+            val file = context.getDatabasePath(name)
+            file.parentFile?.mkdirs()
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { sql ->
+                createHistoricalSchema(sql, 33)
+                sql.execSQL("INSERT INTO list_outbox_scope VALUES(1,'account','account-catalog',5,900)")
+                sql.execSQL("INSERT INTO list_outbox_changes VALUES(900,'snapshot','bootstrap','upsert')")
+                sql.execSQL("DELETE FROM list_outbox_changes")
+                sql.version = 33
+            }
+            val database = AppDatabase.create(context, name)
+            try {
+                val outbox = com.mok.buylist.data.ListChangeOutbox(database, "account", "account-catalog")
+                outbox.enable()
+                assertTrue(checkNotNull(database.shoppingDao().listOutboxWatermark()) > 900)
+            } finally { database.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test fun v3ScopedListWriteCannotRemoveSharedCatalogOrOtherList() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "a07-list-only-write.db"
+        context.deleteDatabase(name)
+        val database = AppDatabase.create(context, name)
+        try {
+            val first = database.shoppingDao("first")
+            val second = database.shoppingDao("second")
+            val global = database.shoppingDao()
+            val product = com.mok.buylist.data.CustomProduct("shared", "Общий товар", "", 100)
+            global.upsertCustomProduct(product)
+            global.upsertTombstone(com.mok.buylist.data.Tombstone(5, "old-card", 100))
+            second.insertItem(com.mok.buylist.data.ShoppingItem(id = "other", name = "Чужой список"))
+            val repository = com.mok.buylist.data.ShoppingRepository(context, database,
+                com.mok.buylist.data.UserProfile(context, "profile-$name"), accountId = "account", scopeId = "first")
+            val remote = com.mok.buylist.sync.Snapshot(
+                items = listOf(com.mok.buylist.sync.SyncItem("Общий товар", 100, 100, false, "buyer", customProductId = "shared")),
+                customProducts = listOf(product.copy(name = "Не относится к списку", updatedAt = 200)),
+            )
+            repository.applyRemoteList(remote, refreshProjection = false)
+            assertEquals("Общий товар", first.getAllItems().single().name)
+            assertEquals("Чужой список", second.getAllItems().single().name)
+            assertEquals(listOf(product), global.getCustomProducts())
+            assertEquals(listOf("old-card"), global.getTombstones().map { it.target })
+            val wire = repository.exportListSyncSnapshot()
+            assertTrue(wire.customProducts.isEmpty())
+            assertTrue(wire.tombs.none { it.kind == com.mok.buylist.sync.TombKind.PRODUCT })
+            assertEquals(listOf(product), repository.exportSyncSnapshot().customProducts)
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
     @Test fun v24PreservesCatalogPricesAndArchive() = checkUpgrade(24)
     @Test fun simulatedV25PreservesWeightedFlag() = checkUpgrade(25)
     @Test fun simulatedV26PreservesReceipts() = checkUpgrade(26)
@@ -145,7 +353,7 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(33, db.version)
+                assertEquals(34, db.version)
                 db.query("SELECT dirty FROM architecture_projection_state WHERE id=1").use {
                     assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0))
                 }
@@ -182,7 +390,7 @@ class RoomMigrationTest {
                 val migrated = AppDatabase.create(context, name)
                 try {
                     val db = migrated.openHelper.writableDatabase
-                    assertEquals("Migration from v$version", 33, db.version)
+                    assertEquals("Migration from v$version", 34, db.version)
                     db.query("SELECT name,createdAt FROM items WHERE id='item-fixture'").use {
                         assertTrue("Item from v$version", it.moveToFirst())
                         assertEquals("Молоко", it.getString(0))
@@ -211,7 +419,7 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(33, db.version)
+                assertEquals(34, db.version)
                 for (table in listOf("catalog_identity_map", "trip_projection", "purchase_projection", "fiscal_line_projection", "architecture_projection_issues", "normalization_jobs", "list_outbox_changes", "list_outbox_scope", "catalog_references", "history_revisions", "normalization_evidence")) {
                     db.query("SELECT count(*) FROM $table").use {
                         assertTrue(it.moveToFirst())
@@ -313,7 +521,7 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(33, db.version)
+                assertEquals(34, db.version)
                 db.query("SELECT plannedStoreId,plannedStoreAt FROM items WHERE id='item-fixture'").use {
                     assertTrue(it.moveToFirst())
                     assertEquals(if (version >= 27) "store-fixture" else "", it.getString(0))

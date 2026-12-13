@@ -51,8 +51,10 @@ class ShoppingRepository(
     private val profile: UserProfile,
     private val workspaceCatalog: LentaCatalog? = null,
     private val accountId: String? = null,
+    private val scopeId: String = "",
+    private val storageNamespace: String? = null,
 ) {
-    private val dao = db.shoppingDao()
+    private val dao = db.shoppingDao(scopeId)
     private val catalog: LentaCatalog
         get() = workspaceCatalog ?: (context.applicationContext as com.mok.buylist.ShoppingApp).localCatalog
     private fun selectedLentaAddress(): String = catalog.address.value
@@ -1129,7 +1131,7 @@ class ShoppingRepository(
     }
 
     private val receiptAttachments by lazy {
-        ReceiptAttachments(context, (db.openHelper.databaseName ?: "local") + ":" + profile.id)
+        ReceiptAttachments(context, (storageNamespace ?: db.openHelper.databaseName ?: "local") + ":" + profile.id)
     }
 
     private suspend fun migrateLegacyReceipts() {
@@ -1814,7 +1816,7 @@ class ShoppingRepository(
     /** Всё, чем делимся со вторым телефоном, одним согласованным снимком. */
     suspend fun exportSnapshot(): Snapshot = db.withTransaction {
         buildSnapshot().also { snapshot ->
-            ArchitectureProjection(db).refresh { snapshot }
+            ArchitectureProjection(db, scopeId).refresh { snapshot }
             com.mok.buylist.sync.MutationClock.observe(snapshot)
         }
     }
@@ -1827,8 +1829,31 @@ class ShoppingRepository(
         }
     }
 
+    /** V3 list exchange never reads or serializes the shared catalog. */
+    internal suspend fun exportListSyncSnapshot(): Snapshot = db.withTransaction {
+        buildSnapshot(importLegacyReceipts = false, includeCatalog = false).also {
+            com.mok.buylist.sync.MutationClock.observe(it)
+        }
+    }
+
+    internal suspend fun applyRemoteList(remote: Snapshot, refreshProjection: Boolean): SyncSummary {
+        require(scopeId.isNotBlank()) { "V3 list writes require a scoped account workspace" }
+        val summary = db.withTransaction {
+            val local = buildSnapshot(importLegacyReceipts = false, includeCatalog = false)
+            val incoming = SharedCatalog.listOnly(remote)
+            com.mok.buylist.sync.MutationClock.observe(local)
+            com.mok.buylist.sync.MutationClock.observe(incoming)
+            val merged = SyncMerge.merge(local, incoming)
+            write(merged, includeCatalog = false)
+            if (refreshProjection) refreshArchitectureProjection()
+            summarize(local, merged)
+        }
+        if (refreshProjection) refreshWidget()
+        return summary
+    }
+
     internal suspend fun refreshArchitectureProjection() =
-        ArchitectureProjection(db).refresh { buildSnapshot(importLegacyReceipts = false) }
+        ArchitectureProjection(db, scopeId).refresh { buildSnapshot(importLegacyReceipts = false) }
 
     internal fun normalizationQueue(namespace: String) = ReceiptNormalizationQueue(context, namespace, db)
     internal suspend fun exportNormalizationJobs(): List<NormalizationJob> = dao.getNormalizationJobs()
@@ -1847,7 +1872,7 @@ class ShoppingRepository(
 
     internal fun listChangeOutbox(userId: String, listId: String): ListChangeOutbox {
         require(accountId == userId) { "List outbox must belong to the authenticated workspace" }
-        return ListChangeOutbox(db, userId, listId)
+        return ListChangeOutbox(db, userId, listId, scopeId)
     }
 
     private suspend fun buildCatalogSnapshot(): Snapshot = Snapshot(
@@ -1869,7 +1894,7 @@ class ShoppingRepository(
      * read transaction. No cache is shared across repositories or accounts. */
     internal suspend fun exportSharedCatalog(): Snapshot = db.withTransaction {
         val scope = dao.getListOutboxScope()
-        val sequence = scope?.takeIf { it.listId != "account-catalog" }
+        val sequence = scope?.takeIf { scopeId.isEmpty() && it.listId != "account-catalog" }
             ?.let { maxOf(it.acknowledgedSequence, dao.catalogOutboxWatermark() ?: 0L) }
         val cached = cachedCatalogExport
         if (sequence != null && cached?.sequence == sequence) return@withTransaction cached.snapshot
@@ -1882,9 +1907,10 @@ class ShoppingRepository(
     /** Account hub storage. The caller passes the final merged metadata-only
      * snapshot while holding the hub transaction. No personal records are written.
      */
-    internal suspend fun replaceAccountCatalog(source: Snapshot) = db.withTransaction {
+    internal suspend fun replaceAccountCatalog(source: Snapshot, localContext: Snapshot? = null) = db.withTransaction {
         require(source == SharedCatalog.only(source)) { "Account catalog contains private list data" }
-        writeCatalog(source)
+        val local = buildCatalogSnapshot()
+        writeCatalog(SharedCatalog.withLocalPrices(source, localContext ?: local), local)
         val delta = snapshotRowDelta(dao.getTombstones().filter { it.kind == TombKind.PRODUCT.code },
             source.tombs.map { Tombstone(it.kind.code, it.key, it.at) }) { it.kind to it.target }
         dao.deleteTombstoneRows(delta.removed)
@@ -1944,16 +1970,16 @@ class ShoppingRepository(
         purchaseHistoryInventory(dao.getArchives(), dao.getReceipts(), dao.getReceiptLinks())
     }
 
-    private suspend fun buildSnapshot(importLegacyReceipts: Boolean = true): Snapshot {
+    private suspend fun buildSnapshot(importLegacyReceipts: Boolean = true, includeCatalog: Boolean = true): Snapshot {
         if (importLegacyReceipts) migrateLegacyReceipts()
         return Snapshot(
             receipts = dao.getReceipts(), receiptLinks = dao.getReceiptLinks(),
-            products = dao.getLentaProducts(),
-            productBarcodes = dao.getProductBarcodes(),
-            customProducts = dao.getCustomProducts(),
-            stores = dao.getStores(),
-            customProductBarcodes = dao.getCustomProductBarcodes(),
-            storeProducts = dao.getStoreProducts(),
+            products = if (includeCatalog) dao.getLentaProducts() else emptyList(),
+            productBarcodes = if (includeCatalog) dao.getProductBarcodes() else emptyList(),
+            customProducts = if (includeCatalog) dao.getCustomProducts() else emptyList(),
+            stores = if (includeCatalog) dao.getStores() else emptyList(),
+            customProductBarcodes = if (includeCatalog) dao.getCustomProductBarcodes() else emptyList(),
+            storeProducts = if (includeCatalog) dao.getStoreProducts() else emptyList(),
             users = dao.getUsers().map { SyncUser(it.id, it.name, it.updatedAt) },
             items = dao.getAllItems().map { SyncItem(it.name, it.createdAt, it.updatedAt, it.deleted, it.authorId, it.quantity, it.purchaseEvent, it.productId, it.weightGrams, it.customProductId, it.plannedStoreId, it.plannedStoreAt) },
             archives = dao.getArchives().map { list ->
@@ -1969,7 +1995,7 @@ class ShoppingRepository(
                     remainingEvents = list.remainingEvents,
                 )
             },
-            tombs = dao.getTombstones().mapNotNull { row ->
+            tombs = dao.getTombstones().filter { includeCatalog || it.kind != TombKind.PRODUCT.code }.mapNotNull { row ->
                 TombKind.fromCode(row.kind)?.let { SyncTomb(it, row.target, row.deletedAt) }
             },
         )
@@ -1986,7 +2012,9 @@ class ShoppingRepository(
             com.mok.buylist.sync.MutationClock.observe(local)
             com.mok.buylist.sync.MutationClock.observe(remote)
             val merged = SyncMerge.merge(local, remote)
-            val prepared = if (preserveLocalOutletPrices) merged.copy(products = SharedCatalog.withLocalPrices(SharedCatalog.only(merged), local).products) else merged
+            val prepared = if (preserveLocalOutletPrices || scopeId.isNotEmpty())
+                merged.copy(products = SharedCatalog.withLocalPrices(SharedCatalog.only(merged), local).products)
+            else merged
             write(prepared)
             if (refreshProjection) refreshArchitectureProjection()
             summarize(local, prepared)
@@ -2004,7 +2032,7 @@ class ShoppingRepository(
 
     /** The old unscoped undo-sync.bin is deliberately never read: its owner is unknown. */
     private fun undoFile(): android.util.AtomicFile {
-        val namespace = (db.openHelper.databaseName ?: "memory") + ":" + profile.id
+        val namespace = (storageNamespace ?: db.openHelper.databaseName ?: "memory") + ":" + profile.id
         val suffix = java.security.MessageDigest.getInstance("SHA-256")
             .digest(namespace.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
         return android.util.AtomicFile(File(context.filesDir, "undo-sync-$suffix.bin"))
@@ -2049,7 +2077,19 @@ class ShoppingRepository(
         } ?: return@withLock false
         // Never restore a snapshot after the profile has changed during the read.
         if (file.baseFile != undoFile().baseFile) return@withLock false
-        db.withTransaction { write(snapshot) }
+        db.withTransaction {
+            // Undo is list-local. It must not roll back a shared catalog edited
+            // by another list after the undo point was created.
+            if (scopeId.isEmpty()) write(snapshot)
+            else {
+                val catalog = buildCatalogSnapshot()
+                val privateState = SharedCatalog.listOnly(snapshot)
+                write(privateState.copy(products = catalog.products,
+                    productBarcodes = catalog.productBarcodes, customProducts = catalog.customProducts,
+                    stores = catalog.stores, customProductBarcodes = catalog.customProductBarcodes,
+                    storeProducts = catalog.storeProducts, tombs = privateState.tombs + catalog.tombs))
+            }
+        }
         withContext(Dispatchers.IO) { file.delete() }
         finishTripIfDone()
         refreshWidget()
@@ -2152,14 +2192,14 @@ class ShoppingRepository(
         dao.upsertStoreProducts(links.changed)
     }
 
-    private suspend fun write(merged: Snapshot) {
+    private suspend fun write(merged: Snapshot, includeCatalog: Boolean = true) {
         val receipts = snapshotRowDelta(dao.getReceipts(), merged.receipts) { it.key }
         val links = snapshotRowDelta(dao.getReceiptLinks(), merged.receiptLinks) { it.receiptKey to it.lineIndex }
         dao.deleteReceiptLinkRows(links.removed)
         dao.deleteReceiptRows(receipts.removed)
         dao.upsertReceipts(receipts.changed)
         dao.upsertReceiptLinks(links.changed)
-        writeCatalog(merged)
+        if (includeCatalog) writeCatalog(merged)
 
         val users = snapshotRowDelta(dao.getUsers(), merged.users.map { AppUser(it.id, it.name, it.at) }) { it.id }
         dao.deleteUserRows(users.removed)
@@ -2225,8 +2265,9 @@ class ShoppingRepository(
         }
 
         // Preserve deletion markers for arbitrarily long offline periods.
-        val tombstones = snapshotRowDelta(dao.getTombstones(),
-            merged.tombs.map { Tombstone(it.kind.code, it.key, it.at) }) { it.kind to it.target }
+        val tombstones = snapshotRowDelta(dao.getTombstones().filter { includeCatalog || it.kind != TombKind.PRODUCT.code },
+            merged.tombs.filter { includeCatalog || it.kind != TombKind.PRODUCT }
+                .map { Tombstone(it.kind.code, it.key, it.at) }) { it.kind to it.target }
         dao.deleteTombstoneRows(tombstones.removed)
         dao.upsertTombstones(tombstones.changed)
     }
