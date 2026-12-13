@@ -113,10 +113,11 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     var customBarcode by remember { mutableStateOf("") }
     var shownCount by rememberSaveable(query) { mutableStateOf(20) }
     val rowsCalculation = catalogComputation(emptyList<LentaProduct>(), products, query, barcodeRows, resetKey = calculationScope) {
-        val key = nameKeyOf(query)
-        products.filter { key.isEmpty() || matchesProductSearch(it.name, it.pack, query) ||
-            catalog.barcodeAliases(it.id).any { alias -> com.mok.buylist.sync.barcodeSearchMatches(alias, key) } }
-            .sortedWith(compareBy<LentaProduct> { nameKeyOf(it.name) }.thenBy { it.id })
+        val search = com.mok.buylist.data.CatalogSearchQuery(query)
+        val index = com.mok.buylist.data.CatalogBarcodeIndex(emptyList(), products, emptyList(), barcodeRows)
+        products.filter { index.matches("lenta:${it.id}", search, it.name, it.pack) }
+            .sortedWith(compareBy<LentaProduct> { search.rank(it.name, it.pack, index.codes("lenta:${it.id}")) }
+                .thenBy { nameKeyOf(it.name) }.thenBy { it.id })
     }
     val rows by rowsCalculation
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
@@ -135,7 +136,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         LocalProductSearchIndex(customProducts, customBarcodeRows)
     }
     val ownRowsCalculation = catalogComputation(emptyList<com.mok.buylist.data.CustomProduct>(), localIndex, query, resetKey = calculationScope) {
-        localIndex.search(query, showAllWhenBlank = true).sortedBy { nameKeyOf(it.name) }
+        localIndex.search(query, showAllWhenBlank = true).let { rows ->
+            if (query.isBlank()) rows.sortedBy { nameKeyOf(it.name) } else rows
+        }
     }
     val ownRows by ownRowsCalculation
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()

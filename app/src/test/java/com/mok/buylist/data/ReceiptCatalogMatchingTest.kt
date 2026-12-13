@@ -236,4 +236,35 @@ class ReceiptCatalogMatchingTest {
         assertFalse(result.allowCreate)
         assertNull(result.suggested)
     }
+
+    @Test fun verifiedLocalBarcodeResolvesOfflineEvenWithoutCurrentPrice() = kotlinx.coroutines.runBlocking {
+        val code = "4607078115627"
+        val receipt = line("Иное название", false, code = code)
+        val card = ReceiptCatalogOption("a", "Молоко", false, null, setOf(code))
+        val resolver = CatalogResolver(listOf(card), { error("Confirmed barcode needs no network") })
+        assertEquals("a", resolver.resolve(receipt).suggested)
+        val conflicting = CatalogResolver(listOf(card, card.copy(key = "b")), { error("Do not bypass conflict") })
+        assertNull(conflicting.resolve(receipt).suggested)
+        assertFalse(conflicting.resolve(receipt).allowCreate)
+    }
+
+    @Test fun incompleteProviderLookupDoesNotAuthorizeNewCard() = kotlinx.coroutines.runBlocking {
+        val resolver = CatalogResolver(emptyList(), { null })
+        val result = resolver.resolve(line("Незнакомый товар", false))
+        assertTrue(result.lookupFailed)
+        assertNull(result.suggested)
+        assertFalse(result.allowCreate)
+    }
+
+    @Test fun providerPagesPreserveEarlierCodesAndConflictingUnits() {
+        val first = ReceiptCatalogOption("a", "Молоко", false, 100, setOf("4607078115627"), official = true)
+        val rows = CatalogCandidateAccumulator()
+        rows.add(first)
+        rows.add(first.copy(codes = emptySet(), price = 200))
+        rows.add(first.copy(weighted = true))
+        assertEquals(2, rows.size)
+        assertTrue(rows.options().first().codes.contains("4607078115627"))
+        assertNull(receiptCatalogMatch(line("Молоко", false, code = "4607078115627"), rows.options()).suggested)
+    }
+
 }

@@ -2,9 +2,8 @@ package com.mok.buylist.ui
 
 import com.mok.buylist.data.LentaProduct
 import com.mok.buylist.data.nameKeyOf
-import com.mok.buylist.data.matchesProductSearch
+import com.mok.buylist.data.CatalogSearchQuery
 import com.mok.buylist.data.isBarcodeSearch
-import com.mok.buylist.data.productSearchRank
 import com.mok.buylist.data.mergeLentaDetails
 import com.mok.buylist.data.parsePriceKopecks
 import kotlinx.coroutines.CancellationException
@@ -73,11 +72,12 @@ internal class LentaSearchController(
         this.address = address
         savedIds = newSavedIds
         val key = nameKeyOf(trimmed)
+        val search = CatalogSearchQuery(trimmed)
+        val aliases = if (onlineOnly || key.length < 2 || !search.needsBarcodeLookup) emptyMap() else saved.associate { it.id to barcodeAliases(it.id) }
         val local = if (onlineOnly || key.length < 2) emptyList() else saved.filter {
-            (!isBarcodeSearch(trimmed) && matchesProductSearch(it.name, it.pack, trimmed)) ||
-                barcodeAliases(it.id).any { alias -> com.mok.buylist.sync.barcodeSearchMatches(alias, key) } ||
-                it.id in serverMatchedSavedIds
-        }.sortedWith(compareBy<LentaProduct> { productSearchRank(it.name, it.pack, trimmed) }.thenBy { nameKeyOf(it.name) }.thenBy { it.id })
+            search.matches(it.name, it.pack, aliases[it.id].orEmpty()) || it.id in serverMatchedSavedIds
+        }.sortedWith(compareBy<LentaProduct> { search.rank(it.name, it.pack, aliases[it.id].orEmpty()) }
+            .thenBy { nameKeyOf(it.name) }.thenBy { it.id })
         if (!reset) {
             // Saved products and barcode aliases may change while paging.
             // Do not discard the current server cursor or cancel an in-flight request.
@@ -98,6 +98,14 @@ internal class LentaSearchController(
                 local = if (onlineOnly) local else refreshed,
                 online = current.online.filterNot { it.id in newSavedIds },
             )
+            // A local result can disappear after a concurrent catalog update.
+            // Start the fallback only if the user has not paused or started it.
+            if (key.length >= 2 && address.isNotBlank() && !current.started && !current.pending &&
+                !current.loading && !current.paused && !current.complete &&
+                (autoSearch || fullSearch || onlineOnly || (local.isEmpty() && !otherLocalMatches))) {
+                state.value = state.value.copy(pending = true)
+                job = scope.launch { delay(500); fetch() }
+            }
             return
         }
         nextPage = 1

@@ -16,15 +16,23 @@ internal class CatalogResolver(
         return provider?.invoke(query).also { pages[query] = it }
     }
 
+    /** The same exact decision is used during preview and the final transaction. */
+    fun resolveLocal(line: ReceiptLine): ReceiptCatalogMatch = receiptCatalogMatch(line, local)
+
     /** Preview only. Human review can display similar names, but never silently link them. */
     suspend fun resolve(line: ReceiptLine): ReceiptCatalogMatch {
-        val known = receiptCatalogMatch(line, local)
+        val known = resolveLocal(line)
+        val code = line.barcode.trim().takeIf(::validProductBarcode)
+        // A unique confirmed local barcode is sufficient offline. An ambiguous
+        // or incompatible local claim must not be bypassed through a provider.
+        if (code != null && local.any { row -> row.codes.any { com.mok.buylist.sync.barcodeMatches(it, code) } })
+            return known
         if (provider == null || !shouldLookupReceiptCatalog(line, known)) {
             return if (known.options.isEmpty() && known.allowCreate) receiptCatalogReview(line, local) else known
         }
         val fetched = lookupReceiptCatalog(line, searchBarcode, ::search)
         val match = receiptCatalogReview(line, local + fetched.options)
-        return if (fetched.failed) match.copy(lookupFailed = true, suggested = null) else match
+        return if (fetched.failed) match.copy(lookupFailed = true, suggested = null, allowCreate = false) else match
     }
 
     /** A normalization job may save only a unique, exact official candidate

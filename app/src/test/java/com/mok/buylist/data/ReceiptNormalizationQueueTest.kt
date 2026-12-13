@@ -25,4 +25,18 @@ class ReceiptNormalizationQueueTest {
         assertNotEquals(original, receiptNormalizationKey(product, "lenta", "992105"))
         assertNull(ReceiptNormalizationAttempt.decode("invalid"))
     }
+
+    @Test fun outletThrottleIsSeparateFromCardAttemptAndOtherOutlets() {
+        val product = CustomProduct("id", "Яблоки", updatedAt = 10)
+        val first = receiptNormalizationScopeKey("magnit", "992105")
+        assertEquals(first, receiptNormalizationScopeKey("magnit", "992105"))
+        assertNotEquals(first, receiptNormalizationScopeKey("magnit", "992106"))
+        assertNotEquals(first, receiptNormalizationScopeKey("lenta", "992105"))
+        assertNotEquals(first, receiptNormalizationKey(product, "magnit", "992105"))
+        val throttle = ReceiptNormalizationAttempt(0, 1000 + NORMALIZATION_SCOPE_INTERVAL_MS, 1000)
+        assertFalse(throttle.due(1000 + NORMALIZATION_SCOPE_INTERVAL_MS - 1))
+        assertTrue(throttle.due(1000 + NORMALIZATION_SCOPE_INTERVAL_MS))
+        assertEquals(throttle, ReceiptNormalizationAttempt.decode(throttle.encode()))
+    }
+
 }

@@ -62,7 +62,8 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     fun barcodeAliases(id: Long): Set<String> =
-        barcodeRows.value.asSequence().filter { it.productId == id && !it.deleted && validProductBarcode(it.code) }.map { it.code }.toSet()
+        activeCatalogCodes(products.value.firstOrNull { it.id == id }?.ean.orEmpty(),
+            barcodeRows.value.filter { it.productId == id }.map { CatalogCodeClaim(it.code, it.updatedAt, it.deleted) })
 
     fun matchesBarcode(product: LentaProduct, scanned: String): Boolean =
         barcodeAliases(product.id).any { com.mok.buylist.sync.barcodeMatches(it, scanned) }

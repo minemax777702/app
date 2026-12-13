@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LentaSearchControllerTest {
@@ -430,4 +431,17 @@ class LentaSearchControllerTest {
         assertEquals(true, controller.state.value.paused)
         assertEquals(emptyList<LentaProduct>(), controller.state.value.online)
     }
+
+    @Test fun removalOfLastLocalMatchStartsFallbackWithoutChangingQuery() = runBlocking {
+        var calls = 0
+        val controller = LentaSearchController({ _, _, _, _ -> calls++; emptyList() }, this)
+        controller.update("молоко", "address", emptyList(), false, otherLocalMatches = true)
+        delay(550)
+        assertEquals(0, calls)
+        controller.update("молоко", "address", emptyList(), false, otherLocalMatches = false)
+        delay(650)
+        assertEquals(1, calls)
+        assertTrue(controller.state.value.complete)
+    }
+
 }

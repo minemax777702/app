@@ -321,24 +321,27 @@ class ShoppingViewModel internal constructor(application: Application, private v
         }
     }
 
-    private suspend fun syncReceiptProviderProduct(product: CustomProduct): String? =
-        receiptLookupMutex.withLock { lookupReceiptProviderProduct(product) }
+    private suspend fun syncReceiptProviderProduct(product: CustomProduct, expectedScope: Pair<String, String>? = null): String? =
+        receiptLookupMutex.withLock { lookupReceiptProviderProduct(product, expectedScope) }
 
-    private suspend fun lookupReceiptProviderProduct(product: CustomProduct): String? {
+    private suspend fun lookupReceiptProviderProduct(product: CustomProduct, expectedScope: Pair<String, String>?): String? {
         val chain = repository.receiptProviderChainForProduct(product) ?: return "Карточка требует ручной проверки"
         val account = app.lentaAddressSettings.current.value.account
         val settings = app.catalogSearchSettings.forAccount(account).value
         val address = lenta.address.value
-        val line = com.mok.buylist.data.ReceiptLine(product.name, if (product.isWeighted) 11 else 0, java.math.BigDecimal.ONE, 0, 0, "")
-        val resolver = com.mok.buylist.data.CatalogResolver(emptyList(), { query ->
-            searchReceiptStoreCatalog(query, chain == "lenta", chain == "magnit", address, settings.magnitStoreCode)
-        }, searchBarcode = chain == "lenta")
-        val match = resolver.providerMatch(line)
         val scope = if (chain == "lenta") address else settings.magnitStoreCode
         if (scope.isBlank()) return "Выберите магазин"
+        if (expectedScope != null && expectedScope != (chain to scope)) return "Магазин изменился"
         fun contextMatches() = app.lentaAddressSettings.current.value.account == account &&
             lenta.address.value == address && app.catalogSearchSettings.forAccount(account).value == settings &&
             (workspace == null || workspace.job.isActive)
+        if (!contextMatches()) return "Карточка или магазин изменились"
+        val line = com.mok.buylist.data.ReceiptLine(product.name, if (product.isWeighted) 11 else 0, java.math.BigDecimal.ONE, 0, 0, "")
+        val resolver = com.mok.buylist.data.CatalogResolver(emptyList(), { query ->
+            searchReceiptStoreCatalog(query, chain == "lenta", chain == "magnit", address, settings.magnitStoreCode, ::contextMatches)
+        }, searchBarcode = chain == "lenta")
+        val match = resolver.providerMatch(line)
+        if (!contextMatches()) return "Карточка или магазин изменились"
         val option = match.options.singleOrNull { it.key == match.suggested }
         if (match.lookupFailed || option == null) {
             if (contextMatches()) repository.saveNormalizationEvidence(product,
@@ -406,16 +409,20 @@ class ShoppingViewModel internal constructor(application: Application, private v
                         val outlet = app.catalogSearchSettings.forAccount(account).value.magnitStoreCode
                         val pending = repository.pendingReceiptNormalization().mapNotNull { (product, chain) ->
                             val scope = if (chain == "lenta") address else outlet
-                            if (scope.isBlank()) null else product to com.mok.buylist.data.receiptNormalizationKey(product, chain, scope)
+                            if (scope.isBlank()) null else Triple(product,
+                                com.mok.buylist.data.receiptNormalizationKey(product, chain, scope), chain to scope)
                         }
                         val now = System.currentTimeMillis()
                         queue.prune(now)
-                        val candidate = pending.firstOrNull { (_, key) -> queue.isDue(key, now) }
+                        val candidate = pending.firstOrNull { (_, key, target) ->
+                            queue.isDue(key, now) && queue.isDue(com.mok.buylist.data.receiptNormalizationScopeKey(target.first, target.second), now)
+                        }
                         if (candidate != null) {
-                            val (product, key) = candidate
-                            // Persist before the request. Manual refresh remains available immediately.
-                            if (queue.begin(key, now)) {
-                                val result = syncReceiptProviderProduct(product)
+                            val (product, key, target) = candidate
+                            // Persist both the per-card attempt and the outlet throttle before networking.
+                            val scopeKey = com.mok.buylist.data.receiptNormalizationScopeKey(target.first, target.second)
+                            if (queue.begin(key, now, scopeKey)) {
+                                val result = syncReceiptProviderProduct(product, target)
                                 if (result == null) queue.markCompleted(key, System.currentTimeMillis())
                             }
                         }
@@ -899,42 +906,48 @@ class ShoppingViewModel internal constructor(application: Application, private v
         else app.cloud.rememberReceiptStoreAlias(seller, store.id)
 
     private suspend fun searchReceiptStoreCatalog(query: String, useLenta: Boolean, useMagnit: Boolean,
-        address: String, magnitStoreCode: String): List<com.mok.buylist.data.ReceiptCatalogOption>? {
+        address: String, magnitStoreCode: String, isCurrent: () -> Boolean = { true }): List<com.mok.buylist.data.ReceiptCatalogOption>? {
         return try {
                 kotlinx.coroutines.withTimeoutOrNull(45_000L) {
-                    val options = linkedMapOf<String, com.mok.buylist.data.ReceiptCatalogOption>()
+                    val options = com.mok.buylist.data.CatalogCandidateAccumulator()
+                    if (!isCurrent()) return@withTimeoutOrNull null
                     if (useLenta && address.isNotBlank()) {
                         var page = 1
                         while (true) {
+                            if (!isCurrent() || page > 30) return@withTimeoutOrNull null
                             val response = lenta.search(query, address, page++)
+                            if (!isCurrent()) return@withTimeoutOrNull null
                             if (response.isEmpty()) break
                             val previous = options.size
                             response.forEach { product ->
                                 val key = "lenta:${product.id}"
-                                options[key] = com.mok.buylist.data.ReceiptCatalogOption(key, product.name,
+                                options.add(com.mok.buylist.data.ReceiptCatalogOption(key, product.name,
                                     product.isWeighted, com.mok.buylist.data.parsePriceKopecks(product.price),
                                     setOf(product.ean).filter { com.mok.buylist.data.validProductBarcode(it) }.toSet(),
-                                    official = true, pack = product.pack, lenta = product)
+                                    official = true, pack = product.pack, lenta = product))
                             }
                             if (options.size == previous) return@withTimeoutOrNull null
                         }
-                    } else if (useMagnit) {
+                    } else if (useMagnit && magnitStoreCode.isNotBlank()) {
                         var offset = 0
+                        var pages = 0
                         while (true) {
+                            if (!isCurrent() || pages++ >= 30) return@withTimeoutOrNull null
                             val response = app.magnitCatalog.search(query, offset, magnitStoreCode)
+                            if (!isCurrent()) return@withTimeoutOrNull null
                             val previous = options.size
                             response.products.forEach { product ->
                                 val originalKey = "custom:" + product.catalogId
                                 val key = catalogRedirects.value[originalKey] ?: originalKey
-                                options[key] = com.mok.buylist.data.ReceiptCatalogOption(key, product.name,
-                                    product.isWeighted, product.priceKopecks, official = true, magnit = product)
+                                options.add(com.mok.buylist.data.ReceiptCatalogOption(key, product.name,
+                                    product.isWeighted, product.priceKopecks, official = true, magnit = product))
                             }
                             if (!response.hasMore) break
                             if (options.size == previous) return@withTimeoutOrNull null
                             offset += com.mok.buylist.data.MAGNIT_PAGE_SIZE
                         }
                     } else return@withTimeoutOrNull null
-                    options.values.toList()
+                    options.options()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { null }
@@ -954,7 +967,11 @@ class ShoppingViewModel internal constructor(application: Application, private v
         val useMagnit = storeKey == nameKeyOf("Магнит")
         val provider: (suspend (String) -> List<com.mok.buylist.data.ReceiptCatalogOption>?)? =
             if (useLenta || useMagnit) { query ->
-                searchReceiptStoreCatalog(query, useLenta, useMagnit, address, settings.magnitStoreCode)
+                searchReceiptStoreCatalog(query, useLenta, useMagnit, address, settings.magnitStoreCode) {
+                    lenta.address.value == address && app.lentaAddressSettings.current.value.account == selection &&
+                        app.catalogSearchSettings.forAccount(selection).value.magnitStoreCode == settings.magnitStoreCode &&
+                        (workspace == null || workspace.job.isActive)
+                }
             } else null
         val resolver = com.mok.buylist.data.CatalogResolver(local, provider, searchBarcode = useLenta)
         val result = lines.map { resolver.resolve(it) }

@@ -93,6 +93,24 @@ internal fun receiptCatalogSearchQueries(line: ReceiptLine): List<String> {
 
 internal data class ReceiptCatalogLookup(val options: List<ReceiptCatalogOption>, val failed: Boolean)
 
+/** A provider may return the same article on several pages. Merge confirmed
+ * codes, but retain contradictory units or UUIDs as separate evidence. */
+internal class CatalogCandidateAccumulator {
+    private val rows = linkedMapOf<Triple<String, Boolean?, String?>, ReceiptCatalogOption>()
+    val size: Int get() = rows.size
+    fun add(option: ReceiptCatalogOption) {
+        val key = Triple(option.key, option.weighted, option.productUuid)
+        val previous = rows[key]
+        rows[key] = if (previous == null) option else {
+            val primary = if (option.lenta != null || option.magnit != null) option else previous
+            primary.copy(codes = previous.codes + option.codes,
+                storeLinked = previous.storeLinked || option.storeLinked,
+                official = previous.official || option.official)
+        }
+    }
+    fun options(): List<ReceiptCatalogOption> = rows.values.toList()
+}
+
 /** A complete search with exact matches may stop; incomplete pages never
  * authorize an automatic merge. Search failures stay retryable. */
 internal suspend fun lookupReceiptCatalog(
@@ -102,7 +120,7 @@ internal suspend fun lookupReceiptCatalog(
 ): ReceiptCatalogLookup {
     val code = line.barcode.trim().takeIf(::validProductBarcode).takeIf { searchBarcode }
     val queries = (listOfNotNull(code) + receiptCatalogSearchQueries(line)).distinct()
-    val options = linkedMapOf<Triple<String, Boolean?, String?>, ReceiptCatalogOption>()
+    val options = CatalogCandidateAccumulator()
     var completed = false
     var failed = false
     for (query in queries) {
@@ -113,8 +131,8 @@ internal suspend fun lookupReceiptCatalog(
         }
         completed = true
         // Retain contradictory identity evidence across provider pages.
-        page.forEach { options[Triple(it.key, it.weighted, it.productUuid)] = it }
-        val exact = receiptCatalogMatch(line, options.values.toList())
+        page.forEach(options::add)
+        val exact = receiptCatalogMatch(line, options.options())
         val official = exact.options.filter { it.official }
         if (official.size > 1 || (official.size == 1 &&
                 (code != null && official.single().codes.any { barcodeMatches(it, code) } ||
@@ -122,10 +140,10 @@ internal suspend fun lookupReceiptCatalog(
             // For a weighted name with alternate word orders, check at least
             // one additional complete query before accepting a single result.
             // A confirmed barcode or already ambiguous result needs no extra lookup.
-            return ReceiptCatalogLookup(options.values.toList(), failed)
+            return ReceiptCatalogLookup(options.options(), failed)
         }
     }
-    return ReceiptCatalogLookup(options.values.toList(), failed || !completed)
+    return ReceiptCatalogLookup(options.options(), failed || !completed)
 }
 
 /** Word order may differ between fiscal and storefront labels for weighted goods.

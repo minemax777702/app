@@ -47,4 +47,17 @@ class MagnitSearchControllerTest {
         assertEquals(listOf(0, 20), offsets)
         assertEquals(40, controller.state.value.products.size)
     }
+
+    @Test fun removalOfLastLocalMatchStartsFallbackWithoutChangingQuery() = runBlocking {
+        var calls = 0
+        val controller = MagnitSearchController({ _, _ -> calls++; com.mok.buylist.data.MagnitSearchPage(emptyList(), false) }, this)
+        controller.update("молоко", true, true, false)
+        delay(550)
+        assertEquals(0, calls)
+        controller.update("молоко", true, false, false)
+        delay(650)
+        assertEquals(1, calls)
+        assertTrue(controller.state.value.complete)
+    }
+
 }

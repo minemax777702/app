@@ -5,11 +5,17 @@ import androidx.room.withTransaction
 import java.security.MessageDigest
 
 internal const val NORMALIZATION_MAX_RETRY_MS = 6L * 60 * 60 * 1000
+internal const val NORMALIZATION_SCOPE_INTERVAL_MS = 60_000L
 private const val NORMALIZATION_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
 
 /** Use the entire revision and provider scope without storing a personal address. */
 internal fun receiptNormalizationKey(product: CustomProduct, provider: String, scope: String): String =
     sha256(listOf(product.id, product.updatedAt.toString(), provider, scope).joinToString("\u0000"))
+
+/** A separate durable throttle for every provider and selected outlet.
+ * This is not a product attempt and does not store a raw address. */
+internal fun receiptNormalizationScopeKey(provider: String, scope: String): String =
+    "scope:" + sha256(listOf(provider, scope).joinToString("\u0000"))
 
 private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
     .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
@@ -62,11 +68,13 @@ internal class ReceiptNormalizationQueue(context: Context, namespace: String, pr
     suspend fun isDue(key: String, now: Long): Boolean =
         dao.getNormalizationJob(key)?.attempt()?.due(now) ?: true
 
-    suspend fun begin(key: String, now: Long): Boolean = db.withTransaction {
+    suspend fun begin(key: String, now: Long, scopeKey: String? = null): Boolean = db.withTransaction {
         val previous = dao.getNormalizationJob(key)?.attempt() ?: ReceiptNormalizationAttempt(0, now, now)
-        if (!previous.due(now)) return@withTransaction false
+        if (!previous.due(now) || (scopeKey != null && !isDue(scopeKey, now))) return@withTransaction false
         val next = previous.retry(now)
         dao.upsertNormalizationJob(NormalizationJob(key, next.failures, next.nextAt, next.updatedAt))
+        if (scopeKey != null) dao.upsertNormalizationJob(
+            NormalizationJob(scopeKey, 0, now + NORMALIZATION_SCOPE_INTERVAL_MS, now))
         true
     }
 

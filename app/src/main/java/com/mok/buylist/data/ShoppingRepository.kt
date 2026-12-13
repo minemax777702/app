@@ -240,6 +240,12 @@ class ShoppingRepository(
         val identities = sharedCatalogIdentities(lenta, custom, lentaCodes, ownCodes, currentCatalogRedirects())
         val existing = uniqueBarcodeProductKey(matches, identities)
         if (matches.isNotEmpty() && existing == null) return@withTransaction null
+        if (existing != null) {
+            val unit = if (existing.startsWith("lenta:"))
+                lenta.firstOrNull { "lenta:${it.id}" == existing }?.isWeighted
+            else custom.firstOrNull { customKey(it.id) == existing && !it.deleted }?.isWeighted
+            if (unit != isWeighted) return@withTransaction null
+        }
         val now = com.mok.buylist.sync.MutationClock.next()
         val key = existing ?: customKey(CustomProduct(
             id = UUID.randomUUID().toString(), name = name, barcode = barcode,
@@ -1219,7 +1225,7 @@ class ShoppingRepository(
         require(code.isBlank() || validProductBarcode(code)) { "Некорректный штрихкод" }
         val options = receiptCatalogOptionsForStores(setOf(storeId), selectedLentaAddress())
         val line = ReceiptLine(name, if (weighted) 11 else 0, java.math.BigDecimal.ONE, price ?: -1, price ?: -1, code)
-        val match = receiptCatalogMatch(line, options)
+        val match = CatalogResolver(options).resolveLocal(line)
         val chosen = when {
             selectedKey == RECEIPT_NEW_PRODUCT -> null
             selectedKey?.startsWith("uuid:") == true -> {

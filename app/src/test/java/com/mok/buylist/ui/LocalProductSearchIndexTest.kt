@@ -25,4 +25,21 @@ class LocalProductSearchIndexTest {
         ))
         assertEquals(listOf(bread), index.search(code))
     }
+
+    @Test fun equivalentGtinTombstoneSuppressesPrimaryAndOlderAlias() {
+        val padded = code.padStart(14, '0')
+        val index = LocalProductSearchIndex(listOf(milk), listOf(
+            CustomProductBarcode("milk", code, updatedAt = 10),
+            CustomProductBarcode("milk", padded, updatedAt = 11, deleted = true)
+        ))
+        assertEquals(emptyList<CustomProduct>(), index.search(code))
+        assertEquals(emptyList<CustomProduct>(), index.search(padded))
+        assertEquals(listOf(milk), index.search("молоко"))
+    }
+
+    @Test fun exactBarcodeSearchNeverMatchesNumericProductTitle() {
+        val index = LocalProductSearchIndex(listOf(milk, bread.copy(name = "Артикул $code")), emptyList())
+        assertEquals(listOf(milk), index.search(code))
+    }
+
 }

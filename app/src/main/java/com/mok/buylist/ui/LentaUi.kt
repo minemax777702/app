@@ -94,9 +94,11 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
         else MagnitSearchState(query = trimmed, complete = !useMagnit)
     var sort by rememberSaveable { mutableStateOf(ProductSort.DEFAULT) }
     val priceIndex = if (session != null) searchPriceIndex(saved, barcodeRows, address) else null
-    val localSavedMatch = remember(saved, trimmed, onlineOnly) {
-        !onlineOnly && !isBarcodeSearch(trimmed) && trimmed.length >= 2 &&
-            saved.any { matchesProductSearch(it.name, it.pack, trimmed) }
+    val localSavedMatch = remember(saved, barcodeRows, trimmed, onlineOnly) {
+        val search = com.mok.buylist.data.CatalogSearchQuery(trimmed)
+        val index = com.mok.buylist.data.CatalogBarcodeIndex(emptyList(), saved, emptyList(), barcodeRows)
+        !onlineOnly && trimmed.length >= 2 &&
+            saved.any { index.matches("lenta:${it.id}", search, it.name, it.pack) }
     }
     val otherLocalMatches = preferLocal && customResults.isNotEmpty()
     val resultRows = remember(state.local, state.online, magnit.products, address, sort, customResults, trimmed, priceIndex, groupByOrigin) {

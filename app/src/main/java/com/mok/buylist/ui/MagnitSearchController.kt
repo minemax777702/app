@@ -40,6 +40,11 @@ internal class MagnitSearchController(
             this.fullSearch = fullSearch
             this.localFound = localFound
             if (changed && fullSearch) searchOnline()
+            else if (enabled && text.length >= 2 && !localFound && !state.value.started &&
+                !state.value.loading && !state.value.pending && !state.value.paused && !state.value.complete) {
+                state.value = state.value.copy(pending = true)
+                job = scope.launch { delay(500); fetch() }
+            }
             return
         }
         job?.cancel()

@@ -243,3 +243,20 @@ internal fun isBarcodeSearch(query: String): Boolean {
 internal fun matchesProductSearch(name: String, pack: String, query: String): Boolean =
     matchesProductName(name, query) ||
         (query.any(Char::isDigit) && query.none(Char::isLetter) && matchesProductName(pack, query))
+
+// Search is deliberately broader than identity matching. A packaging or
+// variable-measure candidate is display-only, never an automatic barcode owner.
+internal class CatalogSearchQuery(raw: String) {
+    val text: String = raw.trim()
+    val barcodeOnly: Boolean = isBarcodeSearch(text)
+    val needsBarcodeLookup: Boolean = text.isNotEmpty() && text.all { it in '0'..'9' }
+
+    fun matches(name: String, pack: String = "", codes: Iterable<String> = emptyList()): Boolean =
+        text.isBlank() || (!barcodeOnly && matchesProductSearch(name, pack, text)) ||
+            (needsBarcodeLookup && codes.any { com.mok.buylist.sync.barcodeSearchMatches(it, text) })
+
+    fun rank(name: String, pack: String = "", codes: Iterable<String> = emptyList()): Int =
+        if (validProductBarcode(text) && codes.any { com.mok.buylist.sync.barcodeMatches(it, text) }) 0
+        else if (barcodeOnly) 1
+        else productSearchRank(name, pack, text)
+}

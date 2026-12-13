@@ -32,6 +32,9 @@ internal class CatalogBarcodeIndex(
     fun exact(code: String): List<String> = if (!validProductBarcode(code)) emptyList()
         else codesByKey.filterValues { codes -> codes.any { barcodeMatches(it, code) } }.keys.sorted()
 
+    fun matches(productKey: String, query: CatalogSearchQuery, name: String, pack: String = ""): Boolean =
+        query.matches(name, pack, codes(productKey))
+
     fun searchMatches(productKey: String, query: String): Boolean =
         query.isNotBlank() && codesByKey[productKey].orEmpty().any { barcodeSearchMatches(it, query) }
 }

@@ -1,33 +1,24 @@
 package com.mok.buylist.ui
 
+import com.mok.buylist.data.CatalogBarcodeIndex
+import com.mok.buylist.data.CatalogSearchQuery
 import com.mok.buylist.data.CustomProduct
 import com.mok.buylist.data.CustomProductBarcode
-import com.mok.buylist.data.isBarcodeSearch
-import com.mok.buylist.data.matchesProductName
-import com.mok.buylist.data.nameKeyOf
-import com.mok.buylist.sync.barcodeSearchMatches
+import com.mok.buylist.data.customKey
 
-/** Поиск по локальному каталогу. Индекс алиасов строится один раз при изменении каталога. */
+/** Local retrieval shares the same active barcode claims as receipt resolution. */
 internal class LocalProductSearchIndex(
-    private val products: List<CustomProduct>,
+    products: List<CustomProduct>,
     barcodes: List<CustomProductBarcode>,
 ) {
-    private val aliasesByProduct = barcodes.groupBy { it.productId }
+    private val active = products.filterNot { it.deleted }
+    private val index = CatalogBarcodeIndex(active, emptyList(), barcodes, emptyList())
 
     fun search(query: String, showAllWhenBlank: Boolean = false, minLength: Int = 1): List<CustomProduct> {
-        val q = query.trim()
-        if (q.isEmpty() || (showAllWhenBlank && nameKeyOf(q).isBlank())) {
-            return if (showAllWhenBlank) products.filterNot { it.deleted } else emptyList()
-        }
-        if (q.length < minLength) return emptyList()
-        val barcodeOnly = isBarcodeSearch(q)
-        return products.filter { product ->
-            if (product.deleted) return@filter false
-            val aliases = aliasesByProduct[product.id].orEmpty()
-            (!barcodeOnly && matchesProductName(product.name, q)) ||
-                aliases.any { !it.deleted && barcodeSearchMatches(it.code, q) } ||
-                (product.barcode.isNotBlank() && barcodeSearchMatches(product.barcode, q) &&
-                    aliases.none { it.deleted && it.code == product.barcode })
-        }
+        val search = CatalogSearchQuery(query)
+        if (search.text.isEmpty()) return if (showAllWhenBlank) active else emptyList()
+        if (search.text.length < minLength) return emptyList()
+        return active.filter { index.matches(customKey(it.id), search, it.name) }
+            .sortedBy { search.rank(it.name, codes = index.codes(customKey(it.id))) }
     }
 }

@@ -26,4 +26,15 @@ class ProductSearchMatchTest {
         assertFalse(matchesProductName("Сыр Российский", "сыр голланд"))
         assertFalse(matchesProductName("Кисель", "молоко"))
     }
+
+    @Test fun commonSearchUsesConfirmedCodesAndSeparatesRetrievalFromIdentity() {
+        val code = "4607078115627"
+        val search = CatalogSearchQuery(code)
+        assertFalse(search.matches("Артикул $code", ""))
+        assertTrue(search.matches("Молоко", codes = setOf(code.padStart(14, '0'))))
+        assertTrue(CatalogSearchQuery("Шеба").matches("Корм SHEBA"))
+        val byName = CatalogSearchQuery("молоко")
+        assertTrue(byName.rank("Молоко") < byName.rank("Конфеты Птичье молоко"))
+    }
+
 }
