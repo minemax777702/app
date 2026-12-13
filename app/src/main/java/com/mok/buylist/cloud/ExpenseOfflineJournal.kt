@@ -189,3 +189,72 @@ internal class ExpenseOfflineJournal(private val context: Context) {
 internal fun Throwable.expenseRetryable(): Boolean =
     (this is java.io.IOException && this !is javax.net.ssl.SSLException) ||
         (this is SessionRpcException && status in setOf(429, 502, 503, 504))
+
+// A portable backup contains facts and queued mutations, never the cached
+// configuration/ACL. A restored file cannot enable tracking or confer admin.
+internal const val MAX_EXPENSE_BACKUP_BYTES = 16 * 1024 * 1024
+
+internal fun encodeExpenseBackup(account: String, state: ExpenseLocalState): ByteArray {
+    val payload = encodeExpenseLocalState(account, state.copy(config = null, admin = false))
+    val digest = expenseBackupDigest(payload)
+    val bytes = buildJsonObject {
+        put("format", "buylist-expenses")
+        put("version", 1)
+        put("payload", payload)
+        put("sha256", digest)
+    }.toString().toByteArray(Charsets.UTF_8)
+    require(bytes.size <= MAX_EXPENSE_BACKUP_BYTES) { "Копия слишком большая" }
+    return bytes
+}
+
+private fun expenseBackupDigest(payload: String): String =
+    MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+
+internal fun decodeExpenseBackup(account: String, bytes: ByteArray): ExpenseLocalState {
+    require(bytes.size in 1..MAX_EXPENSE_BACKUP_BYTES) { "Недопустимый размер копии" }
+    val root = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
+    require(root.getValue("format").jsonPrimitive.content == "buylist-expenses" &&
+        root.getValue("version").jsonPrimitive.int == 1) { "Неизвестный формат копии расходов" }
+    val payload = root.getValue("payload").jsonPrimitive.content
+    require(expenseBackupDigest(payload) == root.getValue("sha256").jsonPrimitive.content) { "Копия повреждена" }
+    val state = decodeExpenseLocalState(account, payload)
+    require(state.config == null && !state.admin) { "Копия содержит настройки доступа" }
+    val latestDate = LocalDate.now().plusDays(1)
+    fun validRow(row: LedgerExpense): Boolean =
+        runCatching { java.util.UUID.fromString(row.id).toString() == row.id }.getOrDefault(false) &&
+            row.userId == account && row.amount in 1L..100_000_000L && row.revision >= 0 &&
+            row.revision < Long.MAX_VALUE && row.date >= LocalDate.of(1900, 1, 1) &&
+            row.date <= latestDate && row.attributes.size <= 32 &&
+            row.attributes.all { (key, value) -> key.length in 1..100 && value.length <= 1000 }
+    require(state.categories.size <= 1000 && state.categories.all { (key, cache) ->
+        key.length in 1..100 && cache.through <= latestDate && cache.rows.size <= 2000 &&
+            cache.rows.map { it.id }.distinct().size == cache.rows.size &&
+            cache.rows.all { it.date <= cache.through && validRow(it) }
+    }) { "Некорректные записи расходов" }
+    require(state.mutations.size <= 10000 &&
+        state.mutations.map { it.row.id }.distinct().size == state.mutations.size &&
+        state.mutations.all { mutation ->
+            mutation.category.length in 1..100 && validRow(mutation.row) &&
+                (mutation.expectedRevision == null && !mutation.deleted && mutation.row.revision == 0L ||
+                    mutation.expectedRevision != null && mutation.expectedRevision == mutation.row.revision)
+        }) { "Некорректная очередь расходов" }
+    return state
+}
+
+internal data class ExpenseRestoreResult(val state: ExpenseLocalState, val restoredCategories: Int,
+    val restoredMutations: Int, val conflicts: Int)
+
+/** Confirmed rows from a file are offline history only, never queued for
+ * server insert. Current cache and current pending operations always win.
+ * Imported pending writes still need a server CAS and current ACL check. */
+internal fun restoreExpenseBackup(current: ExpenseLocalState, backup: ExpenseLocalState,
+    allowedCategories: Set<String>): ExpenseRestoreResult {
+    val caches = backup.categories.filterKeys { it in allowedCategories && it !in current.categories }
+    val existing = current.mutations.associateBy { it.row.id }
+    val candidates = backup.mutations.filter { it.category in allowedCategories }
+    val restored = candidates.filter { it.row.id !in existing }
+    val conflicts = candidates.count { existing[it.row.id]?.let { previous -> previous != it } == true }
+    return ExpenseRestoreResult(current.copy(categories = current.categories + caches,
+        mutations = current.mutations + restored), caches.size, restored.size, conflicts)
+}

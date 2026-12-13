@@ -1,5 +1,7 @@
 package com.mok.buylist.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +17,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -25,6 +28,8 @@ import com.mok.buylist.ui.theme.LocalPalette
 import com.mok.buylist.ui.theme.UiTextStyles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneId
@@ -63,11 +68,17 @@ internal fun ExpenseLedgerScreen(cloud: SupabaseCloud) {
     }
     var adding by remember(config?.account, category?.id) { mutableStateOf(false) }
     var discardBlocked by remember(config?.account) { mutableStateOf(false) }
+    var backupOpen by remember(config?.account) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().background(p.background)) {
         FreshCutRootHeader("ВАШИ ДАННЫЕ", "Расходы", "") {
             if (config != null && category != null && category.writableUsers(config.account, config.administrator).isNotEmpty())
                 FreshCutToolbarAction(R.drawable.ic_plus, "Добавить расход", { adding = true })
+        }
+        if (config != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = UiMetrics.screenInset), horizontalArrangement = Arrangement.End) {
+                FreshCutSecondaryButton("Резервная копия расходов", { backupOpen = true })
+            }
         }
         syncState?.takeIf { signedIn && config?.account == it.account && (it.pending > 0 || it.blocked > 0) }?.let { status ->
             Column(Modifier.fillMaxWidth().padding(horizontal = UiMetrics.screenInset, vertical = UiMetrics.gap),
@@ -98,6 +109,9 @@ internal fun ExpenseLedgerScreen(cloud: SupabaseCloud) {
             }
         }
     }
+    if (backupOpen && config != null) key(config.account) {
+        ExpenseBackupSheet(cloud, config.account, { backupOpen = false }) { refresh++ }
+    }
     if (discardBlocked) AppSheet(onDismissRequest = { discardBlocked = false }, containerColor = p.sheet,
         title = { SheetHeader("Отменить локальные изменения?") },
         text = { Text("Будут отменены только отклонённые изменения. Серверные расходы не изменятся.", color = p.textSecondary) },
@@ -110,6 +124,79 @@ internal fun ExpenseLedgerScreen(cloud: SupabaseCloud) {
             }
         }) { Text("Отменить изменения") } },
         dismissButton = { SheetActionButton(onClick = { discardBlocked = false }) { Text("Назад") } })
+}
+
+@Composable
+private fun ExpenseBackupSheet(cloud: SupabaseCloud, account: String, onDismiss: () -> Unit, onRestored: () -> Unit) {
+    val context = LocalContext.current
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null && !busy) {
+            busy = true
+            message = null
+            scope.launch {
+                try {
+                    val bytes = cloud.exportExpenseBackup(account)
+                    withContext(Dispatchers.IO) {
+                        requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+                    }
+                    message = "Копия собственных расходов сохранена"
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { message = "Не удалось создать полную копию. Проверьте подключение и доступ к файлу." }
+                finally { busy = false }
+            }
+        }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !busy) {
+            busy = true
+            message = null
+            scope.launch {
+                try {
+                    val bytes = withContext(Dispatchers.IO) {
+                        requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                require(output.size() + count <= MAX_EXPENSE_BACKUP_BYTES)
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray()
+                        }
+                    }
+                    val result = cloud.importExpenseBackup(account, bytes)
+                    message = "Восстановлено категорий: ${result.restoredCategories}, изменений: ${result.restoredMutations}. Конфликтов: ${result.conflicts}."
+                    onRestored()
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { message = "Не удалось прочитать копию. Нужен неповреждённый файл этого аккаунта." }
+                finally { busy = false }
+            }
+        }
+    }
+    AppSheet(onDismissRequest = { if (!busy) onDismiss() }, required = busy, containerColor = p.sheet,
+        title = { SheetHeader("Резервная копия расходов") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(UiMetrics.gap)) {
+                Text("Файл содержит собственный журнал и несинхронизированные изменения. Храните его в безопасном месте.",
+                    color = p.textSecondary, style = UiTextStyles.bodySmall)
+                Text("При восстановлении подтверждённые записи не отправляются повторно на сервер. Текущие данные имеют приоритет.",
+                    color = p.textSecondary, style = UiTextStyles.bodySmall)
+                FreshCutSecondaryButton("Сохранить копию", {
+                    create.launch("buylist-expenses-${LocalDate.now()}.json")
+                }, enabled = !busy)
+                FreshCutSecondaryButton("Восстановить из файла", {
+                    open.launch(arrayOf("application/json", "application/octet-stream"))
+                }, enabled = !busy)
+                if (busy) FreshCutLoading("Обработка копии…", compact = true)
+                message?.let { Text(it, color = p.text, style = UiTextStyles.bodySmall) }
+            }
+        },
+        confirmButton = { SheetActionButton(enabled = !busy, onClick = onDismiss) { Text("Закрыть") } })
 }
 
 @Composable

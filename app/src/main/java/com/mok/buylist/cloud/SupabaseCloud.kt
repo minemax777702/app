@@ -278,6 +278,53 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         check(accepted) { "Запись изменилась. Обновите журнал." }
     }
 
+    internal suspend fun exportExpenseBackup(expectedAccount: String): ByteArray {
+        val me = expensePerson()
+        check(me.id == expectedAccount) { "Аккаунт изменился" }
+        return refreshMutex.withLock {
+            checkExpensePerson(me)
+            var state = expenseJournal.read(me.id)
+            val config = _expenseConfig.value?.forPerson(me) ?: error("Категории расходов недоступны")
+            val categories = config.visibleCategories.filter { category ->
+                category.users.any { it.userId == me.id && (it.enabled || it.hasHistory) }
+            }
+            val today = java.time.LocalDate.now()
+            for (category in categories) {
+                val fresh = try { cacheOwnExpenseCategory(me, category.id, today) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    if (!e.expenseRetryable()) throw e
+                    null
+                }
+                checkExpensePerson(me)
+                if (fresh != null) state = state.copy(categories = state.categories + (category.id to fresh))
+                else check(category.id in state.categories) { "Нет полного снимка категории: ${category.name}" }
+            }
+            writeExpenseState(me, state)
+            checkExpensePerson(me)
+            encodeExpenseBackup(me.id, state)
+        }
+    }
+
+    internal suspend fun importExpenseBackup(expectedAccount: String, bytes: ByteArray): ExpenseRestoreResult {
+        val me = expensePerson()
+        check(me.id == expectedAccount) { "Аккаунт изменился" }
+        val backup = withContext(Dispatchers.Default) { decodeExpenseBackup(me.id, bytes) }
+        val result = refreshMutex.withLock {
+            checkExpensePerson(me)
+            val config = _expenseConfig.value?.forPerson(me) ?: error("Категории расходов недоступны")
+            val allowed = config.categories.filter { category ->
+                category.users.any { it.userId == me.id && (it.enabled || it.hasHistory) }
+            }.mapTo(hashSetOf()) { it.id }
+            val restored = restoreExpenseBackup(expenseJournal.read(me.id), backup, allowed)
+            writeExpenseState(me, restored.state)
+            checkExpensePerson(me)
+            restored
+        }
+        signal()
+        return result
+    }
+
     internal suspend fun discardBlockedExpenseChanges() {
         val me = expensePerson()
         refreshMutex.withLock {

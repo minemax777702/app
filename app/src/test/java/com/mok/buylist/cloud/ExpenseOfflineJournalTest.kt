@@ -75,4 +75,31 @@ class ExpenseOfflineJournalTest {
         assertFalse(SessionRpcException(401).expenseRetryable())
         assertFalse(javax.net.ssl.SSLException("invalid").expenseRetryable())
     }
+
+    @Test fun portableBackupDoesNotRestoreAccessOrResurrectConfirmedExpenses() {
+        val stable = row.copy(id = "00000000-0000-0000-0000-000000000001")
+        val pendingRow = row.copy(id = "00000000-0000-0000-0000-000000000002", revision = 0)
+        val pending = ExpenseMutation("fuel", pendingRow, null)
+        val old = ExpenseLocalState(categories = mapOf("fuel" to ExpenseCachedCategory(date, listOf(stable))),
+            mutations = listOf(pending), admin = true)
+        val encoded = encodeExpenseBackup("owner", old)
+        val backup = decodeExpenseBackup("owner", encoded)
+        assertFalse(backup.admin)
+        assertNull(backup.config)
+        assertTrue(runCatching { decodeExpenseBackup("other", encoded) }.isFailure)
+        val damaged = encoded.toString(Charsets.UTF_8).replace("195000", "195001").toByteArray(Charsets.UTF_8)
+        assertTrue(runCatching { decodeExpenseBackup("owner", damaged) }.isFailure)
+        val current = ExpenseLocalState(categories = mapOf("fuel" to ExpenseCachedCategory(date, emptyList())))
+        val restored = restoreExpenseBackup(current, backup, setOf("fuel"))
+        assertEquals(0, restored.restoredCategories)
+        assertEquals(1, restored.restoredMutations)
+        assertEquals(listOf(pending), restored.state.mutations)
+        assertTrue(restored.state.categories.getValue("fuel").rows.isEmpty())
+        assertEquals(restored.state, restoreExpenseBackup(restored.state, backup, setOf("fuel")).state)
+        assertEquals(current, restoreExpenseBackup(current, backup, emptySet()).state)
+        val local = current.copy(mutations = listOf(pending.copy(blocked = "conflict")))
+        val conflict = restoreExpenseBackup(local, backup, setOf("fuel"))
+        assertEquals(1, conflict.conflicts)
+        assertEquals(local, conflict.state)
+    }
 }
