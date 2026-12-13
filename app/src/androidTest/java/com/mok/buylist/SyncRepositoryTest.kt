@@ -907,7 +907,11 @@ class SyncRepositoryTest {
             val one = com.mok.buylist.data.NormalizationCandidate("first", "scope:branch")
             val two = com.mok.buylist.data.NormalizationCandidate("second", "scope:branch")
             val another = com.mok.buylist.data.NormalizationCandidate("third", "scope:other-branch")
-            store.importNormalization(account, listOf(com.mok.buylist.data.NormalizationJob("old", 1, 61000, 1000)))
+            val persisted = AppDatabase.create(context, names.first())
+            try {
+                persisted.shoppingDao().upsertNormalizationJob(
+                    com.mok.buylist.data.NormalizationJob("old", 1, 61000, 1000))
+            } finally { persisted.close() }
             assertEquals(null, store.claimNormalization(account,
                 listOf(com.mok.buylist.data.NormalizationCandidate("old", "scope:old")), 1001))
             assertEquals("first", store.claimNormalization(account, listOf(one), 1000))

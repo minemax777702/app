@@ -15,11 +15,8 @@ import java.security.MessageDigest
 internal data class AccountOutletBatch(val pending: List<OutletPriceObservation>,
     val alreadyConfirmed: List<OutletPriceObservation>, val offset: Int)
 
-/** Durable account-scoped catalog authority during the transition.
- * Only metadata is admitted; guest data, list receipts, users, purchases
- * and address-specific offers never enter this database. Legacy list files
- * remain readable as projections until the final schema migration.
- */
+/** Account-scoped catalog authority. Catalog operations use the unscoped DAO;
+ * list-owned rows stay isolated inside the same Room database. */
 internal class AccountCatalogStore(private val context: Context,
     private val sharedDatabase: ((String) -> AppDatabase)? = null) {
     private val lock = Mutex()
@@ -99,60 +96,11 @@ internal class AccountCatalogStore(private val context: Context,
             }
         }
 
-    /** Preserve old history and pending observations before reducing a list
-     * projection. Only identical stored evidence is safe to remove locally. */
-    suspend fun importOutletHistory(account: String, rows: List<OutletPriceObservation>): List<OutletPriceObservation> {
-        if (rows.isEmpty()) return emptyList()
-        return withDatabase(account, trackCatalog = false) { _, _, db ->
-            db.withTransaction {
-                val dao = db.shoppingDao()
-                val covered = mutableListOf<OutletPriceObservation>()
-                for (row in rows) {
-                    dao.insertOutletPrice(row)
-                    val stored = checkNotNull(dao.getOutletObservation(row.provider, row.outletId,
-                        row.productKey, row.observedAt))
-                    if (stored.copy(synced = row.synced) != row) continue
-                    if (row.synced && !stored.synced) dao.upsertOutletPrices(listOf(row))
-                    covered.add(row)
-                }
-                covered
-            }
-        }
-    }
-
-    /** Latest prices only; the full history stays in the account ledger. */
-    suspend fun latestOutletPrices(account: String, scopes: Set<Pair<String, String>>): List<OutletPriceObservation> =
-        withDatabase(account, trackCatalog = false) { _, _, db ->
-            db.withTransaction {
-                scopes.flatMap { (provider, outlet) ->
-                    latestOutletObservations(db.shoppingDao().getOutletPrices(provider, outlet), provider, outlet)
-                }
-            }
-        }
-
     suspend fun confirmOutletPrices(account: String, rows: List<OutletPriceObservation>) {
         if (rows.isEmpty()) return
         withDatabase(account, trackCatalog = false) { _, _, db ->
             db.withTransaction {
                 db.shoppingDao().upsertOutletPrices(rows.distinctBy { it.observationKey() }.map { it.copy(synced = true) })
-            }
-        }
-    }
-
-    /** Move old per-list retry state into the account ledger without resetting
-     * an attempt already made by another workspace. */
-    suspend fun importNormalization(account: String, jobs: List<NormalizationJob>) {
-        if (jobs.isEmpty()) return
-        withDatabase(account, trackCatalog = false) { _, _, db ->
-            db.withTransaction {
-                val dao = db.shoppingDao()
-                for (job in jobs) {
-                    val previous = dao.getNormalizationJob(job.jobKey)
-                    if (previous == null || job.updatedAt > previous.updatedAt ||
-                        (job.updatedAt == previous.updatedAt && job.nextAt > previous.nextAt)) {
-                        dao.upsertNormalizationJob(job)
-                    }
-                }
             }
         }
     }

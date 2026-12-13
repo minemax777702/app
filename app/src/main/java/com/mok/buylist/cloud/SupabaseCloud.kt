@@ -1941,7 +1941,11 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             if (nextRows === baseRows) {
                 check(authenticated(cache.userId) && cache.job.isActive)
                 outbox.acknowledge(revision, envelope.watermark)
-                // The scoped acknowledgement never prunes the account catalog queue.
+                // The server already has this exact list state. Retire only
+                // the captured list watermark, including a bootstrap or a
+                // local edit that was undone before transmission.
+                check(authenticated(cache.userId) && cache.job.isActive)
+                outbox.acknowledge(revision, envelope.watermark)
                 cache.syncObservation.acknowledge(envelope.snapshot)
                 return
             }

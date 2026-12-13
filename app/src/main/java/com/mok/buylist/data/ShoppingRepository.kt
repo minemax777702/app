@@ -64,39 +64,6 @@ class ShoppingRepository(
         val app = context.applicationContext as com.mok.buylist.ShoppingApp
         return app.catalogSearchSettings.forAccount(accountId).value.magnitStoreCode
     }
-    internal suspend fun exportOutletHistory(): List<OutletPriceObservation> = dao.getAllOutletPrices()
-
-    /** Called after the corresponding account ledger transaction commits.
-     * Re-read the local rows in this transaction to protect concurrent writes. */
-    internal suspend fun compactOutletHistory(covered: List<OutletPriceObservation>, keepLatest: Boolean) = db.withTransaction {
-        if (covered.isEmpty()) return@withTransaction
-        val safe = covered.associateBy { it.observationKey() }
-        val local = dao.getAllOutletPrices()
-        val latestKeys = if (keepLatest) local.groupBy { listOf(it.provider, it.outletId, it.productKey, it.weighted) }
-            .values.mapTo(hashSetOf()) { rows -> rows.maxBy { it.observedAt }.observationKey() }
-            else emptySet()
-        val redundant = local.filter { row ->
-            row.observationKey() !in latestKeys && safe[row.observationKey()] == row
-        }
-        if (redundant.isNotEmpty()) dao.deleteOutletPriceRows(redundant)
-    }
-
-    /** Server-confirmed evidence may update existing cold rows, but must not
-     * create another copy of the account's history in an inactive list. */
-    internal suspend fun acknowledgeExistingOutletPrices(rows: List<OutletPriceObservation>) = db.withTransaction {
-        val existing = rows.mapNotNull { row ->
-            val previous = dao.getOutletObservation(row.provider, row.outletId, row.productKey, row.observedAt)
-                ?: return@mapNotNull null
-            row.copy(synced = true).takeIf { it != previous }
-        }
-        if (existing.isNotEmpty()) dao.upsertOutletPrices(existing)
-    }
-
-    internal suspend fun hydrateOutletPrices(rows: List<OutletPriceObservation>, address: String) = db.withTransaction {
-        for (row in rows.filterNot { it.synced }) dao.insertOutletPrice(row)
-        applyOutletPrices(emptyList(), rows.filter { it.synced }, address)
-    }
-
     internal suspend fun pendingOutletPrices(limit: Int = 200, offset: Int = 0): List<OutletPriceObservation> =
         dao.pendingOutletPrices(limit, offset)
     internal suspend fun outletPrices(provider: String, outletId: String): List<OutletPriceObservation> =
@@ -1856,7 +1823,6 @@ class ShoppingRepository(
         ArchitectureProjection(db, scopeId).refresh { buildSnapshot(importLegacyReceipts = false) }
 
     internal fun normalizationQueue(namespace: String) = ReceiptNormalizationQueue(context, namespace, db)
-    internal suspend fun exportNormalizationJobs(): List<NormalizationJob> = dao.getNormalizationJobs()
     internal fun observeNormalizationEvidence() = dao.observeNormalizationEvidence()
 
     /** A provider lookup may finish after a user edited or deleted its source.
@@ -1915,19 +1881,6 @@ class ShoppingRepository(
             source.tombs.map { Tombstone(it.kind.code, it.key, it.at) }) { it.kind to it.target }
         dao.deleteTombstoneRows(delta.removed)
         dao.upsertTombstones(delta.changed)
-    }
-
-    /** Remove redundant cold-workspace rows only after the account transaction
-     * has committed. The comparison and deletion use the same local transaction:
-     * a newer local mutation cannot be discarded by an older account snapshot.
-     * Product tombstones, store identities, local quotes and list references stay.
-     */
-    internal suspend fun compactInactiveCatalog(durable: Snapshot) = db.withTransaction {
-        val source = buildSnapshot(importLegacyReceipts = false)
-        val compacted = inactiveCatalogProjection(source, durable, dao.getAllOutletPrices())
-            ?: return@withTransaction
-        writeCatalog(compacted, buildCatalogSnapshot())
-        cachedCatalogExport = null
     }
 
     /** Catalog-only transaction: do not rewrite items, buyers, archives or receipts. */

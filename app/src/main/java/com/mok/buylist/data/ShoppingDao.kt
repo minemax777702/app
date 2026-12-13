@@ -211,8 +211,6 @@ interface RoomShoppingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertOutletPrices(rows: List<OutletPriceObservation>)
 
-    @Delete
-    suspend fun deleteOutletPriceRows(rows: List<OutletPriceObservation>)
 
     @Query("SELECT * FROM archive_receipts WHERE scopeId=:scopeId")
     suspend fun getReceipts(scopeId: String): List<StoredReceipt>
@@ -618,7 +616,6 @@ class ShoppingDao internal constructor(private val raw: RoomShoppingDao, private
 
     suspend fun upsertOutletPrices(rows: List<OutletPriceObservation>): Unit = raw.upsertOutletPrices(rows)
 
-    suspend fun deleteOutletPriceRows(rows: List<OutletPriceObservation>): Unit = raw.deleteOutletPriceRows(rows)
 
     suspend fun getReceipts(): List<StoredReceipt> = raw.getReceipts(scopeId).map { it.copy(scopeId = "") }
 
