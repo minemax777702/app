@@ -52,6 +52,8 @@ private fun hash(value: String): String {
 private const val MAX_ROWS = 20_000
 private const val MAX_WIRE_BYTES = 16 * 1024 * 1024L
 private const val MAX_ROW_BYTES = 8 * 1024 * 1024
+private val catalogSections = setOf("products", "product_barcodes", "custom_products",
+    "stores", "custom_barcodes", "store_products")
 private val sections = setOf("users", "items", "history", "hidden", "archives", "tombs",
     "products", "product_barcodes", "custom_products", "stores", "custom_barcodes",
     "store_products", "receipts", "receipt_links")
@@ -145,6 +147,29 @@ internal class ListWireManifest private constructor(val rows: Map<ListWireKey, S
     private val canonicalSnapshot: Snapshot by lazy { SyncMerge.merge(rawSnapshot, rawSnapshot) }
 
     fun snapshot(): Snapshot = canonicalSnapshot
+
+    /** Current cloud writers publish only list-owned rows. Preserve the exact
+     * legacy catalog bytes already present on the server: older readers can
+     * still import them, and a list edit cannot delete an unimported card.
+     * The caller must durably capture catalog changes in the account hub
+     * before acknowledging the list's outbox. Backup/QR use fromSnapshot. */
+    fun withListData(snapshot: Snapshot): ListWireManifest {
+        val records = SharedCatalog.listOnly(snapshot).wireRecords()
+        require(records.map { it.first }.distinct().size == records.size)
+        val next = rows.filterKeys { key ->
+            key.section in catalogSections || (key.section == "tombs" &&
+                decoded.getValue(key).snapshot.tombs.single().kind == TombKind.PRODUCT)
+        }.toMutableMap()
+        for ((key, record) in records) {
+            require(key !in next)
+            validateKey(key)
+            val previous = rows[key]
+            next[key] = if (previous != null && decoded.getValue(key).snapshot == record) previous
+                else Base64.getEncoder().encodeToString(SyncCodec.encodeCurrent(record))
+        }
+        if (next == rows) return this
+        return withRows(next)
+    }
 
     fun verifiedLegacySnapshot(): Snapshot {
         val source = rawSnapshot

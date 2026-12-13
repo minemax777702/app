@@ -99,6 +99,22 @@ class CloudSyncObservationTest {
         assertFalse(state.shouldSignal(saved))
         assertTrue(state.shouldSignal(changed))
     }
+    @Test fun accountCatalogCaptureAcknowledgesOnlyTheExportedLocalState() {
+        val state = CloudSyncObservation()
+        val remote = Snapshot(items = listOf(item("Milk")))
+        val base = com.mok.buylist.sync.ListWireManifest.fromSnapshot(remote)
+        val local = remote.copy(customProducts = listOf(com.mok.buylist.data.CustomProduct("local", "Молоко", updatedAt = 10)))
+        val next = base.withListData(local)
+        assertSame(base, next)
+        state.rememberRemote(1, next.snapshot(), next)
+        state.acknowledge(local)
+        assertFalse(state.shouldSignal(local))
+        assertEquals(remote, state.knownRemote()!!.snapshot)
+        val later = local.copy(customProducts = local.customProducts.map { it.copy(updatedAt = 11, name = "Молоко 1 л") })
+        assertTrue(state.shouldSignal(later))
+        assertEquals(remote, state.knownRemote()!!.snapshot)
+    }
+
 }
 
 class ListProtocolGuardTest {

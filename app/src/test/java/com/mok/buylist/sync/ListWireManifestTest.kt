@@ -88,4 +88,46 @@ class ListWireManifestTest {
         val wrong = rows.first().copy(identity = ListWireKey("items", "different"))
         assertTrue(runCatching { ListWireManifest.fromRows(listOf(wrong) + rows.drop(1), original.digest) }.isFailure)
     }
+
+    @Test fun listWriterPreservesLegacyCatalogBytesButNeverPublishesNewCatalogRows() {
+        val oldCard = com.mok.buylist.data.CustomProduct("old", "Старая карточка", updatedAt = 100)
+        val oldTomb = SyncTomb(TombKind.PRODUCT, "123", 100)
+        val legacy = source.copy(customProducts = listOf(oldCard), tombs = listOf(oldTomb))
+        val base = ListWireManifest.fromSnapshot(legacy)
+        val local = legacy.copy(
+            items = listOf(item.copy(quantity = 2, at = 200)),
+            customProducts = listOf(oldCard.copy(name = "Новое название", updatedAt = 200),
+                com.mok.buylist.data.CustomProduct("new", "Новый товар", updatedAt = 200)),
+            tombs = listOf(oldTomb, SyncTomb(TombKind.PRODUCT, "456", 200)))
+        val next = base.withListData(local)
+        val changes = base.changesTo(next)
+        assertEquals(listOf("items"), changes.map { it.identity.section })
+        assertEquals(legacy.customProducts, next.snapshot().customProducts)
+        assertEquals(legacy.tombs, next.snapshot().tombs)
+        assertEquals(source.receipts, next.snapshot().receipts)
+        assertEquals(source.receiptLinks, next.snapshot().receiptLinks)
+        assertEquals(next.rows, base.apply(changes, next.digest).rows)
+        assertSame(next, next.withListData(local))
+        // A newly created list never duplicates a card in the list transport.
+        val fresh = ListWireManifest.fromSnapshot(Snapshot()).withListData(local)
+        assertTrue(fresh.snapshot().customProducts.isEmpty())
+        assertTrue(fresh.snapshot().tombs.isEmpty())
+        assertEquals(local.items, fresh.snapshot().items)
+        // The portable snapshot is still self-contained.
+        val backup = ListWireManifest.fromSnapshot(local)
+        assertEquals(local.customProducts.map { it.id }.toSet(), backup.snapshot().customProducts.map { it.id }.toSet())
+    }
+
+    @Test fun listDeletionStillPropagatesWithoutTouchingCatalogTombstones() {
+        val productTomb = SyncTomb(TombKind.PRODUCT, "123", 100)
+        val base = ListWireManifest.fromSnapshot(source.copy(tombs = listOf(productTomb)))
+        val deleted = source.copy(items = emptyList(),
+            tombs = listOf(SyncTomb(TombKind.ITEM, item.key, 200)))
+        val next = base.withListData(deleted)
+        assertEquals(2, base.changesTo(next).size)
+        assertTrue(next.snapshot().items.isEmpty())
+        assertEquals(setOf(TombKind.PRODUCT, TombKind.ITEM), next.snapshot().tombs.map { it.kind }.toSet())
+        assertEquals(base.rows.filterKeys { it.section == "tombs" }.values.single(),
+            next.rows.filterKeys { it.section == "tombs" }.values.first { it in base.rows.values })
+    }
 }

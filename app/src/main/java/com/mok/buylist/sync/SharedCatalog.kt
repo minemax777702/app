@@ -19,7 +19,15 @@ internal object SharedCatalog {
         tombs = source.tombs.filter { it.kind == TombKind.PRODUCT },
     )
 
-    /** Cloud list payloads retain legacy catalog metadata but no branch-specific quotes or addresses. */
+    /** List-owned data only. Product deletion/redirect markers belong to the
+     * account catalog, not to the list. All fiscal records remain untouched. */
+    fun listOnly(source: Snapshot): Snapshot = source.copy(
+        products = emptyList(), productBarcodes = emptyList(), customProducts = emptyList(),
+        stores = emptyList(), customProductBarcodes = emptyList(), storeProducts = emptyList(),
+        tombs = source.tombs.filterNot { it.kind == TombKind.PRODUCT },
+    )
+
+    /** Compatibility normalization for old snapshots and local observation. */
     fun withoutOutletPrices(source: Snapshot): Snapshot = source.copy(products = only(source).products)
 
     fun merge(first: Snapshot, second: Snapshot): Snapshot =

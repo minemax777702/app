@@ -47,7 +47,9 @@ internal class CloudSyncObservation {
 
     private var observed: Snapshot? = null
 
-    /** Принимать только реально подтверждённый сервером снимок. */
+    /** Local signal boundary: the captured list rows have been confirmed by the
+     * server and catalog rows durably transferred to the account queue.
+     * This never changes the independently validated remote manifest. */
     @Synchronized
     fun acknowledge(snapshot: Snapshot) {
         val clean = com.mok.buylist.sync.SharedCatalog.withoutOutletPrices(snapshot)

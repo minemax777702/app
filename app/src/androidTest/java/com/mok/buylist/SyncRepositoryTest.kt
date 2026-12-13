@@ -968,4 +968,38 @@ class SyncRepositoryTest {
             assertEquals(listOf(row), reopened.captureOutletPrices(other, emptyList()).pending)
         } finally { names.forEach { context.deleteDatabase(it) } }
     }
+
+    @Test
+    fun listOnlyCommitKeepsCatalogInAccountBeforeAcknowledgingList() = runBlocking {
+        val account = java.util.UUID.randomUUID().toString()
+        val name = com.mok.buylist.data.AccountCatalogStore.databaseName(account)
+        val repo = ShoppingRepository(context, dbA, profileA, accountId = account)
+        val outbox = repo.listChangeOutbox(account, "list-only")
+        outbox.enable()
+        val oldCard = com.mok.buylist.data.CustomProduct("old-card", "Старая", updatedAt = 100)
+        val newCard = com.mok.buylist.data.CustomProduct("new-card", "Новая", updatedAt = 200)
+        val remote = Snapshot(customProducts = listOf(oldCard))
+        repo.applySharedCatalog(Snapshot(customProducts = listOf(newCard)))
+        repo.applyRemote(remote)
+        val captured = outbox.capture { repo.exportSyncSnapshot() }
+        val manifest = com.mok.buylist.sync.ListWireManifest.fromSnapshot(remote)
+        try {
+            val hub = com.mok.buylist.data.AccountCatalogStore(context)
+            hub.capture(account, listOf(captured.snapshot, remote))
+            val next = manifest.withListData(captured.snapshot)
+            assertEquals(remote.customProducts, next.snapshot().customProducts)
+            // A second offline edit after capture must not be acknowledged.
+            repo.applySharedCatalog(Snapshot(customProducts = listOf(newCard.copy(name = "Изменена", updatedAt = 300))))
+            outbox.acknowledge(1, captured.watermark)
+            val reopened = com.mok.buylist.data.AccountCatalogStore(context)
+            val recovered = reopened.capture(account, emptyList())
+            assertEquals(setOf("old-card", "new-card"), recovered.snapshot.customProducts.map { it.id }.toSet())
+            assertEquals("Новая", recovered.snapshot.customProducts.first { it.id == "new-card" }.name)
+            val pending = outbox.capture { repo.exportSyncSnapshot() }
+            assertTrue(pending.watermark > captured.watermark)
+            assertEquals("Изменена", pending.snapshot.customProducts.first { it.id == "new-card" }.name)
+            val final = reopened.capture(account, listOf(pending.snapshot))
+            assertEquals("Изменена", final.snapshot.customProducts.first { it.id == "new-card" }.name)
+        } finally { context.deleteDatabase(name) }
+    }
 }

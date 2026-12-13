@@ -83,6 +83,9 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     val job: Job) {
     // Доступ только под refreshMutex: подтверждение и проверка Room не гоняются.
     val syncObservation = CloudSyncObservation()
+    // Used only by the list synchronization path. This checkpoint is an
+    // optimization, never a substitute for the durable account transaction.
+    var capturedCatalog: Pair<Snapshot, Snapshot>? = null
     // Access only under refreshMutex. A rejected historical quote must not
     // permanently occupy the first page of the durable pending queue.
     var outletPendingOffset: Int = 0
@@ -1923,23 +1926,37 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             // Applying remote changes is transactional, but local edits may have
             // arrived since the first export. Publish the latest durable snapshot.
             val envelope = outbox.capture { cache.repository.exportSyncSnapshot() }
-            val outgoing = SyncMerge.merge(SharedCatalog.withoutOutletPrices(envelope.snapshot), remote)
-            if (outgoing == SyncMerge.merge(rawRemote, rawRemote)) {
+            val catalogSources = SharedCatalog.only(envelope.snapshot) to SharedCatalog.only(rawRemote)
+            if (cache.capturedCatalog != catalogSources) {
+                check(authenticated(cache.userId) && cache.job.isActive)
+                // A failed/cancelled hub write must leave the list outbox
+                // unacknowledged. Both local and older remote metadata enter
+                // the hub before a list-only commit can be confirmed.
+                accountCatalog.capture(cache.userId, listOf(catalogSources.first, catalogSources.second),
+                    cachedCatalogProtection(cache.userId), catalogRedirectCache.read(cache.userId))
+                check(authenticated(cache.userId) && cache.job.isActive)
+                cache.capturedCatalog = catalogSources
+            }
+            val outgoing = SyncMerge.merge(SharedCatalog.listOnly(envelope.snapshot), SharedCatalog.listOnly(remote))
+            val baseRows = checkNotNull(server.rows)
+            val nextRows = baseRows.withListData(outgoing)
+            if (nextRows === baseRows) {
                 check(authenticated(cache.userId) && cache.job.isActive)
                 outbox.acknowledge(revision, envelope.watermark)
-                cache.syncObservation.acknowledge(outgoing)
+                // Local observation includes catalog metadata; it has been
+                // transferred durably to the account queue, not to this list.
+                cache.syncObservation.acknowledge(envelope.snapshot)
                 return
             }
             markSyncChanges()
-            val nextRows = ListWireManifest.fromSnapshot(outgoing, checkNotNull(server.rows))
             val saved = commitListRows(cache, server, nextRows)
             if (saved) {
                 // A failed request or a closed workspace leaves the outbox pending.
                 // Only the exact exported watermark is acknowledged, not later edits.
                 check(authenticated(cache.userId) && cache.job.isActive)
-                cache.syncObservation.rememberRemote(revision + 1, outgoing, nextRows)
+                cache.syncObservation.rememberRemote(revision + 1, nextRows.snapshot(), nextRows)
                 outbox.acknowledge(revision + 1, envelope.watermark)
-                cache.syncObservation.acknowledge(outgoing)
+                cache.syncObservation.acknowledge(envelope.snapshot)
                 return
             }
         }
