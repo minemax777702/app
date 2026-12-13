@@ -42,6 +42,19 @@ class CloudSyncObservationTest {
         assertEquals(11L, state.rememberRemote(11, remote).revision)
     }
 
+    @Test fun rollbackMustAdvancePastTheLastRowsRevisionEvenAfterForgettingBase() {
+        val state = CloudSyncObservation()
+        val snapshot = Snapshot(items = listOf(item("Milk")))
+        val rows = com.mok.buylist.sync.ListWireManifest.fromSnapshot(snapshot)
+        state.rememberRemote(10, snapshot, rows)
+        state.forgetRemote()
+        assertTrue(runCatching { state.requireLegacyRevision(10) }.isFailure)
+        assertTrue(runCatching { state.requireLegacyRevision(9) }.isFailure)
+        state.requireLegacyRevision(11)
+        state.rememberRemote(11, snapshot)
+        state.requireLegacyRevision(11)
+    }
+
     @Test fun ownRoomInvalidationAfterAcknowledgementDoesNotSignal() {
         val state = CloudSyncObservation()
         val snapshot = Snapshot(items = listOf(item("Milk")))

@@ -1690,7 +1690,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                             val snapshot = if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP))
                             // Откат V3 допускается только с полной серверной ревизией,
                             // которая не предшествует уже принятому состоянию.
-                            if (known?.rows != null) check(revision > known.revision)
+                            observation.requireLegacyRevision(revision)
                             protocol.confirmedLegacy(::persist)
                             return observation.rememberRemote(revision, snapshot)
                         }

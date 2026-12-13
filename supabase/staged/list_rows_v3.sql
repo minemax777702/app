@@ -177,7 +177,10 @@ BEGIN
     IF NOT buylist_private.is_admin() OR NOT buylist_private.list_access(p_list_id)
         THEN RAISE EXCEPTION 'Administrator and list access required' USING errcode='42501'; END IF;
     SELECT * INTO STRICT legacy FROM public.list_states WHERE list_id=p_list_id FOR UPDATE;
-    IF legacy.revision IS DISTINCT FROM p_expected_revision OR md5(legacy.payload) IS DISTINCT FROM p_legacy_digest
+    IF NOT buylist_private.is_admin() OR NOT buylist_private.list_access(p_list_id)
+        THEN RAISE EXCEPTION 'Administrator and list access required' USING errcode='42501'; END IF;
+    IF legacy.revision>=9223372036854775807 OR legacy.revision IS DISTINCT FROM p_expected_revision
+        OR md5(legacy.payload) IS DISTINCT FROM p_legacy_digest
         OR EXISTS(SELECT 1 FROM buylist_private.list_rows_state_v3 WHERE list_id=p_list_id AND active)
         THEN RAISE EXCEPTION 'Cutover base changed' USING errcode='40001'; END IF;
     INSERT INTO buylist_private.list_rows_state_v3(list_id,active,revision,digest)
@@ -202,8 +205,11 @@ BEGIN
     IF NOT buylist_private.is_admin() OR NOT buylist_private.list_access(p_list_id)
         THEN RAISE EXCEPTION 'Administrator and list access required' USING errcode='42501'; END IF;
     SELECT revision INTO STRICT rev FROM public.list_states WHERE list_id=p_list_id FOR UPDATE;
+    IF NOT buylist_private.is_admin() OR NOT buylist_private.list_access(p_list_id)
+        THEN RAISE EXCEPTION 'Administrator and list access required' USING errcode='42501'; END IF;
     SELECT * INTO state FROM buylist_private.list_rows_state_v3 WHERE list_id=p_list_id AND active;
-    IF NOT FOUND OR rev<>state.revision OR rev IS DISTINCT FROM p_expected_revision OR state.digest IS DISTINCT FROM p_digest
+    IF NOT FOUND OR rev>=9223372036854775807 OR rev<>state.revision
+        OR rev IS DISTINCT FROM p_expected_revision OR state.digest IS DISTINCT FROM p_digest
         THEN RAISE EXCEPTION 'Rollback base changed' USING errcode='40001'; END IF;
     IF p_payload IS NULL OR octet_length(p_payload)>8388608
         THEN RAISE EXCEPTION 'Invalid rollback payload' USING errcode='22023'; END IF;

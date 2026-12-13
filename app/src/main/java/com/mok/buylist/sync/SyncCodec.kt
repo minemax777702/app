@@ -102,7 +102,7 @@ internal class ByteReader(private val data: ByteArray) {
 /** Двоичный формат сообщений. Сообщение сжимается deflate: названия в архиве и истории часто повторяются. */
 object SyncCodec {
     private const val VERSION = 15
-    private const val MAX_UNPACKED_BYTES = 16 * 1024 * 1024
+    internal const val MAX_UNPACKED_BYTES = 16 * 1024 * 1024
 
     fun encode(snapshot: Snapshot): ByteArray = deflate(write(snapshot))
 
@@ -110,10 +110,14 @@ object SyncCodec {
 
     internal fun encodeCurrent(snapshot: Snapshot): ByteArray = deflate(write(snapshot, VERSION))
 
-    internal fun decodeCurrent(bytes: ByteArray): Snapshot {
-        val data = inflate(bytes)
+    internal fun decodeCurrent(bytes: ByteArray): Snapshot = decodeCurrentMeasured(bytes, MAX_UNPACKED_BYTES).first
+
+    /** Позволяет ограничить суммарный распакованный размер нескольких строк. */
+    internal fun decodeCurrentMeasured(bytes: ByteArray, limit: Int): Pair<Snapshot, Int> {
+        require(limit in 0..MAX_UNPACKED_BYTES)
+        val data = inflate(bytes, limit)
         if (data.firstOrNull()?.toInt() != VERSION) throw SyncFormatException("копия сделана другой версией приложения")
-        return read(data)
+        return read(data) to data.size
     }
 
     private fun write(s: Snapshot, version: Int = if (s.receipts.isEmpty() && s.receiptLinks.isEmpty() && s.items.none { it.plannedStoreAt > 0 }) 14 else VERSION): ByteArray {
@@ -318,7 +322,7 @@ object SyncCodec {
         return out.toByteArray()
     }
 
-    private fun inflate(bytes: ByteArray): ByteArray {
+    private fun inflate(bytes: ByteArray, limit: Int = MAX_UNPACKED_BYTES): ByteArray {
         try {
             val out = ByteArrayOutputStream()
             InflaterInputStream(ByteArrayInputStream(bytes)).use { input ->
@@ -326,8 +330,8 @@ object SyncCodec {
                 while (true) {
                     val n = input.read(buffer)
                     if (n < 0) break
+                    if (n > limit - out.size()) throw SyncFormatException("слишком большое сообщение")
                     out.write(buffer, 0, n)
-                    if (out.size() > MAX_UNPACKED_BYTES) throw SyncFormatException("слишком большое сообщение")
                 }
             }
             return out.toByteArray()

@@ -49,6 +49,27 @@ class ListWireManifestTest {
         assertTrue(runCatching { ListWireManifest.verifiedForCutover(source.copy(items = listOf(item, item))) }.isFailure)
     }
 
+    @Test fun unchangedDecodedRowsAreReusedAcrossRepeatedReads() {
+        val first = ListWireManifest.fromSnapshot(source)
+        val next = ListWireManifest.fromSnapshot(source, first)
+        assertEquals(first.digest, next.digest)
+        assertTrue(first.changesTo(next).isEmpty())
+        assertSame(first.snapshot(), first.snapshot())
+        assertEquals(source, next.snapshot())
+        assertEquals(source, next.apply(emptyList(), next.digest).snapshot())
+    }
+
+    @Test fun malformedWireKeysAndInflationBudgetAreRejected() {
+        val original = ListWireManifest.fromSnapshot(source)
+        assertTrue(runCatching { original.apply(listOf(
+            ListWireChange(ListWireKey("unknown", "item"), null)), original.digest) }.isFailure)
+        assertTrue(runCatching { original.apply(listOf(
+            ListWireChange(ListWireKey("items", "я".repeat(1025)), null)), original.digest) }.isFailure)
+        val encoded = SyncCodec.encodeCurrent(source)
+        assertTrue(runCatching { SyncCodec.decodeCurrentMeasured(encoded, 8) }.isFailure)
+        assertEquals(source, SyncCodec.decodeCurrentMeasured(encoded, SyncCodec.MAX_UNPACKED_BYTES).first)
+    }
+
     @Test fun fullRowIdentityAndDigestAreValidated() {
         val original = ListWireManifest.fromSnapshot(source)
         val rows = original.rows.map { ListWireChange(it.key, it.value) }

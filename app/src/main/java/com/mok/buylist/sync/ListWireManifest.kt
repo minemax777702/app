@@ -39,43 +39,88 @@ private fun Snapshot.wireRecords(): List<Pair<ListWireKey, Snapshot>> = buildLis
 private fun hash(value: String): String = MessageDigest.getInstance("SHA-256")
     .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
-private fun decodeRow(key: ListWireKey, payload: String): Snapshot {
-    require(payload.length <= 8_388_608)
-    val decoded = SyncCodec.decodeCurrent(Base64.getDecoder().decode(payload))
-    require(decoded.wireRecords().singleOrNull()?.first == key) { "List row identity mismatch" }
-    return decoded
+private const val MAX_ROWS = 20_000
+private const val MAX_WIRE_BYTES = 16 * 1024 * 1024L
+private const val MAX_ROW_BYTES = 8 * 1024 * 1024
+private val sections = setOf("users", "items", "history", "hidden", "archives", "tombs",
+    "products", "product_barcodes", "custom_products", "stores", "custom_barcodes",
+    "store_products", "receipts", "receipt_links")
+
+private data class DecodedListRow(val snapshot: Snapshot, val unpackedBytes: Int)
+
+private fun validateKey(key: ListWireKey) {
+    require(key.section in sections && key.key.toByteArray(Charsets.UTF_8).size in 1..2048) {
+        "Invalid list row identity"
+    }
 }
 
-internal class ListWireManifest private constructor(val rows: Map<ListWireKey, String>) {
-    val digest: String by lazy {
-        hash(rows.entries.map { (key, payload) -> hash(key.section) + hash(key.key) + hash(payload) }.sorted().joinToString(""))
+private fun validateRows(rows: Map<ListWireKey, String>) {
+    require(rows.size <= MAX_ROWS) { "Too many list rows" }
+    var bytes = 0L
+    for ((key, payload) in rows) {
+        validateKey(key)
+        require(payload.length in 4..MAX_ROW_BYTES && payload.length % 4 == 0) { "Invalid list row size" }
+        bytes += key.section.length + key.key.toByteArray(Charsets.UTF_8).size + payload.length + 64L
+        require(bytes <= MAX_WIRE_BYTES) { "List row storage limit exceeded" }
     }
+}
+
+private fun decodeRow(key: ListWireKey, payload: String, remaining: Int): DecodedListRow {
+    val (decoded, size) = SyncCodec.decodeCurrentMeasured(Base64.getDecoder().decode(payload), remaining)
+    require(decoded.wireRecords().singleOrNull()?.first == key) { "List row identity mismatch" }
+    return DecodedListRow(decoded, size)
+}
+
+private fun wireDigest(rows: Map<ListWireKey, String>): String =
+    hash(rows.entries.map { (key, payload) -> hash(key.section) + hash(key.key) + hash(payload) }.sorted().joinToString(""))
+
+internal class ListWireManifest private constructor(val rows: Map<ListWireKey, String>,
+    private val decoded: Map<ListWireKey, DecodedListRow>) {
+    val digest: String by lazy { wireDigest(rows) }
 
     fun changesTo(next: ListWireManifest): List<ListWireChange> =
         rows.keys.filter { it !in next.rows }.map { ListWireChange(it, null) } +
             next.rows.entries.filter { (key, value) -> rows[key] != value }.map { ListWireChange(it.key, it.value) }
 
     fun apply(changes: List<ListWireChange>, expectedDigest: String): ListWireManifest {
-        require(changes.map { it.identity }.distinct().size == changes.size) { "Duplicate list row changes" }
+        // Ответ feed может содержать удалённые и новые ключи одновременно.
+        require(changes.size <= MAX_ROWS * 2 && changes.map { it.identity }.distinct().size == changes.size) {
+            "Too many or duplicate list row changes"
+        }
         val next = rows.toMutableMap()
         for (change in changes) {
+            validateKey(change.identity)
             if (change.payload == null) next.remove(change.identity)
-            else {
-                decodeRow(change.identity, change.payload)
-                next[change.identity] = change.payload
-            }
+            else next[change.identity] = change.payload
         }
-        return ListWireManifest(next.toMap()).also {
+        validateRows(next)
+        return withRows(next).also {
             require(it.digest == expectedDigest) { "List row digest mismatch" }
         }
+    }
+
+    /** Не распаковываем неизменённые записи при каждом инкрементальном чтении.
+     * Лимит распространяется на весь список, а не только на одну строку.
+     */
+    private fun withRows(next: Map<ListWireKey, String>): ListWireManifest {
+        validateRows(next)
+        val records = decoded.filter { (key, _) -> next[key] == rows[key] }.toMutableMap()
+        var remaining = SyncCodec.MAX_UNPACKED_BYTES - records.values.sumOf { it.unpackedBytes }
+        for ((key, payload) in next) {
+            if (key in records) continue
+            val record = decodeRow(key, payload, remaining)
+            records[key] = record
+            remaining -= record.unpackedBytes
+        }
+        return ListWireManifest(next.toMap(), records.toMap())
     }
 
     /** Original decoded rows, without LWW normalization. Used for lossless
      * cutover/rollback verification rather than ordinary conflict resolution.
      */
-    private fun rawSnapshot(): Snapshot {
-        val records = rows.entries.map { (key, payload) -> decodeRow(key, payload) }
-        return Snapshot(
+    private val rawSnapshot: Snapshot by lazy {
+        val records = rows.keys.map { decoded.getValue(it).snapshot }
+        Snapshot(
             users = records.flatMap { it.users }, items = records.flatMap { it.items },
             history = records.flatMap { it.history }, hidden = records.flatMap { it.hidden },
             archives = records.flatMap { it.archives }, tombs = records.flatMap { it.tombs },
@@ -87,10 +132,12 @@ internal class ListWireManifest private constructor(val rows: Map<ListWireKey, S
         )
     }
 
-    fun snapshot(): Snapshot = rawSnapshot().let { SyncMerge.merge(it, it) }
+    private val canonicalSnapshot: Snapshot by lazy { SyncMerge.merge(rawSnapshot, rawSnapshot) }
+
+    fun snapshot(): Snapshot = canonicalSnapshot
 
     fun verifiedLegacySnapshot(): Snapshot {
-        val source = rawSnapshot()
+        val source = rawSnapshot
         val canonical = snapshot()
         require(source.wireRecords().toMap() == canonical.wireRecords().toMap()) {
             "List rows require reconciliation before protocol conversion"
@@ -113,18 +160,19 @@ internal class ListWireManifest private constructor(val rows: Map<ListWireKey, S
 
         fun fromSnapshot(snapshot: Snapshot, previous: ListWireManifest? = null): ListWireManifest {
             val records = snapshot.wireRecords()
-            require(records.map { it.first }.distinct().size == records.size)
+            require(records.size <= MAX_ROWS && records.map { it.first }.distinct().size == records.size)
             val rows = records.associate { (key, record) ->
+                validateKey(key)
                 val old = previous?.rows?.get(key)
-                key to if (old != null && decodeRow(key, old) == record) old
+                key to if (old != null && previous?.decoded?.get(key)?.snapshot == record) old
                 else Base64.getEncoder().encodeToString(SyncCodec.encodeCurrent(record))
             }
-            return ListWireManifest(rows)
+            return (previous ?: ListWireManifest(emptyMap(), emptyMap())).withRows(rows)
         }
 
         fun fromRows(rows: List<ListWireChange>, expectedDigest: String): ListWireManifest {
-            require(rows.all { it.payload != null })
-            return ListWireManifest(emptyMap()).apply(rows, expectedDigest)
+            require(rows.size <= MAX_ROWS && rows.all { it.payload != null })
+            return ListWireManifest(emptyMap(), emptyMap()).apply(rows, expectedDigest)
         }
     }
 }
