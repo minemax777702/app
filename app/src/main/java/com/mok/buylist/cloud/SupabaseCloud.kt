@@ -86,6 +86,9 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     // Used only by the list synchronization path. This checkpoint is an
     // optimization, never a substitute for the durable account transaction.
     var capturedCatalog: Pair<Snapshot, Snapshot>? = null
+    // A previously displayed workspace can still have cancelling UI operations.
+    // Never compact its catalog in this process.
+    @Volatile var wasPublished = false
     // Access only under refreshMutex. A rejected historical quote must not
     // permanently occupy the first page of the durable pending queue.
     var outletPendingOffset: Int = 0
@@ -762,6 +765,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private var accountOutletCursor: Pair<String, Int>? = null
     private val signals = Channel<Unit>(Channel.CONFLATED)
     private val caches = mutableMapOf<String, CloudWorkspace>()
+    private val publishedNamespaces = mutableSetOf<String>()
     private val _directory = MutableStateFlow(CloudDirectory())
     val directory = _directory.asStateFlow()
     private val _workspace = MutableStateFlow<CloudWorkspace?>(null)
@@ -793,8 +797,16 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             "Нет соединения" else "Не удалось загрузить облако"
     }
 
-    private suspend fun publishWorkspace(value: CloudWorkspace?) = withContext(Dispatchers.Main.immediate) {
-        _workspace.value = value
+    private suspend fun publishWorkspace(value: CloudWorkspace?) {
+        if (value != null) {
+            // All callers hold the workspace mutex. Rehydrate before exposing
+            // the list to Compose or the widget, even with no connection.
+            reconcileLocalCatalogs(value.userId, value)
+            if (_workspace.value !== value) value.repository.exportSnapshot()
+            value.wasPublished = true
+            publishedNamespaces.add(value.namespace)
+        }
+        withContext(Dispatchers.Main.immediate) { _workspace.value = value }
     }
 
     init {
@@ -1352,7 +1364,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             }
             if (selected != null) {
                 val next = open(me, selected, cachedOnly = true)
-                mergeLocalCatalogs(me.id)
                 publishWorkspace(next)
                 prefs.edit().putString("selected_$uid", selected.id).apply()
                 _status.value = "Офлайн"
@@ -1457,8 +1468,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                     catch (e: Exception) { reportFailure("local cache", e) }
                 }
             }
-            mergeLocalCatalogs(uid)
-            if (_workspace.value !== nextWorkspace) publishWorkspace(nextWorkspace)
+            publishWorkspace(nextWorkspace)
             caches.values.toList()
         }
         updateWidget()
@@ -1552,11 +1562,13 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             repository.listChangeOutbox(me.id, list.id).enable()
             val protection = cachedCatalogProtection(me.id)
             val redirects = catalogRedirectCache.read(me.id)
-            val metadata = accountCatalog.merge(me.id, listOf(repository.exportSharedCatalog()), protection, redirects)
-            repository.applyProtectedSharedCatalog(metadata, protection, serverRedirects = redirects)
-            // Pull before making a new list editable. Never treat a missing remote row as an empty list.
+            accountCatalog.merge(me.id, listOf(repository.exportSharedCatalog()), protection, redirects)
+            value.wasPublished = namespace in publishedNamespaces
+            // Cold replicas need not contain the full catalog. Publication
+            // rehydrates the chosen list before any UI operation can use it.
             if (!cachedOnly) sync(value)
-            repository.exportSnapshot() // Advance the clock before permitting any local edit.
+            repository.prepareReceipts()
+            repository.exportSyncSnapshot() // Advance the clock before permitting any local edit.
             repository.saveProfile(me.name)
             caches[namespace] = value
             cacheScope.launch {
@@ -1587,9 +1599,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val me = requireNotNull(_directory.value.me)
             val list = _directory.value.accessibleLists.single { it.id == listId }
             val next = open(me, list, cachedOnly = true)
-            mergeLocalCatalogs(me.id)
-            check(prefs.edit().putString("selected_${me.id}", list.id).commit())
             publishWorkspace(next)
+            check(prefs.edit().putString("selected_${me.id}", list.id).commit())
         }
         signal()
         updateWidget()
@@ -1599,17 +1610,21 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     }
 
     /**
-     * Room remains usable offline. Merge only the catalog across already-open
-     * account replicas when switching lists; list-specific rows stay untouched.
+     * Commit metadata to the account before compacting cold workspaces.
+     * Only the selected workspace receives a complete materialization.
+     * Previously displayed workspaces are left intact until a cold start.
      * Called with the workspace mutex held.
      */
-    private suspend fun mergeLocalCatalogs(uid: String) {
+    private suspend fun reconcileLocalCatalogs(uid: String, selected: CloudWorkspace) {
+        check(selected.userId == uid && selected.job.isActive)
         val replicas = caches.values.filter { it.userId == uid && it.job.isActive }
         val protection = cachedCatalogProtection(uid)
         val redirects = catalogRedirectCache.read(uid)
         val catalog = accountCatalog.merge(uid, replicas.map { it.repository.exportSharedCatalog() }, protection, redirects)
+        selected.repository.applyProtectedSharedCatalog(catalog, protection, serverRedirects = redirects)
         for (cache in replicas) {
-            cache.repository.applyProtectedSharedCatalog(catalog, protection, serverRedirects = redirects)
+            if (cache !== selected && !cache.wasPublished)
+                cache.repository.compactInactiveCatalog(catalog)
         }
     }
 
@@ -1725,7 +1740,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             }
             for (cache in replicas) {
                 check(authenticated(uid))
-                if (cache.userId == uid && cache.job.isActive)
+                if (cache.userId == uid && cache.job.isActive && cache === _workspace.value)
                     cache.repository.applyProtectedSharedCatalog(merged, cardProtection, ::markSyncChanges,
                         serverRedirects = serverRedirects)
             }
@@ -1915,13 +1930,16 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val server = readListSnapshot(cache)
             val revision = server.revision
             val rawRemote = server.snapshot
-            val remote = SharedCatalog.withoutOutletPrices(rawRemote)
+            // Old server rows may still carry metadata. Persist it to the
+            // account below, not back into every individual list database.
+            val remote = SharedCatalog.listOnly(rawRemote)
             val local = SharedCatalog.withoutOutletPrices(cache.repository.exportSyncSnapshot())
             val merged = SyncMerge.merge(local, remote)
             if (merged != SyncMerge.merge(local, local)) {
                 check(authenticated(cache.userId) && cache.job.isActive)
                 markSyncChanges()
-                cache.repository.applyRemote(remote, preserveLocalOutletPrices = true)
+                cache.repository.applyRemote(remote, preserveLocalOutletPrices = true,
+                    refreshProjection = cache.wasPublished)
             }
             // Applying remote changes is transactional, but local edits may have
             // arrived since the first export. Publish the latest durable snapshot.

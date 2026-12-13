@@ -1855,6 +1855,19 @@ class ShoppingRepository(
         dao.upsertTombstones(delta.changed)
     }
 
+    /** Remove redundant cold-workspace rows only after the account transaction
+     * has committed. The comparison and deletion use the same local transaction:
+     * a newer local mutation cannot be discarded by an older account snapshot.
+     * Product tombstones, store identities, local quotes and list references stay.
+     */
+    internal suspend fun compactInactiveCatalog(durable: Snapshot) = db.withTransaction {
+        val source = buildSnapshot(importLegacyReceipts = false)
+        val compacted = inactiveCatalogProjection(source, durable, dao.getAllOutletPrices())
+            ?: return@withTransaction
+        writeCatalog(compacted, buildCatalogSnapshot())
+        cachedCatalogExport = null
+    }
+
     /** Catalog-only transaction: do not rewrite items, buyers, archives or receipts. */
     internal suspend fun applySharedCatalog(remote: Snapshot, onChange: () -> Unit = {}) =
         applyProtectedSharedCatalog(remote, com.mok.buylist.sync.CatalogCardProtection(), onChange)
@@ -1930,7 +1943,8 @@ class ShoppingRepository(
      * Сливает данные второго телефона с локальными и записывает результат. Слияние делается над свежим снимком
      * внутри транзакции, поэтому правки, сделанные пока шёл обмен, не теряются.
      */
-    suspend fun applyRemote(remote: Snapshot, preserveLocalOutletPrices: Boolean = false): SyncSummary {
+    suspend fun applyRemote(remote: Snapshot, preserveLocalOutletPrices: Boolean = false,
+        refreshProjection: Boolean = true): SyncSummary {
         val summary = db.withTransaction {
             val local = buildSnapshot()
             com.mok.buylist.sync.MutationClock.observe(local)
@@ -1938,7 +1952,7 @@ class ShoppingRepository(
             val merged = SyncMerge.merge(local, remote)
             val prepared = if (preserveLocalOutletPrices) merged.copy(products = SharedCatalog.withLocalPrices(SharedCatalog.only(merged), local).products) else merged
             write(prepared)
-            refreshArchitectureProjection()
+            if (refreshProjection) refreshArchitectureProjection()
             summarize(local, prepared)
         }
         // НЕ завершаем поход автоматически во время сетевого обмена.
