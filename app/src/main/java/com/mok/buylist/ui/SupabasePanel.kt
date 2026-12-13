@@ -283,9 +283,6 @@ internal fun SupabasePanel(
                         if(!busy) membersVisibility=if(index==0) "admin_only" else "all_members"
                     }
                 }
-                if (adminOnly && me.admin && row != null && directory.canOpen(row)) {
-                    Text("Синхронизация V3 · Ревизия ${row.revision}", color = p.textSecondary, style = UiTextStyles.body)
-                }
                 val listGroup=directory.groups.firstOrNull { it.id==group }
                 if(row!=null && listGroup!=null) {
                     val visibleMembers=directory.visibleMembers(listGroup,row.copy(membersVisibility=membersVisibility))
