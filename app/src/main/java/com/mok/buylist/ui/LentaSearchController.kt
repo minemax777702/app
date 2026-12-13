@@ -74,10 +74,12 @@ internal class LentaSearchController(
         val key = nameKeyOf(trimmed)
         val search = CatalogSearchQuery(trimmed)
         val aliases = if (onlineOnly || key.length < 2 || !search.needsBarcodeLookup) emptyMap() else saved.associate { it.id to barcodeAliases(it.id) }
-        val local = if (onlineOnly || key.length < 2) emptyList() else saved.filter {
-            search.matches(it.name, it.pack, aliases[it.id].orEmpty()) || it.id in serverMatchedSavedIds
-        }.sortedWith(compareBy<LentaProduct> { search.rank(it.name, it.pack, aliases[it.id].orEmpty()) }
-            .thenBy { nameKeyOf(it.name) }.thenBy { it.id })
+        val local = if (onlineOnly || key.length < 2) emptyList() else saved.mapNotNull { product ->
+            val codes = aliases[product.id].orEmpty()
+            if (!search.matches(product.name, product.pack, codes) && product.id !in serverMatchedSavedIds) null
+            else Triple(product, search.rank(product.name, product.pack, codes), nameKeyOf(product.name))
+        }.sortedWith(compareBy<Triple<LentaProduct, Int, String>> { it.second }
+            .thenBy { it.third }.thenBy { it.first.id }).map { it.first }
         if (!reset) {
             // Saved products and barcode aliases may change while paging.
             // Do not discard the current server cursor or cancel an in-flight request.

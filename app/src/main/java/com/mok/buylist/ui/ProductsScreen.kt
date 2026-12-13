@@ -75,7 +75,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val cloud = (context.applicationContext as com.mok.buylist.ShoppingApp).cloud
     val directory by cloud.directory.collectAsStateWithLifecycle()
     val signedIn by cloud.signedIn.collectAsStateWithLifecycle()
-    val calculationScope = signedIn to directory.me?.id
+    val calculationScope = Triple(viewModel, signedIn, directory.me?.id)
     val canExclude = signedIn && directory.me?.let { it.admin && it.active } == true
     fun canExcludeNow(): Boolean = cloud.signedIn.value && cloud.directory.value.me?.let { it.admin && it.active } == true
     val catalog = context.lentaCatalog
@@ -115,9 +115,12 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val rowsCalculation = catalogComputation(emptyList<LentaProduct>(), products, query, barcodeRows, resetKey = calculationScope) {
         val search = com.mok.buylist.data.CatalogSearchQuery(query)
         val index = com.mok.buylist.data.CatalogBarcodeIndex(emptyList(), products, emptyList(), barcodeRows)
-        products.filter { index.matches("lenta:${it.id}", search, it.name, it.pack) }
-            .sortedWith(compareBy<LentaProduct> { search.rank(it.name, it.pack, index.codes("lenta:${it.id}")) }
-                .thenBy { nameKeyOf(it.name) }.thenBy { it.id })
+        products.mapNotNull { product ->
+            val key = "lenta:${product.id}"
+            if (!index.matches(key, search, product.name, product.pack)) null
+            else Triple(product, search.rank(product.name, product.pack, index.codes(key)), nameKeyOf(product.name))
+        }.sortedWith(compareBy<Triple<LentaProduct, Int, String>> { it.second }
+            .thenBy { it.third }.thenBy { it.first.id }).map { it.first }
     }
     val rows by rowsCalculation
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
@@ -132,10 +135,13 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         }
     }
     val identities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
-    val localIndex = remember(customProducts, customBarcodeRows) {
+    val localIndexCalculation = catalogComputation(LocalProductSearchIndex(emptyList(), emptyList()),
+        customProducts, customBarcodeRows, resetKey = calculationScope) {
         LocalProductSearchIndex(customProducts, customBarcodeRows)
     }
-    val ownRowsCalculation = catalogComputation(emptyList<com.mok.buylist.data.CustomProduct>(), localIndex, query, resetKey = calculationScope) {
+    val localIndex by localIndexCalculation
+    val ownRowsCalculation = catalogComputation(emptyList<com.mok.buylist.data.CustomProduct>(), localIndex, query,
+        resetKey = calculationScope, ready = localIndexCalculation.isReady) {
         localIndex.search(query, showAllWhenBlank = true).let { rows ->
             if (query.isBlank()) rows.sortedBy { nameKeyOf(it.name) } else rows
         }

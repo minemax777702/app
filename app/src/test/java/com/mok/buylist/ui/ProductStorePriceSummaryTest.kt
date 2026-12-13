@@ -254,4 +254,21 @@ class ProductStorePriceSummaryTest {
         assertEquals(10000L, displayShopPrice("custom:milk", rows)?.priceKopecks)
     }
 
+
+    @Test fun plannedStoreReusesComputedPricesWithoutChangingOtherOffers() {
+        val key = "custom:milk"
+        val index = ProductShopPriceIndex(stores + ShoppingStore("deleted", "Удалённый", updatedAt = 1, deleted = true),
+            listOf(StoreProduct("store-a", key, 100L)), emptyList(),
+            aliases = mapOf("store:old" to "store-a"))
+        val base = index.prices(key)
+        org.junit.Assert.assertSame(base, index.prices(key, "store-a"))
+        org.junit.Assert.assertSame(base, index.prices(key, "old"))
+        org.junit.Assert.assertSame(base, index.prices(key, "deleted"))
+        org.junit.Assert.assertSame(base, index.prices(key, "missing"))
+        val extended = index.prices(key, "store-b")
+        org.junit.Assert.assertSame(base.single(), extended.first { it.storeId == "store-a" })
+        assertNull(extended.first { it.storeId == "store-b" }.priceKopecks)
+        assertEquals(ProductShopPriceSource.UNKNOWN, extended.first { it.storeId == "store-b" }.source)
+        org.junit.Assert.assertSame(base, index.prices(key))
+    }
 }

@@ -96,9 +96,9 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     val priceIndex = if (session != null) searchPriceIndex(saved, barcodeRows, address) else null
     val localSavedMatch = remember(saved, barcodeRows, trimmed, onlineOnly) {
         val search = com.mok.buylist.data.CatalogSearchQuery(trimmed)
-        val index = com.mok.buylist.data.CatalogBarcodeIndex(emptyList(), saved, emptyList(), barcodeRows)
         !onlineOnly && trimmed.length >= 2 &&
-            saved.any { index.matches("lenta:${it.id}", search, it.name, it.pack) }
+            saved.any { search.matches(it.name, it.pack,
+                if (search.needsBarcodeLookup) catalog.barcodeAliases(it.id) else emptySet()) }
     }
     val otherLocalMatches = preferLocal && customResults.isNotEmpty()
     val resultRows = remember(state.local, state.online, magnit.products, address, sort, customResults, trimmed, priceIndex, groupByOrigin) {
@@ -287,10 +287,13 @@ private fun searchPriceIndex(saved: List<LentaProduct>, barcodeRows: List<Stored
         }.collectAsStateWithLifecycle(emptyList())
         offers
     }
-    return remember(saved, barcodeRows, custom, customCodes, stores, links, redirects, address, magnitOffers) {
+    val calculation = catalogComputation(ProductShopPriceIndex(emptyList(), emptyList(), emptyList()),
+        saved, barcodeRows, custom, customCodes, stores, links, redirects, address, magnitOffers,
+        resetKey = Triple(repository, address, outlet)) {
         val aliases = sharedCatalogIdentities(saved, custom, barcodeRows, customCodes, redirects)
-        ProductShopPriceIndex(stores, links, emptyList(), aliases, saved, address, magnitOffers)
+        ProductShopPriceIndex(stores, links, emptyList(), aliases, saved, address, magnitOffers, custom)
     }
+    return calculation.value
 }
 
 @Composable
@@ -324,14 +327,24 @@ fun lentaPrice(product: LentaProduct): String = if (product.price.isBlank() || p
     "${product.price} ₽" + if (product.isWeighted == true) "/кг" else ""
 
 private val lentaImageLoads = Semaphore(4)
+// Bound decoded image memory to 8 MiB. Disk cache remains the source
+// after eviction. A scrolling row can reuse a bitmap without decoding again.
+private val productBitmapCache by lazy {
+    object : android.util.LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.allocationByteCount
+    }
+}
 
 @Composable
 fun LentaImage(url: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val bitmap by produceState<android.graphics.Bitmap?>(null, url) {
-        value = null
+    // Key by the actual URL so a recycled row never displays the old product.
+    val bitmap = key(url) {
+        val image by produceState<android.graphics.Bitmap?>(productBitmapCache.get(url), url) {
+        if (value != null || !url.startsWith("https://")) return@produceState
         value = withContext(Dispatchers.IO) {
             lentaImageLoads.withPermit {
+            productBitmapCache.get(url)?.let { return@withPermit it }
             runCatching {
                 currentCoroutineContext().ensureActive()
                 if (!url.startsWith("https://")) return@runCatching null
@@ -375,9 +388,12 @@ fun LentaImage(url: String, modifier: Modifier = Modifier) {
                 var sample = 1
                 while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
                 BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+                    ?.also { productBitmapCache.put(url, it) }
             }.onFailure { if (it is CancellationException) throw it }.getOrNull()
             }
         }
+        }
+        image
     }
     val p = LocalPalette.current
     Box(modifier.clip(RoundedCornerShape(12.dp)).background(p.field), contentAlignment = Alignment.Center) {

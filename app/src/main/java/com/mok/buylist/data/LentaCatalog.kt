@@ -61,9 +61,25 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
     }.onEach { _ready.value = true }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    fun barcodeAliases(id: Long): Set<String> =
-        activeCatalogCodes(products.value.firstOrNull { it.id == id }?.ean.orEmpty(),
-            barcodeRows.value.filter { it.productId == id }.map { CatalogCodeClaim(it.code, it.updatedAt, it.deleted) })
+    private data class BarcodeSnapshot(
+        val products: List<LentaProduct>,
+        val rows: List<StoredProductBarcode>,
+        val index: CatalogBarcodeIndex,
+    )
+    private val barcodeIndexLock = Any()
+    private var barcodeSnapshot: BarcodeSnapshot? = null
+
+    /** One active-claim index per catalog emission, rather than a full
+     * barcode-table scan for each candidate or each visible image row. */
+    fun barcodeAliases(id: Long): Set<String> = synchronized(barcodeIndexLock) {
+        val currentProducts = products.value
+        val currentRows = barcodeRows.value
+        val previous = barcodeSnapshot
+        val current = if (previous != null && previous.products === currentProducts && previous.rows === currentRows) previous
+        else BarcodeSnapshot(currentProducts, currentRows,
+            CatalogBarcodeIndex(emptyList(), currentProducts, emptyList(), currentRows)).also { barcodeSnapshot = it }
+        current.index.codes("lenta:$id")
+    }
 
     fun matchesBarcode(product: LentaProduct, scanned: String): Boolean =
         barcodeAliases(product.id).any { com.mok.buylist.sync.barcodeMatches(it, scanned) }

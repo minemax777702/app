@@ -86,17 +86,23 @@ internal class ProductShopPriceIndex(
         .takeIf { rows -> rows.map { it.outletId }.distinct().size <= 1 }.orEmpty()
         .groupBy { canonical(it.productKey) }
 
-    // The index belongs to one immutable input snapshot. Cache only the common
-    // unplanned lookup; selected-store queries retain their distinct semantics.
+    // The index belongs to one immutable input snapshot. Resolve each
+    // product once, then add a planned store only when it is absent.
     private val priceCache = java.util.concurrent.ConcurrentHashMap<String, List<ProductShopPrice>>()
 
     fun prices(productKey: String, preferredStoreId: String? = null): List<ProductShopPrice> {
         val key = canonical(productKey)
-        if (preferredStoreId != null) return computePrices(key, preferredStoreId)
-        return priceCache.computeIfAbsent(key) { computePrices(it, null) }
+        val base = priceCache.computeIfAbsent(key) { computePrices(it) }
+        val selected = preferredStoreId?.let(::canonicalStore) ?: return base
+        if (base.any { it.storeId == selected }) return base
+        val lentaId = com.mok.buylist.data.lentaStoreId()
+        if (selected != lentaId && storesById[selected]?.deleted != false) return base
+        val placeholder = ProductShopPrice(selected, storesById[selected]?.name ?: "Лента", null)
+        return (base + placeholder).sortedWith(compareBy<ProductShopPrice> { it.priceKopecks == null }
+            .thenBy { it.priceKopecks ?: Long.MAX_VALUE }.thenBy { it.storeName.lowercase() })
     }
 
-    private fun computePrices(key: String, preferredStoreId: String?): List<ProductShopPrice> {
+    private fun computePrices(key: String): List<ProductShopPrice> {
         val linked = linksByKey[key].orEmpty().groupBy { canonicalStore(it.storeId) }
         val knownUnits = units[key].orEmpty()
         val conflictingUnits = knownUnits.size > 1
@@ -112,10 +118,7 @@ internal class ProductShopPriceIndex(
         val lentaId = com.mok.buylist.data.lentaStoreId()
         val currentPrice = latestLentaQuote(lenta, address, weighted)
         val catalogStore = if (lenta.isNotEmpty()) listOf(lentaId) else emptyList()
-        val planned = preferredStoreId?.let(::canonicalStore)?.takeIf { id ->
-            id == lentaId || storesById[id]?.deleted == false
-        }?.let { listOf(it) }.orEmpty()
-        return (linked.keys + paid.keys + catalogStore + planned).distinct().map { storeId ->
+        return (linked.keys + paid.keys + catalogStore).distinct().map { storeId ->
             val memberships = linked[storeId].orEmpty()
             val link = memberships.filter { it.priceKopecks != null }
                 .maxWithOrNull(compareBy<StoreProduct> { it.updatedAt }.thenBy { it.productKey })

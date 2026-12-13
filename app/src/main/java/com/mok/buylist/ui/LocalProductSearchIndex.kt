@@ -18,7 +18,10 @@ internal class LocalProductSearchIndex(
         val search = CatalogSearchQuery(query)
         if (search.text.isEmpty()) return if (showAllWhenBlank) active else emptyList()
         if (search.text.length < minLength) return emptyList()
-        return active.filter { index.matches(customKey(it.id), search, it.name) }
-            .sortedBy { search.rank(it.name, codes = index.codes(customKey(it.id))) }
+        return active.mapNotNull { product ->
+            val key = customKey(product.id)
+            if (!index.matches(key, search, product.name)) null
+            else product to search.rank(product.name, codes = index.codes(key))
+        }.sortedBy { it.second }.map { it.first }
     }
 }
