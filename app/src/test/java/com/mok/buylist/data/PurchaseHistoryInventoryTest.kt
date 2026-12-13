@@ -33,6 +33,15 @@ class PurchaseHistoryInventoryTest {
         assertEquals(2, inventory.purchases.size)
     }
 
+    @Test fun duplicateReceiptLinksAndMissingReceiptsAreReported() {
+        val missing = StoredReceiptLink("missing", 0, event.id, 100)
+        val inventory = purchaseHistoryInventory(listOf(archive), listOf(receipt, receipt),
+            listOf(link, link, missing))
+        assertTrue("receipt:${receipt.key}:duplicate-key" in inventory.issues)
+        assertTrue("link:${receipt.key}:0:duplicate-row" in inventory.issues)
+        assertTrue("link:missing:0:missing-receipt" in inventory.issues)
+    }
+
     @Test fun changedPaidAmountIsDetectedWithoutChangingFiscalPayload() {
         val changed = archive.copy(purchaseEvents = encodePurchaseEvent(event.copy(unitPrice = 120)))
         val inventory = purchaseHistoryInventory(listOf(changed), listOf(receipt), listOf(link))

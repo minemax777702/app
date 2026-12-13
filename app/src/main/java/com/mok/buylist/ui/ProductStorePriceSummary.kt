@@ -74,13 +74,13 @@ internal class ProductShopPriceIndex(
     private fun canonicalStore(id: String) = aliases["store:$id"]?.removePrefix("store:") ?: id
     private val storesById = stores.distinctBy { it.id }.associateBy { it.id }
     private fun isAvailable(storeId: String) = storesById[storeId]?.deleted != true
-    private val linksByKey = links.asSequence().filter { !it.deleted && isAvailable(it.storeId) }.groupBy { canonical(it.productKey) }
+    private val linksByKey = links.asSequence().filter { !it.deleted && isAvailable(canonicalStore(it.storeId)) }.groupBy { canonical(it.productKey) }
     private val purchasesByKey = purchases.asSequence()
         .filter { it.storeId.isNotBlank() && isAvailable(canonicalStore(it.storeId)) }.groupBy { canonical(it.productKey) }
-    private val lentaByKey = catalog.distinctBy { canonical("lenta:${it.id}") }.associateBy { canonical("lenta:${it.id}") }
+    private val lentaByKey = catalog.groupBy { canonical("lenta:${it.id}") }
     private val units = (catalog.mapNotNull { product -> product.isWeighted?.let { canonical("lenta:${product.id}") to it } } +
         customProducts.filterNot { it.deleted }.map { canonical("custom:${it.id}") to it.isWeighted })
-        .groupBy({ it.first }, { it.second }).mapValues { (_, values) -> values.distinct().singleOrNull() }
+        .groupBy({ it.first }, { it.second }).mapValues { (_, values) -> values.toSet() }
     // Callers supply one selected outlet; fail closed if a mixed batch arrives.
     private val magnitByKey = magnitOffers.filter { it.provider == "magnit" }
         .takeIf { rows -> rows.map { it.outletId }.distinct().size <= 1 }.orEmpty()
@@ -88,18 +88,22 @@ internal class ProductShopPriceIndex(
 
     fun prices(productKey: String, preferredStoreId: String? = null): List<ProductShopPrice> {
         val key = canonical(productKey)
-        val linked = linksByKey[key].orEmpty().groupBy { it.storeId }
-        val weighted = units[key]
+        val linked = linksByKey[key].orEmpty().groupBy { canonicalStore(it.storeId) }
+        val knownUnits = units[key].orEmpty()
+        val conflictingUnits = knownUnits.size > 1
+        val weighted = knownUnits.singleOrNull()
         val paid = purchasesByKey[key].orEmpty().groupBy { canonicalStore(it.storeId) }
             .mapValues { (_, rows) ->
                 rows.filter { it.unitPrice?.let { price -> price >= 0 } == true &&
                     (weighted == null || (it.weightGrams != null) == weighted) }
                     .maxWithOrNull(compareBy<ExpensePurchase> { it.at }.thenBy { it.id })?.unitPrice
             }
-        val lenta = lentaByKey[key]
+        val lenta = lentaByKey[key].orEmpty()
         val lentaId = com.mok.buylist.data.lentaStoreId()
-        val currentPrice = lentaStoreQuote(lenta, address, weighted)
-        val catalogStore = if (lenta != null) listOf(lentaId) else emptyList()
+        val currentPrice = lenta.asSequence().mapNotNull { lentaStoreQuote(it, address, weighted) }
+            .maxWithOrNull(compareBy<StoreQuote> { it.at ?: 0L }.thenBy { it.outletId.orEmpty() }
+                .thenBy { it.priceKopecks }.thenBy { it.priceType })
+        val catalogStore = if (lenta.isNotEmpty()) listOf(lentaId) else emptyList()
         val planned = preferredStoreId?.let(::canonicalStore)?.takeIf { id ->
             id == lentaId || storesById[id]?.deleted == false
         }?.let { listOf(it) }.orEmpty()
@@ -115,7 +119,8 @@ internal class ProductShopPriceIndex(
             val storefront = if (isMagnit) outletStoreQuote(magnit, weighted) else currentPrice.takeIf { storeId == lentaId }
             val saved = savedStoreQuote(link)
             val historical = paid[storeId]?.let { StoreQuote(it, StoreQuoteOrigin.PURCHASE) }
-            val quote = chooseStoreQuote(isMagnit, saved, storefront, historical)
+            // Несовместимые единицы не дают достоверной цены по объединённому ключу.
+            val quote = if (conflictingUnits) null else chooseStoreQuote(isMagnit, saved, storefront, historical)
             val source = when (quote?.origin) {
                 StoreQuoteOrigin.SAVED -> when {
                     storeId == lentaId -> ProductShopPriceSource.LENTA_OVERRIDE

@@ -19,13 +19,8 @@ internal data class PurchaseHistoryInventory(
     val issues: Set<String>,
 )
 
-private fun PurchaseEvent.paidAmount(): Long? {
-    val price = unitPrice ?: return null
-    if (price < 0 || quantity !in 1..999) return null
-    return if (weightGrams != null) {
-        if (quantity != 1) null else priceForWeight(price, weightGrams)
-    } else runCatching { Math.multiplyExact(price, quantity.toLong()) }.getOrNull()
-}
+private fun PurchaseEvent.paidAmount(): Long? =
+    lineAmountKopecks(unitPrice, quantity, weightGrams)
 
 /** Compare fiscal receipts against their own linked purchases, not the entire trip total.
  * Detached receipts and cleared links are retained but are not active reservations.
@@ -68,6 +63,12 @@ internal fun purchaseHistoryInventory(
     val byEvent = purchases.groupBy { it.event.id }
     byEvent.filterValues { it.size > 1 }.keys.forEach { issues.add("purchase:$it:duplicate-event-id") }
     val digests = sortedMapOf<String, String>()
+    receipts.groupBy { it.key }.filterValues { it.size > 1 }.keys.forEach {
+        issues.add("receipt:$it:duplicate-key")
+    }
+    links.groupBy { it.receiptKey to it.lineIndex }.filterValues { it.size > 1 }.keys.forEach { (key, index) ->
+        issues.add("link:$key:$index:duplicate-row")
+    }
     val activeReceipts = receipts.filterNot { it.deleted }.associateBy { it.key }
     val documents = mutableMapOf<String, ReceiptDocument>()
     for (row in receipts.sortedBy { it.key }) {
@@ -83,11 +84,18 @@ internal fun purchaseHistoryInventory(
         documents[row.key] = document
     }
     val reserved = mutableMapOf<String, String>()
+    val fiscalOwners = documents.flatMap { (key, document) ->
+        receiptLines(document).indices.map { receiptEntryId(document, it) to (key to it) }
+    }.toMap()
     val validLines = mutableSetOf<Pair<String, Int>>()
     for (link in links.sortedWith(compareBy<StoredReceiptLink> { it.receiptKey }.thenBy { it.lineIndex })) {
         if (link.ids.isEmpty()) continue
-        val row = activeReceipts[link.receiptKey] ?: continue
         val key = "${link.receiptKey}:${link.lineIndex}"
+        val row = activeReceipts[link.receiptKey]
+        if (row == null) {
+            if (link.receiptKey !in digests) issues.add("link:$key:missing-receipt")
+            continue
+        }
         val line = documents[row.key]?.let(::receiptLines)?.getOrNull(link.lineIndex)
         if (line == null) {
             issues.add("link:$key:missing-fiscal-line")
@@ -96,6 +104,11 @@ internal fun purchaseHistoryInventory(
         val events = link.ids.mapNotNull { id ->
             val owner = reserved.putIfAbsent(id, key)
             if (owner != null && owner != key) issues.add("purchase:$id:multiple-receipt-links")
+            val fiscalOwner = fiscalOwners[id]
+            if (fiscalOwner != null && fiscalOwner != (row.key to link.lineIndex)) {
+                issues.add("link:$key:foreign-fiscal-event")
+                return@mapNotNull null
+            }
             val purchase = byEvent[id]?.singleOrNull()
             if (purchase == null || purchase.archiveUid != row.archiveUid) {
                 issues.add("link:$key:missing-or-foreign-purchase")

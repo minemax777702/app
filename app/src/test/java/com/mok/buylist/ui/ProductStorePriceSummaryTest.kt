@@ -41,6 +41,40 @@ class ProductStorePriceSummaryTest {
             address = "address", magnitOffers = mixed).first { it.storeId == magnit }.priceKopecks)
     }
 
+    @Test fun incompatibleAliasUnitsDoNotProduceComparablePrices() {
+        val product = com.mok.buylist.data.LentaProduct(100L, "Апельсины", "", "",
+            "134.99", "card", "", "address", channel = "locc", isWeighted = true)
+        val custom = com.mok.buylist.data.CustomProduct("piece", "Апельсины", updatedAt = 1, isWeighted = false)
+        val rows = productShopPrices("lenta:100", stores,
+            listOf(StoreProduct("store-a", "custom:piece", 10000L)),
+            listOf(receipt("lenta:100", "store-b", 12000L, 10).copy(weightGrams = 500)),
+            aliases = mapOf("custom:piece" to "lenta:100"), catalog = listOf(product),
+            address = "address", customProducts = listOf(custom))
+        assertEquals(3, rows.size)
+        assertEquals(true, rows.all { it.priceKopecks == null })
+    }
+
+    @Test fun currentAddressAndNewestQuoteWinAcrossCatalogAliases() {
+        val first = com.mok.buylist.data.LentaProduct(100L, "Молоко", "", "",
+            "90.00", "card", "", "other", channel = "locc", fetchedAt = 300, isWeighted = false)
+        val second = first.copy(id = 101, address = "address", price = "100.00", fetchedAt = 200)
+        val third = first.copy(id = 102, address = "address", price = "110.00", fetchedAt = 250)
+        val aliases = mapOf("lenta:101" to "lenta:100", "lenta:102" to "lenta:100")
+        val prices = productShopPrices("lenta:100", stores, emptyList(), emptyList(),
+            aliases, listOf(first, second, third), "address")
+        assertEquals(11000L, prices.single().priceKopecks)
+        assertEquals(250L, prices.single().catalogPriceAt)
+    }
+
+    @Test fun storeRedirectUsesTheActiveShopRatherThanDeletedSource() {
+        val deleted = stores.first().copy(deleted = true)
+        val rows = productShopPrices("custom:milk", listOf(deleted, stores.last()),
+            listOf(StoreProduct(deleted.id, "custom:milk", 12000L)), emptyList(),
+            aliases = mapOf("store:${deleted.id}" to "store:${stores.last().id}"))
+        assertEquals(stores.last().id, rows.single().storeId)
+        assertEquals(12000L, rows.single().priceKopecks)
+    }
+
     @Test fun weightedOrangeChartIncludesCurrentCatalogPriceWithoutChangingPurchase() {
         val lenta = com.mok.buylist.data.lentaStoreId()
         val zone = java.time.ZoneOffset.UTC

@@ -29,6 +29,13 @@ internal fun priceForWeight(price: Long, grams: Int): Long? = try {
         .divide(BigDecimal.valueOf(1000), 0, RoundingMode.HALF_UP).longValueExact()
 } catch (_: ArithmeticException) { null }
 
+/** Единый расчёт позиции для покупок, статистики и сверки миграций. */
+internal fun lineAmountKopecks(price: Long?, quantity: Int, weightGrams: Int?): Long? {
+    if (price == null || price < 0 || quantity !in 1..999) return null
+    if (weightGrams != null) return if (quantity == 1) priceForWeight(price, weightGrams) else null
+    return try { Math.multiplyExact(price, quantity.toLong()) } catch (_: ArithmeticException) { null }
+}
+
 internal data class PricedLine(val quantity: Int, val bought: Boolean, val unitPriceKopecks: Long?, val weightGrams: Int? = null)
 internal data class PartialAmount(val kopecks: Long, val known: Int, val unknown: Int)
 internal data class ShoppingTotals(val total: PartialAmount, val remaining: PartialAmount)
@@ -175,12 +182,7 @@ internal fun calculateShoppingTotals(lines: List<PricedLine>): ShoppingTotals {
         var known = 0
         var unknown = 0
         for (line in selected) {
-            val value = try {
-                val price = line.unitPriceKopecks
-                if (price == null || price < 0 || line.quantity !in 1..999) null
-                else if (line.weightGrams != null) priceForWeight(price, line.weightGrams)
-                else Math.multiplyExact(price, line.quantity.toLong())
-            } catch (_: ArithmeticException) { null }
+            val value = lineAmountKopecks(line.unitPriceKopecks, line.quantity, line.weightGrams)
             val next = try { value?.let { Math.addExact(sum, it) } } catch (_: ArithmeticException) { null }
             if (next == null) unknown++ else { sum = next; known++ }
         }

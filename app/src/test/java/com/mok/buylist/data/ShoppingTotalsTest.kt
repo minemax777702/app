@@ -98,6 +98,14 @@ class ShoppingTotalsTest {
         assertEquals(30_000, calculateShoppingTotals(listOf(first.copy(bought = true))).total.kopecks)
     }
 
+    @Test fun incompatibleQuantityAndWeightAreUnknownInEveryTotal() {
+        assertNull(lineAmountKopecks(3000, 2, 500))
+        assertEquals(1500L, lineAmountKopecks(3000, 1, 500))
+        assertEquals(6000L, lineAmountKopecks(3000, 2, null))
+        assertEquals(PartialAmount(0, 0, 1),
+            calculateShoppingTotals(listOf(PricedLine(2, true, 3000, 500))).total)
+    }
+
     @Test fun unknownAndZeroAreDifferent() {
         val result = calculateShoppingTotals(listOf(PricedLine(1, false, null), PricedLine(1, false, 0)))
         assertEquals(PartialAmount(0, 1, 1), result.total)
