@@ -135,6 +135,7 @@ interface ShoppingDao {
             WHERE newer.provider = observation.provider
               AND newer.outletId = observation.outletId
               AND newer.productKey = observation.productKey
+              AND newer.weighted = observation.weighted
               AND newer.observedAt > observation.observedAt
           )
         ORDER BY observation.productKey

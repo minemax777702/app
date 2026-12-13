@@ -71,11 +71,12 @@ class ShoppingRepository(
         val rows = (remote + confirmed).distinctBy { it.observationKey() }
         if (rows.isNotEmpty()) dao.upsertOutletPrices(rows.map { it.copy(synced = true) })
         val latest = rows.filter { it.provider == "lenta" }
-            .groupBy { it.outletId to it.productKey }
+            .groupBy { Triple(it.outletId, it.productKey, it.weighted) }
             .mapValues { (_, offers) -> offers.maxBy { it.observedAt } }
         for (product in dao.getLentaProducts()) {
             if (address.isBlank() || product.address != address || product.channel != "locc" || product.storeId <= 0) continue
-            val offer = latest[product.storeId.toString() to ("lenta:" + product.id)] ?: continue
+            val offer = latest[Triple(product.storeId.toString(), "lenta:" + product.id,
+                product.isWeighted ?: continue)] ?: continue
             if (offer.weighted == product.isWeighted && offer.observedAt > product.fetchedAt) {
                 dao.upsertLentaProduct(product.copy(priceKopecks = offer.priceKopecks, priceType = offer.priceType, fetchedAt = offer.observedAt))
             }
@@ -180,7 +181,6 @@ class ShoppingRepository(
         excludedEventId: String? = null): Long? = db.withTransaction {
         if (productKey.isBlank() || storeId.isBlank()) return@withTransaction null
         val stores = dao.getStores()
-        if (storeId != lentaStoreId() && stores.none { it.id == storeId && !it.deleted }) return@withTransaction null
         val lentaProducts = dao.getLentaProducts().map { it.toProduct() }
         val custom = dao.getCustomProducts()
         val links = dao.getStoreProducts()
@@ -190,29 +190,31 @@ class ShoppingRepository(
             links, standardStoreDirectory(stores, links))
         fun canonical(key: String) = aliases[key] ?: key
         val key = canonical(productKey)
-        val lentaProduct = lentaProducts.firstOrNull { canonical("lenta:${it.id}") == key }
-        val weighted = lentaProduct?.isWeighted ?: custom.firstOrNull {
-            !it.deleted && canonical(customKey(it.id)) == key
-        }?.isWeighted
-        val membership = links.filter { !it.deleted && it.storeId == storeId && canonical(it.productKey) == key }
+        val matchingLenta = lentaProducts.filter { canonical("lenta:${it.id}") == key }
+        val matchingCustom = custom.filter { !it.deleted && canonical(customKey(it.id)) == key }
+        val units = (matchingLenta.mapNotNull { it.isWeighted } + matchingCustom.map { it.isWeighted }).distinct()
+        if (units.size > 1) return@withTransaction null
+        val weighted = units.singleOrNull()
+        fun canonicalStore(id: String) = redirects["store:$id"]?.removePrefix("store:") ?: id
+        val targetStore = canonicalStore(storeId)
+        if (targetStore != lentaStoreId() && stores.none { it.id == targetStore && !it.deleted }) return@withTransaction null
+        val membership = links.filter { !it.deleted && canonicalStore(it.storeId) == targetStore && canonical(it.productKey) == key }
         val saved = savedStoreQuote(membership.filter { it.priceKopecks != null }
             .maxWithOrNull(compareBy<StoreProduct> { it.updatedAt }.thenBy { it.productKey }))
-        val isMagnit = stores.any { it.id == storeId && !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
+        val isMagnit = stores.any { it.id == targetStore && !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
         val outlet = when {
             isMagnit && membership.isNotEmpty() -> {
                 val selected = selectedMagnitOutlet()
-                val row = dao.getOutletPrices("magnit", selected)
-                    .filter { canonical(it.productKey) == key && (weighted == null || it.weighted == weighted) }
-                    .maxWithOrNull(compareBy<OutletPriceObservation> { it.observedAt }.thenBy { it.productKey })
-                outletStoreQuote(row, weighted)
+                latestCompatibleOutletQuote(dao.getOutletPrices("magnit", selected)
+                    .filter { canonical(it.productKey) == key }, "magnit", selected, weighted)
             }
-            storeId == lentaStoreId() -> lentaStoreQuote(lentaProduct, selectedLentaAddress(), weighted)
+            targetStore == lentaStoreId() -> latestLentaQuote(matchingLenta, selectedLentaAddress(), weighted)
             else -> null
         }
         chooseStoreQuote(isMagnit, saved, outlet, null)?.let { return@withTransaction it.priceKopecks }
         val receipts = dao.getBought().mapNotNull { decodePurchaseEvent(it.purchaseEvent) } +
             dao.getArchives().flatMap { archive -> archive.events.mapNotNull(::decodePurchaseEvent) }
-        lastStorePurchasePrice(receipts, productKey, storeId, aliases, excludedEventId, redirects, weighted)
+        lastStorePurchasePrice(receipts, productKey, targetStore, aliases, excludedEventId, redirects, weighted)
     }
 
     fun observeStoreProducts(): Flow<List<StoreProduct>> = dao.observeStoreProducts()
@@ -1193,20 +1195,26 @@ class ShoppingRepository(
         val outlet = selectedMagnitOutlet()
         val live = if (magnitSelected) latestOutletObservations(dao.getOutletPrices("magnit", outlet), "magnit", outlet)
             .groupBy { identities[it.productKey] ?: it.productKey } else emptyMap()
-        fun price(key: String) = live[identities[key] ?: key]?.maxByOrNull { it.observedAt }?.priceKopecks
-            ?: links[identities[key] ?: key].orEmpty().filter { it.priceKopecks != null }.maxByOrNull { it.updatedAt }?.priceKopecks
+        fun price(key: String, weighted: Boolean?): Long? {
+            val membership = links[identities[key] ?: key].orEmpty()
+            val quote = latestCompatibleOutletQuote(live[identities[key] ?: key].orEmpty(),
+                "magnit", outlet, weighted).takeIf { membership.isNotEmpty() }
+            val saved = savedStoreQuote(membership.filter { it.priceKopecks != null }
+                .maxWithOrNull(compareBy<StoreProduct> { it.updatedAt }.thenBy { it.productKey }))
+            return chooseStoreQuote(magnitSelected, saved, quote, null)?.priceKopecks
+        }
         fun linked(key: String) = (identities[key] ?: key) in links
         val rows = own.map { product ->
             val key = customKey(product.id)
             val codes = barcodeIndex.codes(key)
-            ReceiptCatalogOption(key, product.name, product.isWeighted, price(key), codes,
+            ReceiptCatalogOption(key, product.name, product.isWeighted, price(key, product.isWeighted), codes,
                 storeLinked = linked(key), official = magnitSelected && magnitArticleForProduct(key, redirects) != null)
         } + lenta.map { product ->
             val key = "lenta:" + product.id
             val codes = barcodeIndex.codes(key)
-            val offer = product.takeIf { lentaStoreId() in storeIds && address.isNotBlank() &&
-                it.address == address && it.channel == "locc" }?.price?.let(::parsePriceKopecks)
-            ReceiptCatalogOption(key, product.name, product.isWeighted, price(key) ?: offer, codes,
+            val offer = lentaStoreQuote(product, address, product.isWeighted)?.priceKopecks
+                .takeIf { lentaStoreId() in storeIds }
+            ReceiptCatalogOption(key, product.name, product.isWeighted, price(key, product.isWeighted) ?: offer, codes,
                 storeLinked = lentaStoreId() in storeIds || linked(key),
                 official = lentaStoreId() in storeIds || (magnitSelected && magnitArticleForProduct(key, redirects) != null), pack = product.pack)
         }

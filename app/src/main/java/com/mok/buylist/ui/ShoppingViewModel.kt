@@ -216,7 +216,8 @@ class ShoppingViewModel internal constructor(application: Application, private v
                 preferred?.priceKopecks
                     ?: customByKey[aliases[key] ?: key]?.estimatedPriceKopecks
                         ?.takeIf { preferred == null && planned[item.id] == null }
-            PricedLine(item.quantity, item.deleted, price, if (item.deleted) event?.weightGrams else item.weightGrams)
+            PricedLine(if (item.deleted) event?.quantity ?: item.quantity else item.quantity,
+                item.deleted, price, if (item.deleted) event?.weightGrams else item.weightGrams)
         }
         calculateShoppingTotals(lines)
     }.flowOn(Dispatchers.Default)

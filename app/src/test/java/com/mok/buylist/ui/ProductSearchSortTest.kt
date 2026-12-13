@@ -41,4 +41,14 @@ class ProductSearchSortTest {
         assertEquals("100,00 ₽/кг", mass.label())
         assertEquals("100,00 ₽/л", volume.label())
     }
+
+    @Test fun conflictingPackAndUnknownSaleUnitAreNotNormalized() {
+        assertNull(productMeasure("1 л", "Молоко 500 мл"))
+        assertNull(productMeasure("500 г", "Молоко 500 мл"))
+        assertEquals(0, productMeasure("1 л", "Молоко 1000 мл")!!.amount.compareTo(java.math.BigDecimal.ONE))
+        val product = com.mok.buylist.data.LentaProduct(42, "Молоко 500 мл", "", "", "100.00", "", "", "")
+        assertNull(ProductSearchRow.lenta(product, 10000).normalized)
+        assertEquals("200,00 ₽/л", ProductSearchRow.lenta(product.copy(isWeighted = false), 10000).normalized?.label())
+    }
+
 }

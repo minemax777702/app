@@ -8,6 +8,32 @@ internal enum class StoreQuoteOrigin { SAVED, OUTLET, PURCHASE }
 internal data class StoreQuote(val priceKopecks: Long, val origin: StoreQuoteOrigin,
     val at: Long? = null, val priceType: String = "", val outletId: String? = null)
 
+/** Resolve only compatible offers from a single provider/outlet. A mixed
+ * branch or conflicting unknown sale unit cannot authorize a price. */
+internal fun latestCompatibleOutletQuote(
+    rows: List<OutletPriceObservation>,
+    provider: String,
+    outletId: String,
+    weighted: Boolean?,
+): StoreQuote? {
+    if (outletId.isBlank()) return null
+    val candidates = rows.filter { it.provider == provider && it.outletId == outletId &&
+        it.priceKopecks >= 0 && (weighted == null || it.weighted == weighted) }
+    if (weighted == null && candidates.map { it.weighted }.distinct().size > 1) return null
+    return outletStoreQuote(candidates.maxWithOrNull(compareBy<OutletPriceObservation> { it.observedAt }
+        .thenBy { it.productKey }), weighted)
+}
+
+internal fun latestLentaQuote(products: List<LentaProduct>, address: String, weighted: Boolean?): StoreQuote? {
+    val candidates = products.filter { address.isNotBlank() && it.address == address && it.channel == "locc" }
+    if (weighted == null && candidates.map { it.isWeighted }.distinct().size > 1) return null
+    // Do not mix two branch IDs even if a stale address string is identical.
+    if (candidates.map { it.storeId }.filter { it > 0 }.distinct().size > 1) return null
+    return candidates.mapNotNull { lentaStoreQuote(it, address, weighted) }
+        .maxWithOrNull(compareBy<StoreQuote> { it.at ?: 0L }.thenBy { it.outletId.orEmpty() }
+            .thenBy { it.priceKopecks }.thenBy { it.priceType })
+}
+
 internal fun savedStoreQuote(link: StoreProduct?): StoreQuote? =
     link?.takeUnless { it.deleted }?.priceKopecks?.takeIf { it >= 0 }?.let {
         StoreQuote(it, StoreQuoteOrigin.SAVED, link.updatedAt.takeIf { at -> at > 0 })

@@ -33,12 +33,13 @@ internal fun magnitOutletObservation(product: MagnitProduct): OutletPriceObserva
     val price = product.priceKopecks?.takeIf { it in 0..1_000_000_000L } ?: return null
     if (!isMagnitStoreCode(product.outletId) || product.outletId.toLongOrNull() == 0L || product.observedAt <= 0L) return null
     return OutletPriceObservation("magnit", product.outletId, "custom:" + product.catalogId,
-        product.observedAt, price, product.isWeighted, "storefront")
+        product.observedAt, price, product.isWeighted,
+        if (product.oldPriceKopecks?.let { it > price } == true) "promotion" else "storefront")
 }
 
 internal fun latestOutletObservations(rows: List<OutletPriceObservation>, provider: String, outletId: String): List<OutletPriceObservation> =
     rows.filter { it.provider == provider && it.outletId == outletId }
-        .groupBy { it.productKey }.values.map { it.maxBy { row -> row.observedAt } }
+        .groupBy { it.productKey to it.weighted }.values.map { it.maxBy { row -> row.observedAt } }
 
 /** Price is not part of identity: the first stored server row wins. */
 internal data class OutletObservationKey(val provider: String, val outletId: String,

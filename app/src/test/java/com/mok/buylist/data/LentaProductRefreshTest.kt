@@ -51,4 +51,15 @@ class LentaProductRefreshTest {
         assertEquals("2406601005365", catalogBarcode("2406601005365"))
         assertNull(catalogBarcode("0000000000000"))
     }
+
+    @Test fun staleResponseCannotReplaceNewerOfferOrSaleUnit() {
+        val recent = old.copy(isWeighted = true, price = "189.99", fetchedAt = 30)
+        val stale = recent.copy(isWeighted = false, price = "99.99", fetchedAt = 20)
+        assertEquals(recent, mergeLentaDetails(recent, stale, updatePrice = true))
+        val newOutlet = recent.copy(address = "Новый адрес", storeId = 8, fetchedAt = 40, price = "")
+        val retained = mergeLentaDetails(recent, newOutlet, updatePrice = true)
+        assertEquals(recent.address, retained.address)
+        assertNull(lentaStoreQuote(retained, newOutlet.address, true))
+        assertEquals(18999L, lentaStoreQuote(retained, recent.address, true)?.priceKopecks)
+    }
 }

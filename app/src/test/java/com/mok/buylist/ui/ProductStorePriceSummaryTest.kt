@@ -247,4 +247,11 @@ class ProductStorePriceSummaryTest {
         assertEquals(200L, next.prices("custom:milk").single().priceKopecks)
         assertEquals(100L, base.single().priceKopecks)
     }
+
+    @Test fun unavailableSelectedStoreDoesNotFallBackToAnotherPrice() {
+        val rows = listOf(ProductShopPrice("store-a", "Лавка", 10000L))
+        assertNull(displayShopPrice("custom:milk", rows, "missing"))
+        assertEquals(10000L, displayShopPrice("custom:milk", rows)?.priceKopecks)
+    }
+
 }

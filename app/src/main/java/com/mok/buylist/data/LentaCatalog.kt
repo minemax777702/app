@@ -395,6 +395,8 @@ internal fun catalogBarcode(raw: String?): String? =
 /** Пустые поля ответа не затирают сведения, а цена сохраняет контекст своего магазина. */
 internal fun mergeLentaDetails(existing: LentaProduct, fresh: LentaProduct, updatePrice: Boolean): LentaProduct {
     require(existing.id == fresh.id)
+    val sameOutlet = existing.address == fresh.address && existing.storeId == fresh.storeId && existing.channel == fresh.channel
+    if (sameOutlet && fresh.fetchedAt > 0 && existing.fetchedAt > fresh.fetchedAt) return existing
     fun String.usableOr(old: String) = takeUnless { it.isBlank() || it == "null" } ?: old
     val metadata = existing.copy(
         name = fresh.name.usableOr(existing.name),
@@ -403,11 +405,13 @@ internal fun mergeLentaDetails(existing: LentaProduct, fresh: LentaProduct, upda
         ean = catalogBarcode(fresh.ean) ?: catalogBarcode(existing.ean).orEmpty(),
         isWeighted = fresh.isWeighted ?: existing.isWeighted,
     )
-    if (fresh.isWeighted != null && fresh.isWeighted != existing.isWeighted && (fresh.isWeighted == true || existing.isWeighted == true)) {
+    if (fresh.isWeighted != null && fresh.isWeighted != existing.isWeighted) {
         // Нельзя сохранять старую цену с новой единицей измерения.
         return metadata.copy(price = fresh.price, priceType = fresh.priceType,
             address = fresh.address, storeId = fresh.storeId, channel = fresh.channel, fetchedAt = fresh.fetchedAt)
     }
+    // Keep an old offer with its original branch and timestamp; do not
+    // relabel it as a quote for a new branch whose price is missing.
     if (!updatePrice || parsePriceKopecks(fresh.price) == null || (existing.isWeighted == true && fresh.isWeighted != true)) return metadata
     return metadata.copy(price = fresh.price, priceType = fresh.priceType,
         address = fresh.address, storeId = fresh.storeId, channel = fresh.channel, fetchedAt = fresh.fetchedAt)

@@ -62,18 +62,25 @@ internal fun plannedUnitPrice(
         else -> return null
     }
     val identity = aliases[key] ?: key
+    val weighted = item.weightGrams != null
+    val knownUnits = (products.filter { (aliases["lenta:${it.id}"] ?: "lenta:${it.id}") == identity }
+        .mapNotNull { it.isWeighted } + customProducts.filter { !it.deleted && (aliases[customKey(it.id)] ?: customKey(it.id)) == identity }
+        .map { it.isWeighted }).distinct()
+    if (knownUnits.any { it != weighted }) return null
+    val selected = item.plannedStoreId.takeIf { it.isNotBlank() }?.let { aliases["store:$it"]?.removePrefix("store:") ?: it }
     val storeOffer = storeProducts.asSequence()
+        .filter { selected == null || (aliases["store:${it.storeId}"]?.removePrefix("store:") ?: it.storeId) == selected }
         .filter { !it.deleted && it.priceKopecks != null && it.priceKopecks >= 0 }
         .filter { (aliases[it.productKey] ?: it.productKey) == identity }
         .mapNotNull { it.priceKopecks }
         .minOrNull()
-    val catalogOffer = products.asSequence()
-        .filter { (aliases["lenta:${it.id}"] ?: "lenta:${it.id}") == identity &&
-            address.isNotBlank() && it.address == address && it.channel == "locc" }
-        .mapNotNull { parsePriceKopecks(it.price) }
-        .minOrNull()
+    val catalogOffer = latestLentaQuote(products.filter {
+        (aliases["lenta:${it.id}"] ?: "lenta:${it.id}") == identity
+    }, address, knownUnits.singleOrNull())?.priceKopecks.takeIf { selected == null || selected == lentaStoreId() }
+    if (selected == lentaStoreId()) return storeOffer ?: catalogOffer
     val offers = listOfNotNull(storeOffer, catalogOffer)
     if (offers.isNotEmpty()) return offers.minOrNull()
+    if (selected != null) return null
     return customProducts.asSequence()
         .filter { !it.deleted && (aliases[customKey(it.id)] ?: customKey(it.id)) == identity }
         .mapNotNull { it.estimatedPriceKopecks?.takeIf { price -> price >= 0 } }
@@ -90,9 +97,14 @@ internal data class PurchaseEvent(
 )
 
 internal fun purchaseEvent(item: ShoppingItem, product: LentaProduct?, now: Long, buyer: String, priceOverride: Long? = null, impulsive: Boolean = false, storeId: String = ""): String {
-    val offer = product.takeIf { storeId.isBlank() || storeId == lentaStoreId() }
+    val compatible = product.takeIf { storeId.isBlank() || storeId == lentaStoreId() }
+        ?.takeIf { it.isWeighted == null || it.isWeighted == (item.weightGrams != null) }
+    val observed = compatible?.price?.let(::parsePriceKopecks)
+    // An override that differs from the storefront is not evidence of its
+    // card/regular/promotion condition. Preserve the paid amount independently.
+    val offer = compatible.takeIf { observed != null && (priceOverride == null || priceOverride == observed) }
     return encodePurchaseEvent(PurchaseEvent(UUID.randomUUID().toString(), item.productId.takeIf { it > 0 } ?: product?.id, item.name,
-        priceOverride ?: offer?.price?.let(::parsePriceKopecks), offer?.priceType.orEmpty(), item.quantity,
+        priceOverride ?: observed, offer?.priceType.orEmpty(), item.quantity,
         now, buyer, offer?.address.orEmpty(), offer?.channel.orEmpty(), offer?.fetchedAt ?: 0, impulsive,
         item.weightGrams, item.customProductId, storeId))
 }

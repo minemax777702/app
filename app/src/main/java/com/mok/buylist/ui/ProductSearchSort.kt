@@ -63,8 +63,13 @@ internal fun parsePackMeasure(text: String): PackMeasure? {
     return PackMeasure(normalized, dimension)
 }
 
-internal fun productMeasure(pack: String, name: String): PackMeasure? =
-    parsePackMeasure(pack) ?: parsePackMeasure(name)
+internal fun productMeasure(pack: String, name: String): PackMeasure? {
+    val explicit = parsePackMeasure(pack)
+    val title = parsePackMeasure(name)
+    if (explicit != null && title != null &&
+        (explicit.unit != title.unit || explicit.amount.compareTo(title.amount) != 0)) return null
+    return explicit ?: title
+}
 
 /** Фасовка не превращает штучный товар в развесной. */
 internal fun canEditPurchaseWeight(explicitWeight: Boolean?, pack: String, name: String): Boolean =
@@ -109,7 +114,11 @@ internal data class ProductSearchRow(
             magnit = product)
 
         fun lenta(product: LentaProduct, price: Long?): ProductSearchRow =
-            ProductSearchRow("lenta:" + product.id, price, unitPrice(price, if (product.isWeighted == true) PackMeasure(BigDecimal.ONE, MeasureUnit.MASS) else productMeasure(product.pack, product.name)), lenta = product)
+            ProductSearchRow("lenta:" + product.id, price, unitPrice(price, when (product.isWeighted) {
+                true -> PackMeasure(BigDecimal.ONE, MeasureUnit.MASS)
+                false -> productMeasure(product.pack, product.name)
+                null -> null
+            }), lenta = product)
     }
 }
 

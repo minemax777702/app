@@ -7,9 +7,9 @@ import com.mok.buylist.data.StoreQuote
 import com.mok.buylist.data.StoreQuoteOrigin
 import com.mok.buylist.data.chooseStoreQuote
 import com.mok.buylist.data.savedStoreQuote
-import com.mok.buylist.data.outletStoreQuote
-import com.mok.buylist.data.lentaStoreQuote
 import com.mok.buylist.data.catalogPriceCondition
+import com.mok.buylist.data.latestCompatibleOutletQuote
+import com.mok.buylist.data.latestLentaQuote
 
 /** Сохранённая цена магазина не означает, что пользователь ввёл её вручную. */
 internal enum class ProductShopPriceSource(val label: String) {
@@ -103,15 +103,14 @@ internal class ProductShopPriceIndex(
         val weighted = knownUnits.singleOrNull()
         val paid = purchasesByKey[key].orEmpty().groupBy { canonicalStore(it.storeId) }
             .mapValues { (_, rows) ->
-                rows.filter { it.unitPrice?.let { price -> price >= 0 } == true &&
+                val compatible = rows.filter { it.unitPrice?.let { price -> price >= 0 } == true &&
                     (weighted == null || (it.weightGrams != null) == weighted) }
-                    .maxWithOrNull(compareBy<ExpensePurchase> { it.at }.thenBy { it.id })?.unitPrice
+                if (weighted == null && compatible.map { it.weightGrams != null }.distinct().size > 1) null
+                else compatible.maxWithOrNull(compareBy<ExpensePurchase> { it.at }.thenBy { it.id })?.unitPrice
             }
         val lenta = lentaByKey[key].orEmpty()
         val lentaId = com.mok.buylist.data.lentaStoreId()
-        val currentPrice = lenta.asSequence().mapNotNull { lentaStoreQuote(it, address, weighted) }
-            .maxWithOrNull(compareBy<StoreQuote> { it.at ?: 0L }.thenBy { it.outletId.orEmpty() }
-                .thenBy { it.priceKopecks }.thenBy { it.priceType })
+        val currentPrice = latestLentaQuote(lenta, address, weighted)
         val catalogStore = if (lenta.isNotEmpty()) listOf(lentaId) else emptyList()
         val planned = preferredStoreId?.let(::canonicalStore)?.takeIf { id ->
             id == lentaId || storesById[id]?.deleted == false
@@ -122,10 +121,9 @@ internal class ProductShopPriceIndex(
                 .maxWithOrNull(compareBy<StoreProduct> { it.updatedAt }.thenBy { it.productKey })
             val isMagnit = storesById[storeId]?.nameKey == com.mok.buylist.data.nameKeyOf("Магнит")
             val magnit = magnitByKey[key].orEmpty()
-                .filter { weighted == null || it.weighted == weighted }
-                .maxWithOrNull(compareBy<com.mok.buylist.data.OutletPriceObservation> { it.observedAt }.thenBy { it.productKey })
-                .takeIf { isMagnit && memberships.isNotEmpty() }
-            val storefront = if (isMagnit) outletStoreQuote(magnit, weighted) else currentPrice.takeIf { storeId == lentaId }
+            val storefront = if (isMagnit && memberships.isNotEmpty()) {
+                latestCompatibleOutletQuote(magnit, "magnit", magnit.firstOrNull()?.outletId.orEmpty(), weighted)
+            } else currentPrice.takeIf { storeId == lentaId }
             val saved = savedStoreQuote(link)
             val historical = paid[storeId]?.let { StoreQuote(it, StoreQuoteOrigin.PURCHASE) }
             // Несовместимые единицы не дают достоверной цены по объединённому ключу.
@@ -161,4 +159,5 @@ internal fun highestShopPrice(prices: List<ProductShopPrice>): ProductShopPrice?
         ?: prices.singleOrNull()
 
 internal fun displayShopPrice(key: String, prices: List<ProductShopPrice>, preferredStoreId: String? = null): ProductShopPrice? =
-    prices.firstOrNull { it.storeId == preferredStoreId } ?: highestShopPrice(prices)
+    if (preferredStoreId != null) prices.firstOrNull { it.storeId == preferredStoreId }
+    else highestShopPrice(prices)

@@ -203,4 +203,29 @@ class ShoppingTotalsTest {
             emptyList(), emptyList()))
     }
 
+
+    @Test fun selectedStoreNeverBorrowsAnotherStorePriceOrPersonalEstimate() {
+        val item = ShoppingItem(name = "Молоко", customProductId = "own", plannedStoreId = "selected")
+        val own = listOf(CustomProduct("own", "Молоко", updatedAt = 1, estimatedPriceKopecks = 15000))
+        val offers = listOf(StoreProduct("other", "custom:own", 10000))
+        assertNull(plannedUnitPrice(item, emptyList(), "", own, offers))
+        assertEquals(20000L, plannedUnitPrice(item, emptyList(), "", own,
+            offers + StoreProduct("selected", "custom:own", 20000)))
+        assertNull(plannedUnitPrice(item.copy(weightGrams = 750), emptyList(), "", own,
+            offers + StoreProduct("selected", "custom:own", 20000)))
+    }
+
+    @Test fun paidOverrideDoesNotClaimDifferentCatalogCondition() {
+        val item = ShoppingItem(name = "Молоко", productId = 42)
+        val product = LentaProduct(42, "Молоко", "", "", "100.00", "card", "", "address",
+            channel = "locc", isWeighted = false)
+        val event = requireNotNull(decodePurchaseEvent(purchaseEvent(item, product, 100, "buyer",
+            priceOverride = 12000)))
+        assertEquals(12000L, event.unitPrice)
+        assertEquals("", event.priceType)
+        assertEquals("", event.address)
+        assertNull(decodePurchaseEvent(purchaseEvent(item.copy(weightGrams = 500), product,
+            100, "buyer"))?.unitPrice)
+    }
+
 }

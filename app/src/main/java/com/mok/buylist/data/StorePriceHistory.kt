@@ -19,7 +19,7 @@ internal fun lastStorePurchasePrice(
     if (storeId.isBlank()) return null
     val target = aliases[productKey] ?: productKey
     fun canonicalStore(id: String) = redirects["store:$id"]?.removePrefix("store:") ?: id
-    return events.asSequence()
+    val matches = events.asSequence()
         .filter {
             val legacyLenta = storeId == lentaStoreId() && it.storeId.isBlank() &&
                 it.productId != null && it.customProductId.isBlank()
@@ -35,7 +35,9 @@ internal fun lastStorePurchasePrice(
             }
             (aliases[key] ?: key) == target
         }
-        .maxWithOrNull(compareBy<PurchaseEvent> { it.boughtAt }
+        .toList()
+    if (expectedWeighted == null && matches.map { it.weightGrams != null }.distinct().size > 1) return null
+    return matches.maxWithOrNull(compareBy<PurchaseEvent> { it.boughtAt }
             .thenBy { it.revisedAt }.thenBy { it.id })
         ?.unitPrice
 }
