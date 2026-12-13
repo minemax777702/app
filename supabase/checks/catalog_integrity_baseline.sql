@@ -51,9 +51,23 @@ FROM (
     HAVING count(DISTINCT c.product_key) > 1
 ) conflicts;
 
-SELECT issue_type, count(*) AS issues
-FROM public.catalog_migration_issues
-GROUP BY issue_type ORDER BY issue_type;
+SELECT issue_type, disposition, count(*) AS issues
+FROM buylist_private.catalog_issue_disposition_v3
+GROUP BY issue_type, disposition ORDER BY issue_type, disposition;
+
+SELECT buylist_private.assert_catalog_integrity_v3();
+
+SELECT count(*) AS list_revision_or_digest_mismatches
+FROM public.shopping_lists l
+LEFT JOIN public.list_states s ON s.list_id=l.id
+LEFT JOIN buylist_private.list_rows_state_v3 v ON v.list_id=l.id
+WHERE s.list_id IS NULL OR NOT coalesce(v.active,false)
+    OR v.revision<>s.revision OR l.revision<>s.revision
+    OR v.digest<>buylist_private.list_rows_digest_v3(l.id);
+
+SELECT count(*) AS unvalidated_constraints
+FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace
+WHERE n.nspname IN ('public','catalog','buylist_private') AND NOT c.convalidated;
 
 SELECT nspname, nspowner::regrole AS owner
 FROM pg_namespace WHERE nspname IN ('catalog', 'buylist_private');

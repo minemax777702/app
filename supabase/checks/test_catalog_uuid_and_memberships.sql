@@ -120,4 +120,72 @@ BEGIN
     END IF;
 END;
 $$;
+
+-- A02: prove rejected inconsistent projections, quarantine, and safe replay.
+DO $$
+DECLARE
+    first_key text := 'custom:'||gen_random_uuid()::text;
+    second_key text := 'custom:'||gen_random_uuid()::text;
+    code_value text;
+    normalized text;
+    rev bigint;
+BEGIN
+    SELECT candidates.code INTO STRICT code_value FROM (
+        SELECT '290000000'||lpad(n::text,4,'0') AS code FROM generate_series(0,9999) n
+    ) candidates
+    WHERE buylist_private.valid_catalog_gtin(candidates.code)
+      AND NOT EXISTS(SELECT 1 FROM public.catalog_barcode_claims c WHERE c.gtin14=lpad(candidates.code,14,'0'))
+    ORDER BY candidates.code LIMIT 1;
+    normalized:=lpad(code_value,14,'0');
+    SELECT revision INTO STRICT rev FROM public.shared_catalog WHERE id=1 AND payload='rows:v2' FOR UPDATE;
+
+    INSERT INTO public.catalog_products(product_key,name,weighted,updated_at_ms,deleted,wire_present)
+    VALUES(first_key,'A02 test A',false,100,false,true),(second_key,'A02 test B',false,100,false,true);
+    INSERT INTO public.catalog_barcode_claims(product_key,code,updated_at_ms,deleted,wire_present)
+    VALUES(first_key,code_value,100,false,true);
+    -- A unique claim must be indexed, and a bad revision must be rolled back.
+    BEGIN
+        UPDATE public.shared_catalog SET revision=rev+1 WHERE id=1;
+        UPDATE public.catalog_projection_state SET source_revision=rev+1,wire_revision=rev+1 WHERE id=1;
+        RAISE EXCEPTION 'Missing verified owner accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    IF (SELECT revision FROM public.shared_catalog WHERE id=1)<>rev THEN
+        RAISE EXCEPTION 'Failed revision not rolled back';
+    END IF;
+    INSERT INTO public.catalog_barcodes(gtin14,product_key) VALUES(normalized,first_key);
+    PERFORM buylist_private.assert_catalog_integrity_v3();
+    INSERT INTO public.catalog_barcode_claims(product_key,code,updated_at_ms,deleted,wire_present)
+    VALUES(second_key,code_value,100,false,true);
+    BEGIN
+        PERFORM buylist_private.assert_catalog_integrity_v3();
+        RAISE EXCEPTION 'Ambiguous GTIN accepted as verified';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    DELETE FROM public.catalog_barcodes WHERE gtin14=normalized;
+    INSERT INTO public.catalog_migration_issues(source_revision,issue_type,entity_key,detail)
+    VALUES(rev,'ambiguous_gtin',normalized,jsonb_build_object('owners',jsonb_build_array(first_key,second_key)));
+    PERFORM buylist_private.assert_catalog_integrity_v3();
+    IF NOT EXISTS(SELECT 1 FROM buylist_private.catalog_issue_disposition_v3
+        WHERE source_revision=rev AND issue_type='ambiguous_gtin' AND entity_key=normalized
+        AND disposition='quarantined_ambiguous_gtin') THEN
+        RAISE EXCEPTION 'Ambiguous claim not classified';
+    END IF;
+    UPDATE public.catalog_barcode_claims SET deleted=true,updated_at_ms=101
+        WHERE product_key=second_key AND code=code_value;
+    INSERT INTO public.catalog_barcodes(gtin14,product_key) VALUES(normalized,first_key);
+    PERFORM buylist_private.assert_catalog_integrity_v3();
+    PERFORM buylist_private.assert_catalog_integrity_v3();
+    IF NOT EXISTS(SELECT 1 FROM buylist_private.catalog_issue_disposition_v3
+        WHERE source_revision=rev AND issue_type='ambiguous_gtin' AND entity_key=normalized
+        AND disposition='resolved_ambiguity') THEN
+        RAISE EXCEPTION 'Resolved claim not classified';
+    END IF;
+    IF has_table_privilege('authenticated','buylist_private.catalog_issue_disposition_v3','SELECT')
+        OR has_function_privilege('authenticated','buylist_private.assert_catalog_integrity_v3()','EXECUTE')
+        OR has_function_privilege('anon','buylist_private.guard_catalog_integrity_v3()','EXECUTE') THEN
+        RAISE EXCEPTION 'Private integrity checks exposed';
+    END IF;
+END;
+$$;
 ROLLBACK;
