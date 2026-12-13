@@ -96,12 +96,14 @@ fun StatsScreen(
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val customBarcodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val purchaseRows by viewModel.archivedPurchaseProjection.collectAsStateWithLifecycle()
-    val historicalPurchases by catalogComputation(emptyList<ExpensePurchase>(), archive, bought, purchaseRows) {
+    val historicalCalculation = catalogComputation(emptyList<ExpensePurchase>(), archive, bought, purchaseRows) {
         expensePurchases(archive, bought, purchaseRows)
     }
-    val purchases by catalogComputation(emptyList<ExpensePurchase>(), historicalPurchases, customProducts, lentaProducts, barcodeRows, customBarcodes) {
+    val historicalPurchases by historicalCalculation
+    val purchasesCalculation = catalogComputation(emptyList<ExpensePurchase>(), historicalPurchases, customProducts, lentaProducts, barcodeRows, customBarcodes, ready = historicalCalculation.isReady) {
         mergeCatalogPriceHistory(historicalPurchases, customProducts, lentaProducts, barcodeRows, customBarcodes)
     }
+    val purchases by purchasesCalculation
     var selectedUser by rememberSaveable { mutableStateOf<String?>(null) }
     var period by rememberSaveable { mutableStateOf(ExpensePeriod.MONTH) }
     var section by rememberSaveable { mutableStateOf(0) }
@@ -111,11 +113,13 @@ fun StatsScreen(
     val today = remember { java.time.LocalDate.now(zone) }
     // Выбранного человека могло не стать (например, после обмена): тогда снова показываем всех.
     val userId = selectedUser?.takeIf { id -> buyers.any { it.id == id } }
-    val shownArchive by catalogComputation(emptyList<ArchivedList>(), archive, userId, period) {
+    val shownArchiveCalculation = catalogComputation(emptyList<ArchivedList>(), archive, userId, period, resetKey = userId) {
         val byUser = if (userId == null) archive else filterByUser(archive, userId)
         closedTripsForPeriod(byUser, periodStart(period, today), today, zone)
     }
-    val stats by catalogComputation(computeStats(emptyList(), 0L, ZoneId.systemDefault()), shownArchive) { computeStats(shownArchive, System.currentTimeMillis(), ZoneId.systemDefault()) }
+    val shownArchive by shownArchiveCalculation
+    val statsCalculation = catalogComputation(computeStats(emptyList(), 0L, ZoneId.systemDefault()), shownArchive, resetKey = userId, ready = shownArchiveCalculation.isReady) { computeStats(shownArchive, System.currentTimeMillis(), ZoneId.systemDefault()) }
+    val stats by statsCalculation
     // Столбики «вырастают» при открытии экрана: один раз, без повторов при прокрутке.
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var selectedProduct by rememberSaveable { mutableStateOf<String?>(null) }
@@ -123,13 +127,14 @@ fun StatsScreen(
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
 
-    val historyPurchases by catalogComputation(emptyList<ExpensePurchase>(), purchases, userId, period, today) {
+    val historyCalculation = catalogComputation(emptyList<ExpensePurchase>(), purchases, userId, period, today, resetKey = userId, ready = purchasesCalculation.isReady) {
         val start = periodStart(period, today)
         purchases.filter { row ->
             val day = expenseDate(row, zone)
             (userId == null || row.buyer == userId) && !day.isAfter(today) && (start == null || !day.isBefore(start))
         }
     }
+    val historyPurchases by historyCalculation
     if (selectedProduct != null) {
         ProductDetailsScreen(selectedProduct!!, purchases.filter { userId == null || it.buyer == userId }, users, viewModel, onBack = { selectedProduct = null }, navigation = navigation)
         return
@@ -184,11 +189,13 @@ fun StatsScreen(
         val tabs = listOf("Обзор", "Магазины", "Товары", "Динамика")
         FreshCutTabs(tabs, section.coerceIn(tabs.indices), { section = it; filterOpen = false },
             Modifier.padding(horizontal = UiMetrics.screenInset, vertical = 4.dp), testTagPrefix = "stats-tab", scrollable = true)
-        if (shownArchive.isEmpty() && historyPurchases.isEmpty()) {
+        if (!statsCalculation.isReady || !historyCalculation.isReady) {
+            FreshCutLoading("Загружаем статистику…", Modifier.weight(1f))
+        } else if (shownArchive.isEmpty() && historyPurchases.isEmpty()) {
             val hasHistory = archive.isNotEmpty() || purchases.isNotEmpty()
             EmptyStats(Modifier.weight(1f), hasHistory)
         } else {
-            androidx.compose.runtime.key(section) {
+            androidx.compose.runtime.key(section, userId) {
             LazyColumn(
                 Modifier
                     .weight(1f),

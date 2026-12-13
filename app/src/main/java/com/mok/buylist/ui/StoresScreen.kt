@@ -173,7 +173,7 @@ internal fun StoresScreen(
             FreshCutCreateAction("Добавить магазин", { shopName = ""; error = null; creating = true },
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         } else {
-            val entries by catalogComputation(emptyList<StoreProductLine>(), store.id, currentProducts, products, lenta, custom, storeLinks, address, identities, stores, priceIndex) {
+            val entriesCalculation = catalogComputation(emptyList<StoreProductLine>(), store.id, currentProducts, products, lenta, custom, storeLinks, address, identities, stores, priceIndex, resetKey = store.id) {
                 val history = products.filter { it.storeId == store.id }
                     .groupBy { identities[it.productKey] ?: it.productKey }
                 val catalogByKey = lenta.associateBy { "lenta:${it.id}" }
@@ -192,9 +192,11 @@ internal fun StoresScreen(
                     .thenByDescending { it.purchasedAt ?: 0L }
                     .thenBy { it.name.lowercase() })
             }
-            val visibleEntries by catalogComputation(emptyList<StoreProductLine>(), entries, productQuery) {
+            val entries by entriesCalculation
+            val visibleEntriesCalculation = catalogComputation(emptyList<StoreProductLine>(), entries, productQuery, resetKey = store.id, ready = entriesCalculation.isReady) {
                 entries.filter { it.name.contains(productQuery.trim(), ignoreCase = true) }
             }
+            val visibleEntries by visibleEntriesCalculation
             ProductSearch(productQuery, {
                 if (productQuery.trim() != it.trim()) { shown = 8; resetProductScroll() }
                 productQuery = it
@@ -205,7 +207,9 @@ internal fun StoresScreen(
                     choosingProduct = true; chosenProductKey = null; choiceQuery = ""; linkPrice = ""; linkError = null
                 })
             }
-            if (visibleEntries.isEmpty()) {
+            if (!visibleEntriesCalculation.isReady) {
+                FreshCutLoading("Загружаем товары…", Modifier.weight(1f))
+            } else if (visibleEntries.isEmpty()) {
                 FreshCutEmptyState(
                     icon = if (productQuery.isBlank()) R.drawable.ic_package else R.drawable.ic_search,
                     title = stringResource(if (productQuery.isBlank()) R.string.empty_catalog_title else R.string.empty_store_search_title),

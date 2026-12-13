@@ -75,6 +75,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val cloud = (context.applicationContext as com.mok.buylist.ShoppingApp).cloud
     val directory by cloud.directory.collectAsStateWithLifecycle()
     val signedIn by cloud.signedIn.collectAsStateWithLifecycle()
+    val calculationScope = signedIn to directory.me?.id
     val canExclude = signedIn && directory.me?.let { it.admin && it.active } == true
     fun canExcludeNow(): Boolean = cloud.signedIn.value && cloud.directory.value.me?.let { it.admin && it.active } == true
     val catalog = context.lentaCatalog
@@ -88,7 +89,8 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val storeLinks by viewModel.storeProducts.collectAsStateWithLifecycle()
     val archive by viewModel.archive.collectAsStateWithLifecycle()
     val bought by viewModel.bought.collectAsStateWithLifecycle()
-    val knownPurchases by catalogComputation(emptyList<ExpensePurchase>(), archive, bought) { expensePurchases(archive, bought) }
+    val knownPurchasesCalculation = catalogComputation(emptyList<ExpensePurchase>(), archive, bought, resetKey = calculationScope) { expensePurchases(archive, bought) }
+    val knownPurchases by knownPurchasesCalculation
     val barcodeRows by catalog.barcodeRows.collectAsStateWithLifecycle()
     val customBarcodeRows by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val batch by viewModel.batchPriceRefresh.collectAsStateWithLifecycle()
@@ -110,12 +112,13 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     var customName by remember { mutableStateOf("") }
     var customBarcode by remember { mutableStateOf("") }
     var shownCount by rememberSaveable(query) { mutableStateOf(20) }
-    val rows by catalogComputation(emptyList<LentaProduct>(), products, query, barcodeRows) {
+    val rowsCalculation = catalogComputation(emptyList<LentaProduct>(), products, query, barcodeRows, resetKey = calculationScope) {
         val key = nameKeyOf(query)
         products.filter { key.isEmpty() || matchesProductSearch(it.name, it.pack, query) ||
             catalog.barcodeAliases(it.id).any { alias -> com.mok.buylist.sync.barcodeSearchMatches(alias, key) } }
             .sortedWith(compareBy<LentaProduct> { nameKeyOf(it.name) }.thenBy { it.id })
     }
+    val rows by rowsCalculation
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     fun refreshAction(row: ProductSearchRow): (() -> Unit)? {
         if (batch?.running == true) return null
@@ -131,17 +134,18 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     val localIndex = remember(customProducts, customBarcodeRows) {
         LocalProductSearchIndex(customProducts, customBarcodeRows)
     }
-    val ownRows by catalogComputation(emptyList<com.mok.buylist.data.CustomProduct>(), localIndex, query) {
+    val ownRowsCalculation = catalogComputation(emptyList<com.mok.buylist.data.CustomProduct>(), localIndex, query, resetKey = calculationScope) {
         localIndex.search(query, showAllWhenBlank = true).sortedBy { nameKeyOf(it.name) }
     }
+    val ownRows by ownRowsCalculation
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
-    val priceIndex by catalogComputation(ProductShopPriceIndex(emptyList(), emptyList(), emptyList()), stores, storeLinks, knownPurchases, identities, products, address, magnitOffers, customProducts) {
+    val priceIndexCalculation = catalogComputation(ProductShopPriceIndex(emptyList(), emptyList(), emptyList()), stores, storeLinks, knownPurchases, identities, products, address, magnitOffers, customProducts, resetKey = calculationScope, ready = knownPurchasesCalculation.isReady) {
         ProductShopPriceIndex(stores, storeLinks, knownPurchases, identities, products, address, magnitOffers, customProducts)
     }
-    val shopPrices by catalogComputation(emptyMap<String, List<ProductShopPrice>>(), ownRows, rows, priceIndex) {
-        (ownRows.map { "custom:" + it.id } + rows.map { "lenta:" + it.id }).associateWith(priceIndex::prices)
-    }
-    val catalogRows by catalogComputation(emptyList<ProductSearchRow>(), ownRows, rows, shopPrices, address, identities, customProducts, products, priceIndex, catalogRedirects, storeLinks, stores, customBarcodeRows) {
+    val priceIndex by priceIndexCalculation
+    val catalogRowsCalculation = catalogComputation(emptyList<ProductSearchRow>(), ownRows, rows, address, identities, customProducts, products, priceIndex, catalogRedirects, storeLinks, stores, customBarcodeRows,
+        resetKey = calculationScope, ready = rowsCalculation.isReady && ownRowsCalculation.isReady && priceIndexCalculation.isReady && catalogReady) {
+        val shopPrices = (ownRows.map { "custom:" + it.id } + rows.map { "lenta:" + it.id }).associateWith(priceIndex::prices)
         (ownRows.map { product ->
             ProductSearchRow.custom(product, cheapestShopPrice(shopPrices["custom:" + product.id].orEmpty())?.priceKopecks ?: product.estimatedPriceKopecks)
         } + rows.map { product ->
@@ -161,6 +165,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         }.distinctBy { it.key }.sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
+    val catalogRows by catalogRowsCalculation
     val familyPreferences = remember(catalog) { ProductFamilyPreferences(context) }
     var localFamilies by remember(familyPreferences) { mutableStateOf(familyPreferences.read()) }
     var localExcluded by remember(familyPreferences) { mutableStateOf(familyPreferences.readExcluded()) }
@@ -200,7 +205,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
     }
     // Поиск во вкладке вариантов фильтрует целые семейства, а не их отдельные SKU.
     // Это сохраняет все фасовки даже при запросе по одному названию или штрихкоду.
-    val familyCatalogRows by catalogComputation(emptyList<ProductSearchRow>(), products, customProducts, priceIndex, address) {
+    val familyCatalogCalculation = catalogComputation(emptyList<ProductSearchRow>(), products, customProducts, priceIndex, address, resetKey = calculationScope, ready = priceIndexCalculation.isReady && catalogReady) {
         (
             customProducts.filterNot { it.deleted }.map { product ->
                 ProductSearchRow.custom(product, cheapestShopPrice(priceIndex.prices("custom:" + product.id))?.priceKopecks
@@ -211,10 +216,12 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
             }
         ).sortedWith(compareBy<ProductSearchRow> { nameKeyOf(it.custom?.name ?: it.lenta?.name.orEmpty()) }.thenBy { it.key })
     }
-    val familySuggestionsByKey by catalogComputation(emptyMap<String, FamilySuggestion>(), variantsOnly, familyCatalogRows, confirmedFamilies, excludedFamilyMembers, rejectedFamilies, familyTitles) {
+    val familyCatalogRows by familyCatalogCalculation
+    val familySuggestionsCalculation = catalogComputation(emptyMap<String, FamilySuggestion>(), variantsOnly, familyCatalogRows, confirmedFamilies, excludedFamilyMembers, rejectedFamilies, familyTitles, resetKey = calculationScope, ready = familyCatalogCalculation.isReady) {
         if (variantsOnly) productFamilySuggestions(familyCatalogRows, excludedFamilyMembers, confirmedFamilies, rejectedFamilies, familyTitles).associateBy { it.key }
         else emptyMap()
     }
+    val familySuggestionsByKey by familySuggestionsCalculation
     val familyCandidates = remember(familyCatalogRows, catalogRows, confirmedFamilies, variantsOnly, familySuggestionsByKey, query) {
         val visibleKeys = catalogRows.mapTo(HashSet()) { it.key }
         val byKey = familyCatalogRows.associateBy { it.key }
@@ -252,7 +259,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
         }
         return null
     }
-    val manualProducts by catalogComputation(emptyList<FamilySelectionProduct>(), familyCatalogRows, priceIndex, barcodeRows, customBarcodeRows, catalogRedirects) {
+    val manualProducts by catalogComputation(emptyList<FamilySelectionProduct>(), familyCatalogRows, priceIndex, barcodeRows, customBarcodeRows, catalogRedirects, resetKey = calculationScope) {
         familyCatalogRows.mapNotNull { row ->
             val custom = row.custom
             val lenta = row.lenta
@@ -370,7 +377,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                     color = p.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
             }
             when {
-                !catalogReady && catalogRows.isEmpty() -> FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
+                !catalogRowsCalculation.isReady || !familySuggestionsCalculation.isReady -> FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
                 familyCandidates.isEmpty() && confirmedRows.isEmpty() -> FreshCutEmptyState(
                     icon = if (query.isBlank()) R.drawable.ic_package else R.drawable.ic_search,
                     title = if (query.isBlank()) "Нет возможных вариантов" else stringResource(R.string.empty_search_title),
@@ -386,9 +393,9 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
 
                 }
             }
-        } else if (!catalogReady && rows.isEmpty() && ownRows.isEmpty()) {
+        } else if (!catalogRowsCalculation.isReady) {
             FreshCutLoading("Загружаем каталог…", Modifier.weight(1f))
-        } else if (rows.isEmpty() && ownRows.isEmpty()) {
+        } else if (catalogRows.isEmpty()) {
             FreshCutEmptyState(
                 icon = if (query.isBlank()) R.drawable.ic_package else R.drawable.ic_search,
                 title = stringResource(if (query.isBlank()) R.string.empty_catalog_title else R.string.empty_search_title),
@@ -417,7 +424,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 FreshCutSecondaryButton("Показать ещё", { shownCount += 20 })
             }
         }
-        if (!variantsOnly && catalogReady && rows.isEmpty() && ownRows.isEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        if (!variantsOnly && catalogRowsCalculation.isReady && catalogRows.isEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
             SheetActionButton(onClick = {
                 customName = query.takeUnless { it.all(Char::isDigit) }.orEmpty()
                 customBarcode = query.takeIf { it.all(Char::isDigit) }.orEmpty()

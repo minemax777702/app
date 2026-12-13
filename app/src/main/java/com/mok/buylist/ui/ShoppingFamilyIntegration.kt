@@ -118,7 +118,7 @@ internal fun rememberShoppingFamilies(viewModel: ShoppingViewModel): ShoppingFam
     val redirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
     val identities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
-    val result by catalogComputation(ShoppingFamilyIndex(emptyMap(), emptyMap(), emptyList()), groups, titles, covers, variantTitles, custom, lenta, address, links, stores, archive, bought, identities, magnitOffers) {
+    val result by catalogComputation(ShoppingFamilyIndex(emptyMap(), emptyMap(), emptyList()), groups, titles, covers, variantTitles, custom, lenta, address, links, stores, archive, bought, identities, magnitOffers, resetKey = uid to signedIn) {
         val prices = ProductShopPriceIndex(stores, links, expensePurchases(archive, bought), identities, lenta, address, magnitOffers)
         val memberKeys = groups.values.flatten().toSet()
         val offers = memberKeys.associateWith { prices.prices(it) }

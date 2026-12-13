@@ -41,11 +41,14 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
     val zone = ZoneId.systemDefault()
     val today = remember { LocalDate.now(zone) }
     var interval by rememberSaveable { mutableStateOf(ExpenseInterval.WEEK) }
-    val mine by catalogComputation(emptyList<ExpensePurchase>(), all, userId) { all.filter { userId == null || it.buyer == userId } }
+    val mineCalculation = catalogComputation(emptyList<ExpensePurchase>(), all, userId, resetKey = userId) { all.filter { userId == null || it.buyer == userId } }
+    val mine by mineCalculation
     val start = periodStart(period, today)
-    val selected by catalogComputation(emptyList<ExpensePurchase>(), mine, start, today) { mine.filter { !expenseDate(it, zone).isAfter(today) && (start == null || !expenseDate(it, zone).isBefore(start)) } }
+    val selectedCalculation = catalogComputation(emptyList<ExpensePurchase>(), mine, start, today, ready = mineCalculation.isReady) { mine.filter { !expenseDate(it, zone).isAfter(today) && (start == null || !expenseDate(it, zone).isBefore(start)) } }
+    val selected by selectedCalculation
     val allCoverage by catalogComputation(purchaseCoverage(emptyList()), mine) { purchaseCoverage(mine) }
-    val coverage by catalogComputation(purchaseCoverage(emptyList()), selected) { purchaseCoverage(selected) }
+    val coverageCalculation = catalogComputation(purchaseCoverage(emptyList()), selected, ready = selectedCalculation.isReady) { purchaseCoverage(selected) }
+    val coverage by coverageCalculation
     val closedIds = remember(closedTrips) { closedTrips.map { it.uid }.toSet() }
     val closedPurchases by catalogComputation(emptyList<ExpensePurchase>(), mine, closedIds) { mine.filter { it.trip in closedIds } }
     val closedByStore by catalogComputation(emptyMap<String, StoreExpenseSummary>(), closedPurchases) { expenseByStore(closedPurchases).associateBy { it.id } }
@@ -56,6 +59,10 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
     var productLimit by rememberSaveable { mutableIntStateOf(5) }
     var impulseLimit by rememberSaveable { mutableIntStateOf(3) }
 
+    if (!coverageCalculation.isReady) {
+        FreshCutLoading("Загружаем статистику…", Modifier.fillMaxWidth().height(150.dp))
+        return
+    }
     if (section == 0) PanelCard {
         Text("Расходы за выбранный период", color = p.textSecondary, style = UiTextStyles.bodySmall, fontWeight = FontWeight.Medium)
         Text(tripCountLabel(closedTrips.size), color = p.textSecondary, style = UiTextStyles.caption)
@@ -192,47 +199,60 @@ internal fun ExpenseStatsPanel(all: List<ExpensePurchase>, userId: String?, peri
     if (section == 3) PanelCard {
         Text("Динамика расходов", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         FilterSelect("Группировка", interval.title, ExpenseInterval.entries.map { it.title }) { interval = ExpenseInterval.entries[it] }
-        val allGrouped by catalogComputation(emptyMap<LocalDate, List<ExpensePurchase>>(), selected, interval, zone) {
-            selected.groupBy {
-            val day = expenseDate(it, zone)
-            when (interval) {
-                ExpenseInterval.DAY -> day
-                ExpenseInterval.WEEK -> day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                ExpenseInterval.MONTH -> day.withDayOfMonth(1)
+        val chartInterval = interval
+        val chartCalculation = catalogComputation(
+            emptyList<Pair<List<LocalDate>, Long?>>(), selected, chartInterval, zone, start, today
+        ) {
+            val grouped = selected.groupBy {
+                val day = expenseDate(it, zone)
+                when (chartInterval) {
+                    ExpenseInterval.DAY -> day
+                    ExpenseInterval.WEEK -> day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    ExpenseInterval.MONTH -> day.withDayOfMonth(1)
+                }
+            }.toSortedMap()
+            val last = when (chartInterval) {
+                ExpenseInterval.DAY -> today
+                ExpenseInterval.WEEK -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                ExpenseInterval.MONTH -> today.withDayOfMonth(1)
             }
-        }.toSortedMap()
+            val first = start ?: grouped.keys.firstOrNull() ?: today
+            val dates = generateSequence(last) { day ->
+                when (chartInterval) {
+                    ExpenseInterval.DAY -> day.minusDays(1)
+                    ExpenseInterval.WEEK -> day.minusWeeks(1)
+                    ExpenseInterval.MONTH -> day.minusMonths(1)
+                }
+            }.takeWhile { day ->
+                val end = when (chartInterval) {
+                    ExpenseInterval.DAY -> day.plusDays(1)
+                    ExpenseInterval.WEEK -> day.plusWeeks(1)
+                    ExpenseInterval.MONTH -> day.plusMonths(1)
+                }
+                end.isAfter(first)
+            }.toList().asReversed()
+            val bucketSize = ((dates.size + 6) / 7).coerceAtLeast(1)
+            dates.chunked(bucketSize).map { bucket ->
+                val priced = bucket.flatMap { grouped[it].orEmpty() }.filter { it.total != null }
+                bucket to if (priced.isEmpty()) null else expenseSum(priced)
+            }
         }
-        val last = when (interval) {
-            ExpenseInterval.DAY -> today
-            ExpenseInterval.WEEK -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-            ExpenseInterval.MONTH -> today.withDayOfMonth(1)
-        }
-        val first = start ?: allGrouped.keys.firstOrNull() ?: today
-        val dates = generateSequence(last) { day ->
-            when (interval) { ExpenseInterval.DAY -> day.minusDays(1); ExpenseInterval.WEEK -> day.minusWeeks(1); ExpenseInterval.MONTH -> day.minusMonths(1) }
-        }.takeWhile { day ->
-            val end = when (interval) { ExpenseInterval.DAY -> day.plusDays(1); ExpenseInterval.WEEK -> day.plusWeeks(1); ExpenseInterval.MONTH -> day.plusMonths(1) }
-            end.isAfter(first)
-        }.toList().asReversed()
-        val bucketSize = ((dates.size + 6) / 7).coerceAtLeast(1)
-        val buckets = dates.chunked(bucketSize)
-        val totals by catalogComputation(emptyList<Long?>(), buckets, allGrouped) {
-            buckets.map { bucket ->
-            val priced = bucket.flatMap { allGrouped[it].orEmpty() }.filter { it.total != null }
-            if (priced.isEmpty()) null else expenseSum(priced)
-        }
-        }
+        val chart by chartCalculation
+        val buckets = chart.map { it.first }
+        val totals = chart.map { it.second }
         val peak = totals.filterNotNull().maxOrNull() ?: 0
-        if (totals.none { it != null }) {
+        if (!chartCalculation.isReady) {
+            FreshCutLoading("Загружаем динамику…", Modifier.fillMaxWidth().height(150.dp))
+        } else if (totals.none { it != null }) {
             Text(stringResource(R.string.stats_no_prices_title), color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(stringResource(R.string.stats_no_prices_description), color = p.textSecondary, style = UiTextStyles.bodySmall)
         }
         if (totals.any { it != null }) {
-            var selectedBucket by remember(buckets, allGrouped) {
+            var selectedBucket by remember(chart) {
                 mutableIntStateOf(totals.indexOfLast { it != null })
             }
             val chosen = buckets.getOrNull(selectedBucket)
-            if (chosen != null) {
+            if (chosen != null && totals.getOrNull(selectedBucket) != null) {
                 val from = maxOf(chosen.first(), start ?: chosen.first())
                 val until = when (interval) {
                     ExpenseInterval.DAY -> chosen.last()

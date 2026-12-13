@@ -86,18 +86,21 @@ internal fun ProductHistoryScreen(purchases: List<ExpensePurchase>, onProductCli
     val formatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy") }
     var query by rememberSaveable { mutableStateOf("") }
     var shownCount by rememberSaveable(query) { mutableIntStateOf(5) }
-    val products by catalogComputation(emptyList<ExpensePurchase>(), purchases, query, familyIndex) {
+    val productsCalculation = catalogComputation(emptyList<ExpensePurchase>(), purchases, query, familyIndex) {
         val visible = purchases.filter { it.productKey.startsWith("lenta:") || it.productKey.startsWith("custom:") }
         (familyIndex?.groupedPurchases(visible) ?: visible)
             .groupBy { it.productKey }.map { (_, rows) -> rows.maxBy { it.at } }
             .filter { row -> nameKeyOf(row.name).contains(nameKeyOf(query)) || familyIndex?.family(row.productKey)?.rows?.any { nameKeyOf(familyRowName(it)).contains(nameKeyOf(query)) } == true }
             .sortedBy { nameKeyOf(it.name) }
     }
+    val products by productsCalculation
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(p.background)) {
         SubScreenHeader("История покупок", onBack)
         ProductSearch(query, { query = it }, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
-        if (products.isEmpty()) {
+        if (!productsCalculation.isReady) {
+            FreshCutLoading("Загружаем историю…", Modifier.weight(1f))
+        } else if (products.isEmpty()) {
             FreshCutEmptyState(R.drawable.ic_history,
                 stringResource(if (query.isBlank()) R.string.empty_purchases_title else R.string.empty_search_title),
                 modifier = Modifier.weight(1f).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
@@ -156,6 +159,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     LaunchedEffect(uid, signedIn) {
         if (signedIn && uid != null) cloud.restoreCatalogCardAuthority(uid)
     }
+    val calculationScope = Triple(productKey, uid, signedIn)
     val actualCardKey = displayKey
     val lockedFields = authority?.takeIf { signedIn && it.account == uid }?.fields?.get(actualCardKey).orEmpty()
     val nameLocked = "name" in lockedFields
@@ -167,12 +171,13 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         com.mok.buylist.data.receiptProviderChain(it, storeLinks, stores, customBarcodeRows)
     }
 
-    val rows by catalogComputation(emptyList<ExpensePurchase>(), purchases, sharedKey, identities) {
+    val rowsCalculation = catalogComputation(emptyList<ExpensePurchase>(), purchases, sharedKey, identities, resetKey = calculationScope) {
         purchases.filter { (identities[it.productKey] ?: it.productKey) == sharedKey }
             .sortedByDescending { it.at }
     }
+    val rows by rowsCalculation
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
-    val shopPrices by catalogComputation(emptyList<ProductShopPrice>(), sharedKey, stores, storeLinks, rows, identities, products, address, magnitOffers, customProducts) {
+    val shopPrices by catalogComputation(emptyList<ProductShopPrice>(), sharedKey, stores, storeLinks, rows, identities, products, address, magnitOffers, customProducts, resetKey = calculationScope) {
         productShopPrices(productKey, stores, storeLinks, rows, identities, products, address, magnitOffers, customProducts)
     }
     val barcodes = remember(product?.id, ownProduct?.id, barcodeRows, customBarcodeRows) {
@@ -222,8 +227,8 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     var openedTrip by rememberSaveable(productKey) { mutableStateOf<String?>(null) }
     val archive by viewModel.archive.collectAsStateWithLifecycle()
     val profile by viewModel.profile.collectAsStateWithLifecycle()
-    val days by catalogComputation(emptyList<java.time.LocalDate>(), rows, zone) { rows.map { expenseDate(it, zone) }.distinct() }
-    val interval by catalogComputation(null as Long?, days) { averagePurchaseInterval(days) }
+    val days by catalogComputation(emptyList<java.time.LocalDate>(), rows, zone, resetKey = calculationScope) { rows.map { expenseDate(it, zone) }.distinct() }
+    val interval by catalogComputation(null as Long?, days, resetKey = calculationScope) { averagePurchaseInterval(days) }
     var pricePeriod by rememberSaveable { mutableStateOf(PricePeriod.MONTH) }
     var priceStoreFilter by rememberSaveable(productKey) { mutableStateOf<String?>(null) }
     val today = LocalDate.now(zone)
@@ -231,7 +236,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         ?: (rows.isNotEmpty() && rows.all { it.weightGrams != null })
     val defaultUnit = if (weightedCatalog) "kg" else "piece"
     val effectiveUnit = priceUnit ?: defaultUnit
-    val pricedRows by catalogComputation(emptyList<ExpensePurchase>(), rows, priceStoreFilter, effectiveUnit) {
+    val pricedRows by catalogComputation(emptyList<ExpensePurchase>(), rows, priceStoreFilter, effectiveUnit, resetKey = calculationScope) {
         rows.filter { (priceStoreFilter == null || it.storeId == priceStoreFilter) &&
             (if (it.weightGrams != null) "kg" else "piece") == effectiveUnit }
     }
@@ -255,13 +260,14 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             }
         }
     }
-    val periodRows by catalogComputation(emptyList<ExpensePurchase>(), pricedRows, pricePeriod, today, zone) {
+    val periodRows by catalogComputation(emptyList<ExpensePurchase>(), pricedRows, pricePeriod, today, zone, resetKey = calculationScope) {
         pricesForPeriod(pricedRows, pricePeriod, today, zone)
     }
-    val points by catalogComputation(emptyList<ProductPricePoint>(), periodRows, shopPrices, ownProduct, weightedCatalog, effectiveUnit, priceStoreFilter, pricePeriod, today, zone) {
+    val pointsCalculation = catalogComputation(emptyList<ProductPricePoint>(), periodRows, shopPrices, ownProduct, weightedCatalog, effectiveUnit, priceStoreFilter, pricePeriod, today, zone, resetKey = calculationScope) {
         productPriceChartPoints(periodRows, shopPrices, ownProduct, weightedCatalog, effectiveUnit,
             priceStoreFilter, pricePeriod, today, zone)
     }
+    val points by pointsCalculation
     val formatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm") }
     val buyers = remember(users) { users.associate { it.id to it.name } }
     val trip = archive.firstOrNull { it.uid == openedTrip }
@@ -786,7 +792,9 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
                 HistoryCard {
                     Text("${pricePeriod.title} · ${storeLabel(priceStoreFilter)} · ${if (effectiveUnit == "kg") "за кг" else "за шт."}",
                         color = p.textSecondary, style = UiTextStyles.caption)
-                    if (points.isEmpty()) {
+                    if (!pointsCalculation.isReady) {
+                        FreshCutLoading("Загружаем цены…", Modifier.fillMaxWidth().height(104.dp))
+                    } else if (points.isEmpty()) {
                         Text(stringResource(R.string.stats_no_prices_title), color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         Text(stringResource(R.string.empty_period_description), color = p.textSecondary, style = UiTextStyles.bodySmall)
                     } else PriceChart(points, zone, ::storeLabel)
@@ -794,7 +802,9 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             }
             if (historyOpen) {
                 item { FreshCutSectionTitle("Покупки") }
-                if (rows.isEmpty()) item {
+                if (!rowsCalculation.isReady) item {
+                    FreshCutLoading("Загружаем покупки…", Modifier.fillMaxWidth().height(104.dp))
+                } else if (rows.isEmpty()) item {
                     FreshCutEmptyState(R.drawable.ic_history, stringResource(R.string.empty_purchases_title),
                         description = stringResource(R.string.empty_purchases_description), fillAvailable = false)
                 }

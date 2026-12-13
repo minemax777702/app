@@ -120,9 +120,10 @@ fun ArchiveScreen(
     val names = remember(products, customProducts, identities, redirects) {
         com.mok.buylist.data.catalogDisplayNames(products, customProducts, identities, redirects)
     }
-    val displayArchive by catalogComputation(emptyList<com.mok.buylist.data.ArchivedList>(), archive, names) {
+    val displayArchiveCalculation = catalogComputation(emptyList<com.mok.buylist.data.ArchivedList>(), archive, names) {
         archive.map { com.mok.buylist.data.archiveWithCatalogNames(it, names) }
     }
+    val displayArchive by displayArchiveCalculation
     val now = remember { System.currentTimeMillis() }
     val userNames = remember(users) { users.associate { it.id to it.name } }
     val multiUser = users.size > 1
@@ -171,7 +172,9 @@ fun ArchiveScreen(
         receiptImportWarning?.let {
             Text("Архив создан, но чек не прикреплён: $it", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = p.error, style = UiTextStyles.caption)
         }
-        if (archive.isEmpty()) {
+        if (!displayArchiveCalculation.isReady) {
+            FreshCutLoading("Загружаем архив…", Modifier.weight(1f))
+        } else if (displayArchive.isEmpty()) {
             EmptyArchive(Modifier.weight(1f))
         } else {
             LazyColumn(
