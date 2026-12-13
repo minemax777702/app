@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-import os, json, urllib.request, urllib.error, subprocess, uuid, time, zlib, base64, struct
+import os, json, urllib.request, urllib.error, subprocess, uuid, time, zlib, base64, struct, hashlib
+from contextlib import contextmanager
 URL="http://127.0.0.1:54321"
 key=os.environ["CAPTURE_SERVICE_KEY"]
 def request(path, data, token=key):
@@ -25,7 +26,7 @@ for name in ("Семья","Дача","Пустая группа"):
 # SyncCodec v15: zigzag integers, UTF-8 strings, zlib compression and attached receipts.
 # Keep this fixture synchronized with SyncCodec.kt.
 now=int(time.time()*1000)-10000
-b=bytearray([15])
+b=bytearray()
 def n(v):
     v=(v<<1)^(v>>63)
     while v>127: b.append((v&127)|128); v>>=7
@@ -48,42 +49,83 @@ def purchase_event(index, bought_at):
         +utf("manual")+struct.pack(">iq",1,bought_at)+utf(admin)+utf("")+utf("")
         +struct.pack(">q?i",0,False,-1)+utf(ids[index])+utf(stores[0][0])+struct.pack(">q",0))
     return base64.b64encode(data).decode("ascii")
-n(2)
-for u,name in ((admin,"Алексей"),(member,"Мария")): s(u);s(name);n(now)
-n(len(products))
+# Every V3 payload is one complete current-codec record.
+sections=("users","items","history","legacy_prices","hidden","archives","tombs","products",
+          "product_barcodes","custom_products","stores","custom_barcodes","store_products","receipts","receipt_links")
+fixture_rows=[]
+def tuple_key(*parts):
+    return "".join(str(len(part))+":"+part for part in parts)
+def wire_row(section, row_key, body):
+    assert section in sections
+    encoded=bytearray([15])
+    for current in sections:
+        encoded.append(2 if current==section else 0)
+        if current==section:
+            encoded.extend(body)
+    return dict(section=section,row_key=row_key,payload=base64.b64encode(zlib.compress(encoded,9)).decode("ascii"))
+@contextmanager
+def record(section, row_key):
+    global b
+    b=bytearray()
+    yield
+    fixture_rows.append(wire_row(section,row_key,b))
+def sha256_text(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+def row_digest(rows):
+    return sha256_text("".join(sorted(sha256_text(r["section"])+sha256_text(r["row_key"])+sha256_text(r["payload"]) for r in rows)))
+def write_item(i, quantity):
+    name,price,weighted=products[i]
+    s(name);n(now);n(now);b.append(0);s(admin);n(quantity);s("");n(0);n(750 if weighted else -1);s(ids[i])
+for u,name in ((admin,"Алексей"),(member,"Мария")):
+    with record("users",u):
+        s(u);s(name);n(now)
 for i,(name,price,weighted) in enumerate(products):
-    s(name);n(now);n(now);b.append(0);s(admin);n(1 if i!=1 else 2);s("");n(0);n(750 if weighted else -1);s(ids[i])
-n(0);n(0);n(0)
-n(3)
+    with record("items","custom:"+ids[i]):
+        write_item(i,1 if i!=1 else 2)
 for i in range(3):
-    completed=now-(i+1)*86400000
-    b.append(0);s(archive_ids[i]);n(completed);n(1800000);n(1);n(0);n(2)
-    for index,name in enumerate(("Молоко 1,4 л","Хлеб ржаной")):
-        s(name);s(admin);n(1);s(purchase_event(index,completed-60000) if i==0 else "")
-    n(0);s("")
-n(0);n(0);n(0)
-n(len(products))
+    with record("archives",archive_ids[i]):
+        completed=now-(i+1)*86400000
+        b.append(0);s(archive_ids[i]);n(completed);n(1800000);n(1);n(0);n(2)
+        for index,name in enumerate(("Молоко 1,4 л","Хлеб ржаной")):
+            s(name);s(admin);n(1);s(purchase_event(index,completed-60000) if i==0 else "")
+        n(0);s("")
 for i,(name,price,weighted) in enumerate(products):
-    s(ids[i]);s(name);s("");n(now);b.append(0);n(price);b.append(int(weighted))
-n(len(stores))
-for ident,name in stores: s(ident);s(name);s(name.lower());n(now);b.append(0)
-n(0)
-n(len(products)*2)
+    with record("custom_products",ids[i]):
+        s(ids[i]);s(name);s("");n(now);b.append(0);n(price);b.append(int(weighted))
+for ident,name in stores:
+    with record("stores",ident):
+        s(ident);s(name);s(name.lower());n(now);b.append(0)
 for i,(_,price,_) in enumerate(products):
     for j in range(2):
-        s(stores[j][0]);s("custom:"+ids[i]);n(price+j*100 if price>=0 else -1);n(now);b.append(0)
-# One synthetic fiscal receipt, one price difference and one missing purchase.
-# No live fiscal API or real fiscal data is used.
+        product_key="custom:"+ids[i]
+        with record("store_products",tuple_key(stores[j][0],product_key)):
+            s(stores[j][0]);s(product_key);n(price+j*100 if price>=0 else -1);n(now);b.append(0)
 receipt={"fiscalDriveNumber":"9990000000000001","fiscalDocumentNumber":"987","fiscalSign":"123456789",
          "operationType":1,"dateTime":time.strftime("%Y-%m-%dT%H:%M:%S",time.gmtime((now-86400000)/1000)),
          "user":"Лента","items":[{"name":name,"itemsQuantityMeasure":0,"quantity":1,"price":price,"sum":price}
          for name,price in (("Молоко 1,4 л",10999),("Хлеб ржаной",8999),("Яйца С0",10999))]}
 receipt["totalSum"]=sum(row["sum"] for row in receipt["items"])
-n(1);s("9990000000000001:987:123456789");s(archive_ids[0]);s(stores[0][0])
-s(json.dumps(receipt,ensure_ascii=False,separators=(",",":")));n(now);b.append(0)
-n(0) # receipt links: exercise real automatic matching, not preconfirmed links.
-payload=base64.b64encode(zlib.compress(b,9)).decode()
-sql(f"update public.list_states set revision=revision+1,payload={quote(payload)} where list_id in (select id from public.shopping_lists where owner_id='{admin}' or group_id in (select id from public.groups where owner_id='{admin}'))")
+receipt_key="9990000000000001:987:123456789"
+with record("receipts",receipt_key):
+    s(receipt_key);s(archive_ids[0]);s(stores[0][0])
+    s(json.dumps(receipt,ensure_ascii=False,separators=(",",":")));n(now);b.append(0)
+fixture_digest=row_digest(fixture_rows)
+sql(f"""do $seed_v3$
+declare target uuid;
+begin
+    for target in select id from public.shopping_lists where owner_id='{admin}'
+       or group_id in (select id from public.groups where owner_id='{admin}')
+    loop
+        perform buylist_private.apply_list_row_changes_v3(target,{quote(json.dumps(fixture_rows,ensure_ascii=False))}::jsonb,true);
+        if buylist_private.list_rows_digest_v3(target)<>{quote(fixture_digest)}
+            then raise exception 'Fixture digest mismatch'; end if;
+        update buylist_private.list_rows_state_v3 set revision=1,digest={quote(fixture_digest)}
+            where list_id=target and active and revision=0;
+        if not found then raise exception 'Fixture must start in V3'; end if;
+        update public.list_states set revision=1 where list_id=target and revision=0;
+        if not found then raise exception 'Fixture anchor mismatch'; end if;
+    end loop;
+end $seed_v3$;""")
 assert sql("select count(*) from public.profiles")=="3"
 assert sql("select count(*) from public.groups")=="3"
 assert sql("select count(*) from public.shopping_lists where is_primary and not archived")=="3"
@@ -124,9 +166,6 @@ profiles=read("/rest/v1/profiles?select=id,role,active&id=eq."+admin,token)
 assert len(profiles)==1 and profiles[0]["role"]=="admin" and profiles[0]["active"], "Admin profile unavailable through RLS"
 groups=read("/rest/v1/groups?select=name",token)
 assert {g["name"] for g in groups}=={"Семья","Дача","Пустая группа"}, "Fixture groups unavailable through RLS"
-states=read("/rest/v1/list_states?select=list_id,payload",token)
-assert any(s["payload"]==payload for s in states), "Fixture shopping payload unavailable through RLS"
-print("Isolated fixture seeded; password authentication and RLS verified")
 
 # Shared catalog: unrelated active accounts see the same revision, but not one
 # another's private list. A stale CAS and an inactive user cannot write.
@@ -134,6 +173,12 @@ def catalog_rpc(token, method, data):
     req=urllib.request.Request(URL+"/rest/v1/rpc/"+method,json.dumps(data).encode(),
         {"apikey":anon,"Authorization":"Bearer "+token,"Content-Type":"application/json"})
     with urllib.request.urlopen(req,timeout=20) as r: return json.load(r)
+admin_fixture_list=sql(f"select id from public.shopping_lists where owner_id='{admin}' and is_primary")
+fixture_reply=catalog_rpc(token,"read_list_rows_v3",dict(p_list_id=admin_fixture_list,p_known_revision=-1,p_known_digest=""))
+assert fixture_reply["mode"]=="rows_full" and fixture_reply["digest"]==fixture_digest
+assert len(fixture_reply["rows"])==len(fixture_rows)
+assert row_digest(fixture_reply["rows"])==fixture_digest
+print("Isolated V3 fixture seeded; password authentication and RLS verified")
 def denied(call):
     try:
         call()
@@ -345,7 +390,7 @@ assert catalog_commit(member_token,1)=="projected"
 response=catalog_rpc(member_token,"read_catalog_hybrid",dict(since_revision=-1,since_digest=""))
 assert response["mode"]=="rows" and response["revision"]==2
 personal_id=sql(f"select id from public.shopping_lists where owner_id='{admin}' and is_primary")
-assert read("/rest/v1/list_states?select=list_id&list_id=eq."+personal_id,member_token)==[]
+denied(lambda: read("/rest/v1/list_states?select=list_id&list_id=eq."+personal_id,member_token))
 print("Shared catalog RLS, cross-account read/write, revision CAS and private-list isolation verified")
 
 
@@ -456,7 +501,7 @@ last=catalog_rpc(member_token,"read_catalog_rows_v2",v2_read)
 assert last["revision"]==first["revision"]+2
 assert json.loads(last["rows_text"])==json.loads(first["rows_text"])
 assert read(catalog_path,token)[0]["payload"]=="rows:v2"
-assert read("/rest/v1/list_states?select=list_id&list_id=eq."+personal_id,member_token)==[]
+denied(lambda: read("/rest/v1/list_states?select=list_id&list_id=eq."+personal_id,member_token))
 print("Row protocol V2 activated in isolated CI; cross-account CAS, digest, legacy denial, RLS verified")
 
 # Two authenticated clients, real row mutations, no impact on UI fixtures.
@@ -725,108 +770,42 @@ denied(lambda: catalog_rpc(inactive_token,"sync_catalog_outlet_prices_v2",dict(p
 print("Outlet V2: exact acknowledgement, rejected observations, first-writer rule, V1 and RLS verified")
 
 
-# Conditional list reads use the original RLS and do not disclose inaccessible
-# list IDs even if a caller already knows the current revision.
+# List V3 is mandatory, including new lists and all authenticated clients.
 private_admin_list=sql(f"select id from public.shopping_lists where owner_id='{admin}' and is_primary")
 shared_list=sql(f"select l.id from public.shopping_lists l join public.groups g on g.id=l.group_id where g.name='Семья' limit 1")
-assert private_admin_list and shared_list
-full_list=catalog_rpc(member_token,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=-1))
-assert full_list["mode"]=="full" and full_list["payload"]==payload
-assert catalog_rpc(member_token,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=full_list["revision"]))==dict(mode="unchanged",revision=full_list["revision"])
-denied(lambda: catalog_rpc(member_token,"read_list_snapshot_v2",dict(p_list_id=private_admin_list,p_known_revision=1)))
-denied(lambda: catalog_rpc(inactive_token,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=full_list["revision"])))
+member_personal=sql(f"select id from public.shopping_lists where owner_id='{member}' and is_primary")
+assert private_admin_list and shared_list and member_personal
+def list_read(token,list_id,revision=-1,digest=""):
+    return catalog_rpc(token,"read_list_rows_v3",dict(p_list_id=list_id,p_known_revision=revision,p_known_digest=digest))
+full_list=list_read(member_token,shared_list)
+assert full_list["mode"]=="rows_full" and full_list["digest"]==fixture_digest
+assert row_digest(full_list["rows"])==fixture_digest
+rev=full_list["revision"]
+assert list_read(member_token,shared_list,rev,fixture_digest)==dict(mode="rows_unchanged",revision=rev,digest=fixture_digest)
+empty_list=list_read(member_token,member_personal)
+assert empty_list==dict(mode="rows_full",revision=0,digest=row_digest([]),rows=[])
+denied(lambda: list_read(member_token,private_admin_list))
+denied(lambda: list_read(inactive_token,shared_list))
+denied(lambda: list_read(anon,shared_list))
+denied(lambda: read("/rest/v1/list_states?select=list_id,revision",member_token))
+denied(lambda: catalog_rpc(member_token,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=-1)))
+denied(lambda: catalog_rpc(member_token,"commit_list_snapshot_v2",dict(p_list_id=shared_list,p_expected_revision=rev,p_payload="")))
+denied(lambda: catalog_rpc(token,"rollback_list_rows_v3",dict(p_list_id=shared_list,p_expected_revision=rev,p_digest=fixture_digest,p_payload="")))
+row_a=next(r for r in fixture_rows if r["section"]=="items" and r["row_key"]=="custom:"+ids[0])
+row_b=next(r for r in fixture_rows if r["section"]=="archives" and r["row_key"]==archive_ids[1])
+b=bytearray()
+write_item(0,3)
+row_c=wire_row("items","custom:"+ids[0],b)
+next_rows=[row_c if r==row_a else r for r in fixture_rows]
+next_digest=row_digest(next_rows)
+final_digest=row_digest([r for r in next_rows if r!=row_b])
+base_digest=fixture_digest
 sql(f"""begin;
-update public.list_states set revision=revision+1 where list_id={quote(shared_list)};
-set local role authenticated;
-do $list_read$
-declare reply jsonb;
-begin
-    perform set_config('request.jwt.claims',{member_claims},true);
-    reply := public.read_list_snapshot_v2({quote(shared_list)},{full_list["revision"]});
-    if reply->>'mode' <> 'full' or (reply->>'revision')::bigint <> {full_list["revision"]+1}
-        or reply->>'payload' is distinct from {quote(payload)}
-        then raise exception 'Changed revision not returned'; end if;
-end $list_read$;
-rollback;""")
-print("List V2: unchanged revision, new revision, private list isolation and RLS verified")
-
-
-# Replay-safe CAS: simulate a response lost after commit and a competing writer.
-sql(f"""begin;
-set local role authenticated;
-do $list_commit$
-declare reply jsonb; rev bigint := {full_list["revision"]}; original text := {quote(payload)};
-begin
-    perform set_config('request.jwt.claims',{member_claims},true);
-    reply := public.commit_list_snapshot_v2({quote(shared_list)},rev,original);
-    if reply is distinct from jsonb_build_object('status','committed','revision',rev+1)
-        then raise exception 'Initial CAS commit failed'; end if;
-    reply := public.commit_list_snapshot_v2({quote(shared_list)},rev,original);
-    if reply is distinct from jsonb_build_object('status','replayed','revision',rev+1)
-        then raise exception 'Lost-response replay advanced revision'; end if;
-    reply := public.commit_list_snapshot_v2({quote(shared_list)},rev,'different');
-    if reply is distinct from jsonb_build_object('status','conflict','revision',rev+1)
-        then raise exception 'Stale writer was not rejected'; end if;
-    perform set_config('request.jwt.claims',{admin_claims},true);
-    reply := public.commit_list_snapshot_v2({quote(shared_list)},rev+1,'next');
-    if reply->>'status' <> 'committed' then raise exception 'Concurrent writer failed'; end if;
-    perform set_config('request.jwt.claims',{member_claims},true);
-    reply := public.commit_list_snapshot_v2({quote(shared_list)},rev,original);
-    if reply is distinct from jsonb_build_object('status','conflict','revision',rev+2)
-        then raise exception 'Obsolete replay accepted after a newer write'; end if;
-    begin
-        perform public.commit_list_snapshot_v2({quote(private_admin_list)},1,original);
-        raise exception 'Private list commit allowed';
-    exception when insufficient_privilege then null;
-    end;
-end $list_commit$;
-rollback;""")
-denied(lambda: catalog_rpc(inactive_token,"commit_list_snapshot_v2",dict(p_list_id=shared_list,p_expected_revision=full_list["revision"],p_payload=payload)))
-print("List CAS V2: lost-response replay, conflicts, private list isolation and RLS verified")
-
-
-# The V3 candidate is installed only in smoke CI, never in the release stack.
-if os.environ.get("BUYLIST_ARCHITECTURE_STAGING")=="1":
-    import hashlib
-    def sha256_text(value):
-        return hashlib.sha256(value.encode("utf-8")).hexdigest()
-    def row_digest(rows):
-        return sha256_text("".join(sorted(sha256_text(r["section"])+sha256_text(r["row_key"])+sha256_text(r["payload"]) for r in rows)))
-    # Opaque codec records are validated by the Android wire tests. Here use
-    # compact distinct base64 fixtures to exercise database transport semantics.
-    row_a=dict(section="items",row_key="молоко",payload="YWJj")
-    row_b=dict(section="archives",row_key="trip",payload="ZGVm")
-    row_c=dict(row_a,payload="Z2hp")
-    base_rows=[row_a,row_b]
-    base_digest=row_digest(base_rows)
-    next_digest=row_digest([row_c,row_b])
-    final_digest=row_digest([row_c])
-    rev=full_list["revision"]
-    legacy_digest=hashlib.md5(payload.encode()).hexdigest()
-    sql(f"""begin;
 set local role authenticated;
 do $list_rows_v3$
 declare answer jsonb; revision bigint := {rev};
 begin
     perform set_config('request.jwt.claims',{member_claims},true);
-    if public.read_list_rows_v3({quote(shared_list)},revision,'')->>'mode'<>'legacy_unchanged'
-        then raise exception 'Legacy conditional mode changed'; end if;
-    begin
-        perform public.activate_list_rows_v3({quote(shared_list)},revision,{quote(legacy_digest)},{json_sql(base_rows)},{quote(base_digest)});
-        raise exception 'Nonadmin cutover allowed';
-    exception when insufficient_privilege then null;
-    end;
-    perform set_config('request.jwt.claims',{admin_claims},true);
-    revision:=public.activate_list_rows_v3({quote(shared_list)},revision,{quote(legacy_digest)},{json_sql(base_rows)},{quote(base_digest)});
-    perform set_config('request.jwt.claims',{member_claims},true);
-    if exists(select 1 from public.list_states where list_id={quote(shared_list)}) then raise exception 'Legacy read still visible after cutover'; end if;
-    if public.read_list_rows_v3({quote(shared_list)},-1,'')->>'digest'<>{quote(base_digest)}
-        then raise exception 'V3 full read failed'; end if;
-    begin
-        perform public.commit_list_snapshot_v2({quote(shared_list)},revision,{quote(payload)});
-        raise exception 'Legacy write accepted after cutover';
-    exception when insufficient_privilege then null;
-    end;
     answer:=public.commit_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)},{quote(next_digest)},{json_sql([row_c])});
     if answer->>'status'<>'committed' then raise exception 'V3 commit failed'; end if;
     answer:=public.commit_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)},{quote(next_digest)},{json_sql([row_c])});
@@ -839,8 +818,12 @@ begin
         raise exception 'Bad digest committed';
     exception when invalid_parameter_value then null;
     end;
+    perform set_config('request.jwt.claims',{admin_claims},true);
     answer:=public.commit_list_rows_v3({quote(shared_list)},revision+1,{quote(next_digest)},{quote(final_digest)},{json_sql([dict(row_b,payload=None)])});
     if answer->>'status'<>'committed' then raise exception 'V3 delete failed'; end if;
+    perform set_config('request.jwt.claims',{member_claims},true);
+    answer:=public.commit_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)},{quote(next_digest)},{json_sql([row_c])});
+    if answer->>'status'<>'conflict' then raise exception 'Stale writer accepted'; end if;
     answer:=public.read_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)});
     if answer->>'digest'<>{quote(final_digest)} or jsonb_array_length(answer->'changes')<>2
         then raise exception 'V3 multi-revision feed failed'; end if;
@@ -849,16 +832,15 @@ begin
         raise exception 'Private list read allowed';
     exception when insufficient_privilege then null;
     end;
-    perform set_config('request.jwt.claims',{admin_claims},true);
-    revision:=public.rollback_list_rows_v3({quote(shared_list)},revision+2,{quote(final_digest)},{quote(payload)});
-    perform set_config('request.jwt.claims',{member_claims},true);
-    if public.read_list_rows_v3({quote(shared_list)},-1,'')->>'payload' is distinct from {quote(payload)}
-        or not exists(select 1 from public.list_states where list_id={quote(shared_list)} and revision=revision)
-        then raise exception 'Legacy rollback failed'; end if;
+    begin
+        perform public.commit_list_rows_v3({quote(private_admin_list)},revision,{quote(base_digest)},{quote(next_digest)},{json_sql([row_c])});
+        raise exception 'Private list write allowed';
+    exception when insufficient_privilege then null;
+    end;
 end $list_rows_v3$;
-rollback;""".replace("and revision=revision",""))
-    denied(lambda: catalog_rpc(inactive_token,"read_list_rows_v3",dict(p_list_id=shared_list,p_known_revision=-1,p_known_digest="")))
-    print("List rows V3: legacy cutover, restricted old writes, digest, delta, replay, rollback and RLS verified")
+rollback;""")
+assert list_read(member_token,shared_list)==full_list
+print("List V3: new lists, retired V2 RPCs, digest, delta, replay, conflicts and RLS verified")
 
 # Verify revocation against real JWTs, rather than only an inactive profile.
 second_member=request("/auth/v1/token?grant_type=password",{"email":"member@example.test","password":"CaptureOnly-2026!"},anon)["access_token"]
@@ -871,10 +853,8 @@ denied(lambda: catalog_rpc(second_member,"read_catalog_rows_v2",v2_read))
 denied(lambda: catalog_rpc(second_member,"sync_catalog_outlet_prices_v2",dict(p_observations=[],p_scopes=[])))
 denied(lambda: catalog_rpc(second_member,"read_expenses",dict(category="smoking",from_date=None,through_date="2026-12-11")))
 denied(lambda: catalog_rpc(second_member,"save_expense",dict(category="smoking",entry_id=uid(),target=member,spent_on="2026-12-11",amount=100,values_json={})))
-denied(lambda: catalog_rpc(second_member,"read_list_snapshot_v2",dict(p_list_id=shared_list,p_known_revision=full_list["revision"])))
-denied(lambda: catalog_rpc(second_member,"commit_list_snapshot_v2",dict(p_list_id=shared_list,p_expected_revision=full_list["revision"],p_payload=payload)))
-if os.environ.get("BUYLIST_ARCHITECTURE_STAGING")=="1":
-    denied(lambda: catalog_rpc(second_member,"read_list_rows_v3",dict(p_list_id=shared_list,p_known_revision=-1,p_known_digest="")))
+denied(lambda: list_read(second_member,shared_list))
+denied(lambda: catalog_rpc(second_member,"commit_list_rows_v3",dict(p_list_id=shared_list,p_expected_revision=rev,p_base_digest=base_digest,p_next_digest=next_digest,p_changes=[row_c])))
 assert catalog_rpc(token,"buylist_revoke_sessions",dict(target=member,keep_current=False))>=1
 assert catalog_rpc(member_token,"buylist_session_valid",{}) is False
 denied(lambda: catalog_rpc(member_token,"read_catalog_rows_v2",v2_read))
