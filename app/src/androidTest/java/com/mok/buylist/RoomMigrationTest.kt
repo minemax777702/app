@@ -119,6 +119,42 @@ class RoomMigrationTest {
         }
     }
 
+    @Test fun accountDatabaseScopesPrivateRowsButSharesCatalog() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "account-scopes-test.db"
+        context.deleteDatabase(name)
+        val database = AppDatabase.create(context, name)
+        try {
+            val first = database.shoppingDao("first")
+            val second = database.shoppingDao("second")
+            val catalog = database.shoppingDao()
+            val item = com.mok.buylist.data.ShoppingItem(id = "same", name = "Молоко")
+            first.insertItem(item)
+            second.insertItem(item.copy(name = "Хлеб"))
+            first.upsertCustomProduct(com.mok.buylist.data.CustomProduct("shared", "Общий товар", "", 100))
+            assertEquals("Молоко", first.getAllItems().single().name)
+            assertEquals("Хлеб", second.getAllItems().single().name)
+            assertTrue(catalog.getAllItems().isEmpty())
+            assertEquals(first.getCustomProducts(), second.getCustomProducts())
+            first.upsertTombstone(com.mok.buylist.data.Tombstone(0, "private", 100))
+            first.upsertTombstone(com.mok.buylist.data.Tombstone(5, "shared", 100))
+            assertEquals(setOf("private", "shared"), first.getTombstones().map { it.target }.toSet())
+            assertEquals(listOf("shared"), second.getTombstones().map { it.target })
+            val firstOutbox = com.mok.buylist.data.ListChangeOutbox(database, "account", "first", "first")
+            val secondOutbox = com.mok.buylist.data.ListChangeOutbox(database, "account", "second", "second")
+            firstOutbox.enable()
+            secondOutbox.enable()
+            val before = second.listOutboxWatermark()
+            first.setQuantity("same", 2, 200, "buyer")
+            assertEquals(before, second.listOutboxWatermark())
+            assertEquals(2, first.getAllItems().single().quantity)
+            assertEquals(1, second.getAllItems().single().quantity)
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
     @Test fun v24PreservesCatalogPricesAndArchive() = checkUpgrade(24)
     @Test fun simulatedV25PreservesWeightedFlag() = checkUpgrade(25)
     @Test fun simulatedV26PreservesReceipts() = checkUpgrade(26)
@@ -145,7 +181,7 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(33, db.version)
+                assertEquals(34, db.version)
                 db.query("SELECT dirty FROM architecture_projection_state WHERE id=1").use {
                     assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0))
                 }
@@ -182,7 +218,7 @@ class RoomMigrationTest {
                 val migrated = AppDatabase.create(context, name)
                 try {
                     val db = migrated.openHelper.writableDatabase
-                    assertEquals("Migration from v$version", 33, db.version)
+                    assertEquals("Migration from v$version", 34, db.version)
                     db.query("SELECT name,createdAt FROM items WHERE id='item-fixture'").use {
                         assertTrue("Item from v$version", it.moveToFirst())
                         assertEquals("Молоко", it.getString(0))
@@ -211,7 +247,7 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(33, db.version)
+                assertEquals(34, db.version)
                 for (table in listOf("catalog_identity_map", "trip_projection", "purchase_projection", "fiscal_line_projection", "architecture_projection_issues", "normalization_jobs", "list_outbox_changes", "list_outbox_scope", "catalog_references", "history_revisions", "normalization_evidence")) {
                     db.query("SELECT count(*) FROM $table").use {
                         assertTrue(it.moveToFirst())
@@ -313,7 +349,7 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(33, db.version)
+                assertEquals(34, db.version)
                 db.query("SELECT plannedStoreId,plannedStoreAt FROM items WHERE id='item-fixture'").use {
                     assertTrue(it.moveToFirst())
                     assertEquals(if (version >= 27) "store-fixture" else "", it.getString(0))

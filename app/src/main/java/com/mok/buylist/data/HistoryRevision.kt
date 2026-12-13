@@ -10,7 +10,7 @@ import java.security.MessageDigest
  * Keep the original fiscal JSON, archive strings and receipt links independently
  * of the mutable display projection. Never include these rows in the catalog.
  */
-@Entity(tableName = "history_revisions", indices = [Index(value = ["entityType", "entityKey", "sequence"])])
+@Entity(tableName = "history_revisions", indices = [Index(value = ["scopeId", "entityType", "entityKey", "sequence"])])
 data class HistoryRevision(
     @PrimaryKey(autoGenerate = true) val sequence: Long = 0,
     val entityType: String,
@@ -30,6 +30,7 @@ data class HistoryRevision(
     val deleted: Boolean,
     val recordedAt: Long,
     val fiscalDigest: String?,
+    @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
 )
 
 internal fun fiscalPayloadDigest(payload: String): String = MessageDigest.getInstance("SHA-256")
@@ -62,10 +63,12 @@ internal object HistoryRevisionTracking {
     /** Migration baseline plus future transactional mutations. No SQL JSON
      * extension required, and no trigger touches current purchase facts.
      */
-    fun install(db: SupportSQLiteDatabase, backfill: Boolean) {
+    fun install(db: SupportSQLiteDatabase, backfill: Boolean, scoped: Boolean = false) {
+        val targetColumns = if (scoped) "scopeId,$columns" else columns
         for (source in sources) {
             if (backfill) {
-                db.execSQL("INSERT INTO history_revisions($columns) SELECT ${select(source, "original", "baseline")} FROM ${source.table} original")
+                val values = select(source, "original", "baseline")
+                db.execSQL("INSERT INTO history_revisions($targetColumns) SELECT ${if (scoped) "original.scopeId," else ""}$values FROM ${source.table} original")
             }
             for (event in listOf("INSERT", "UPDATE", "DELETE")) {
                 val row = if (event == "DELETE") "OLD" else "NEW"
@@ -74,7 +77,8 @@ internal object HistoryRevisionTracking {
                     " WHEN " + source.values("OLD").zip(source.values("NEW"))
                         .joinToString(" OR ") { (old, new) -> "($old) IS NOT ($new)" }
                 } else ""
-                db.execSQL("CREATE TRIGGER IF NOT EXISTS history_${source.table}_${event.lowercase(java.util.Locale.ROOT)} AFTER $event ON ${source.table}$changed BEGIN INSERT INTO history_revisions($columns) VALUES (${select(source, row, operation)}); END")
+                val values = select(source, row, operation)
+                db.execSQL("CREATE TRIGGER IF NOT EXISTS history_${source.table}_${event.lowercase(java.util.Locale.ROOT)} AFTER $event ON ${source.table}$changed BEGIN INSERT INTO history_revisions($targetColumns) VALUES (${if (scoped) "$row.scopeId," else ""}$values); END")
             }
         }
     }

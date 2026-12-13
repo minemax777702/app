@@ -5,22 +5,24 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /** A fiscal receipt belongs to one archive, independently of other receipts in the trip. */
-@Entity(tableName = "archive_receipts", indices = [Index(value = ["archiveUid"])])
+@Entity(tableName = "archive_receipts", primaryKeys = ["scopeId", "key"], indices = [Index(value = ["scopeId", "archiveUid"])])
 data class StoredReceipt(
-    @PrimaryKey val key: String,
+    val key: String,
     val archiveUid: String,
     val storeId: String,
     val json: String,
     val updatedAt: Long,
     val deleted: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
 )
 
-@Entity(tableName = "receipt_links", primaryKeys = ["receiptKey", "lineIndex"])
+@Entity(tableName = "receipt_links", primaryKeys = ["scopeId", "receiptKey", "lineIndex"])
 data class StoredReceiptLink(
     val receiptKey: String,
     val lineIndex: Int,
     val eventIds: String,
     val updatedAt: Long,
+    @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
 ) {
     val ids: Set<String> get() = eventIds.split('|').filter { it.isNotBlank() }.toSet()
 }

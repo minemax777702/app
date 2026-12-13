@@ -12,7 +12,7 @@ import com.mok.buylist.sync.TombKind
  */
 @Entity(
     tableName = "catalog_references",
-    primaryKeys = ["ownerType", "ownerKey", "role"],
+    primaryKeys = ["scopeId", "ownerType", "ownerKey", "role"],
     foreignKeys = [
         ForeignKey(entity = CatalogIdentityMapping::class, parentColumns = ["productUuid"], childColumns = ["productUuid"]),
         ForeignKey(entity = CatalogIdentityMapping::class, parentColumns = ["productUuid"], childColumns = ["resolvedUuid"]),
@@ -27,6 +27,7 @@ data class CatalogReferenceRow(
     val productUuid: String?,
     val resolvedUuid: String?,
     val status: String,
+    @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
 )
 
 /** Length-prefixed tuple encoding avoids collisions even in imported legacy keys. */

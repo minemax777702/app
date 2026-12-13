@@ -35,10 +35,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         HistoryRevision::class,
         NormalizationEvidence::class,
     ],
-    version = 33,
+    version = 34,
 )
 abstract class AppDatabase : RoomDatabase() {
-    abstract fun shoppingDao(): ShoppingDao
+    abstract fun roomShoppingDao(): RoomShoppingDao
+    fun shoppingDao(scopeId: String = ""): ShoppingDao = ShoppingDao(roomShoppingDao(), scopeId)
 
     companion object {
         /** Добавляем поля: время изменения и отметку об удалении. */
@@ -363,16 +364,99 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** A07: preserve existing rows while introducing an explicit list scope.
+         * Blank scope is the standalone guest database or account-wide catalog. */
+        private val MIGRATION_33_34 = object : Migration(33, 34) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val obsolete = db.query("SELECT name FROM sqlite_master WHERE type='trigger' AND (name LIKE 'history_%' OR name LIKE 'architecture_dirty_%' OR name LIKE 'list_outbox_%')").use { cursor ->
+                    buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+                }
+                for (name in obsolete) db.execSQL("DROP TRIGGER IF EXISTS `" + name.replace("`", "``") + "`")
+                db.execSQL("""ALTER TABLE `items` RENAME TO `a07_old_items`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `items` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `nameKey` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL DEFAULT 0, `deleted` INTEGER NOT NULL DEFAULT 0, `authorId` TEXT NOT NULL DEFAULT '', `quantity` INTEGER NOT NULL DEFAULT 1, `purchaseEvent` TEXT NOT NULL DEFAULT '', `productId` INTEGER NOT NULL DEFAULT 0, `weightGrams` INTEGER, `customProductId` TEXT NOT NULL DEFAULT '', `plannedStoreId` TEXT NOT NULL DEFAULT '', `plannedStoreAt` INTEGER NOT NULL DEFAULT 0, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `id`))""")
+                db.execSQL("""INSERT INTO `items` (`id`,`name`,`nameKey`,`createdAt`,`updatedAt`,`deleted`,`authorId`,`quantity`,`purchaseEvent`,`productId`,`weightGrams`,`customProductId`,`plannedStoreId`,`plannedStoreAt`) SELECT `id`,`name`,`nameKey`,`createdAt`,`updatedAt`,`deleted`,`authorId`,`quantity`,`purchaseEvent`,`productId`,`weightGrams`,`customProductId`,`plannedStoreId`,`plannedStoreAt` FROM `a07_old_items`""")
+                db.execSQL("""DROP TABLE `a07_old_items`""")
+                db.execSQL("""CREATE UNIQUE INDEX IF NOT EXISTS `index_items_scopeId_nameKey` ON `items` (`scopeId`, `nameKey`)""")
+                db.execSQL("""ALTER TABLE `archived_lists` RENAME TO `a07_old_archived_lists`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `archived_lists` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `completedAt` INTEGER NOT NULL, `itemCount` INTEGER NOT NULL, `items` TEXT NOT NULL, `tripMillis` INTEGER NOT NULL DEFAULT 0, `visits` INTEGER NOT NULL DEFAULT 0, `uid` TEXT NOT NULL DEFAULT '', `buyers` TEXT NOT NULL DEFAULT '', `quantities` TEXT NOT NULL DEFAULT '', `purchaseEvents` TEXT NOT NULL DEFAULT '', `remainingEvents` TEXT NOT NULL DEFAULT '', `scopeId` TEXT NOT NULL DEFAULT '')""")
+                db.execSQL("""INSERT INTO `archived_lists` (`id`,`completedAt`,`itemCount`,`items`,`tripMillis`,`visits`,`uid`,`buyers`,`quantities`,`purchaseEvents`,`remainingEvents`) SELECT `id`,`completedAt`,`itemCount`,`items`,`tripMillis`,`visits`,`uid`,`buyers`,`quantities`,`purchaseEvents`,`remainingEvents` FROM `a07_old_archived_lists`""")
+                db.execSQL("""DROP TABLE `a07_old_archived_lists`""")
+                db.execSQL("""CREATE UNIQUE INDEX IF NOT EXISTS `index_archived_lists_scopeId_uid` ON `archived_lists` (`scopeId`, `uid`)""")
+                db.execSQL("""ALTER TABLE `tombstones` RENAME TO `a07_old_tombstones`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `tombstones` (`kind` INTEGER NOT NULL, `target` TEXT NOT NULL, `deletedAt` INTEGER NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `kind`, `target`))""")
+                db.execSQL("""INSERT INTO `tombstones` (`kind`,`target`,`deletedAt`) SELECT `kind`,`target`,`deletedAt` FROM `a07_old_tombstones`""")
+                db.execSQL("""DROP TABLE `a07_old_tombstones`""")
+                db.execSQL("""ALTER TABLE `users` RENAME TO `a07_old_users`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `users` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `id`))""")
+                db.execSQL("""INSERT INTO `users` (`id`,`name`,`updatedAt`) SELECT `id`,`name`,`updatedAt` FROM `a07_old_users`""")
+                db.execSQL("""DROP TABLE `a07_old_users`""")
+                db.execSQL("""ALTER TABLE `archive_receipts` RENAME TO `a07_old_archive_receipts`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `archive_receipts` (`key` TEXT NOT NULL, `archiveUid` TEXT NOT NULL, `storeId` TEXT NOT NULL, `json` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `key`))""")
+                db.execSQL("""INSERT INTO `archive_receipts` (`key`,`archiveUid`,`storeId`,`json`,`updatedAt`,`deleted`) SELECT `key`,`archiveUid`,`storeId`,`json`,`updatedAt`,`deleted` FROM `a07_old_archive_receipts`""")
+                db.execSQL("""DROP TABLE `a07_old_archive_receipts`""")
+                db.execSQL("""CREATE INDEX IF NOT EXISTS `index_archive_receipts_scopeId_archiveUid` ON `archive_receipts` (`scopeId`, `archiveUid`)""")
+                db.execSQL("""ALTER TABLE `receipt_links` RENAME TO `a07_old_receipt_links`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `receipt_links` (`receiptKey` TEXT NOT NULL, `lineIndex` INTEGER NOT NULL, `eventIds` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `receiptKey`, `lineIndex`))""")
+                db.execSQL("""INSERT INTO `receipt_links` (`receiptKey`,`lineIndex`,`eventIds`,`updatedAt`) SELECT `receiptKey`,`lineIndex`,`eventIds`,`updatedAt` FROM `a07_old_receipt_links`""")
+                db.execSQL("""DROP TABLE `a07_old_receipt_links`""")
+                db.execSQL("""ALTER TABLE `trip_projection` RENAME TO `a07_old_trip_projection`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `trip_projection` (`uid` TEXT NOT NULL, `completedAt` INTEGER NOT NULL, `itemCount` INTEGER NOT NULL, `tripMillis` INTEGER NOT NULL, `visits` INTEGER NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `uid`))""")
+                db.execSQL("""INSERT INTO `trip_projection` (`uid`,`completedAt`,`itemCount`,`tripMillis`,`visits`) SELECT `uid`,`completedAt`,`itemCount`,`tripMillis`,`visits` FROM `a07_old_trip_projection`""")
+                db.execSQL("""DROP TABLE `a07_old_trip_projection`""")
+                db.execSQL("""ALTER TABLE `purchase_projection` RENAME TO `a07_old_purchase_projection`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `purchase_projection` (`archiveUid` TEXT NOT NULL, `kind` TEXT NOT NULL, `lineIndex` INTEGER NOT NULL, `eventId` TEXT, `legacyProductKey` TEXT, `productUuid` TEXT, `name` TEXT NOT NULL, `buyer` TEXT NOT NULL, `storeId` TEXT NOT NULL, `quantity` INTEGER, `weightGrams` INTEGER, `unitPriceKopecks` INTEGER, `paidKopecks` INTEGER, `boughtAt` INTEGER, `rawEvent` TEXT NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `archiveUid`, `kind`, `lineIndex`))""")
+                db.execSQL("""INSERT INTO `purchase_projection` (`archiveUid`,`kind`,`lineIndex`,`eventId`,`legacyProductKey`,`productUuid`,`name`,`buyer`,`storeId`,`quantity`,`weightGrams`,`unitPriceKopecks`,`paidKopecks`,`boughtAt`,`rawEvent`) SELECT `archiveUid`,`kind`,`lineIndex`,`eventId`,`legacyProductKey`,`productUuid`,`name`,`buyer`,`storeId`,`quantity`,`weightGrams`,`unitPriceKopecks`,`paidKopecks`,`boughtAt`,`rawEvent` FROM `a07_old_purchase_projection`""")
+                db.execSQL("""DROP TABLE `a07_old_purchase_projection`""")
+                db.execSQL("""CREATE INDEX IF NOT EXISTS `index_purchase_projection_eventId` ON `purchase_projection` (`eventId`)""")
+                db.execSQL("""CREATE INDEX IF NOT EXISTS `index_purchase_projection_productUuid` ON `purchase_projection` (`productUuid`)""")
+                db.execSQL("""ALTER TABLE `fiscal_line_projection` RENAME TO `a07_old_fiscal_line_projection`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `fiscal_line_projection` (`receiptKey` TEXT NOT NULL, `lineIndex` INTEGER NOT NULL, `groupedIndex` INTEGER NOT NULL, `name` TEXT NOT NULL, `unit` INTEGER NOT NULL, `quantity` TEXT NOT NULL, `unitPriceKopecks` INTEGER NOT NULL, `sumKopecks` INTEGER NOT NULL, `barcode` TEXT NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `receiptKey`, `lineIndex`))""")
+                db.execSQL("""INSERT INTO `fiscal_line_projection` (`receiptKey`,`lineIndex`,`groupedIndex`,`name`,`unit`,`quantity`,`unitPriceKopecks`,`sumKopecks`,`barcode`) SELECT `receiptKey`,`lineIndex`,`groupedIndex`,`name`,`unit`,`quantity`,`unitPriceKopecks`,`sumKopecks`,`barcode` FROM `a07_old_fiscal_line_projection`""")
+                db.execSQL("""DROP TABLE `a07_old_fiscal_line_projection`""")
+                db.execSQL("""ALTER TABLE `architecture_projection_issues` RENAME TO `a07_old_architecture_projection_issues`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `architecture_projection_issues` (`issue` TEXT NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `issue`))""")
+                db.execSQL("""INSERT INTO `architecture_projection_issues` (`issue`) SELECT `issue` FROM `a07_old_architecture_projection_issues`""")
+                db.execSQL("""DROP TABLE `a07_old_architecture_projection_issues`""")
+                db.execSQL("""ALTER TABLE `architecture_projection_state` RENAME TO `a07_old_architecture_projection_state`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `architecture_projection_state` (`id` INTEGER NOT NULL, `dirty` INTEGER NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `id`))""")
+                db.execSQL("""INSERT INTO `architecture_projection_state` (`id`,`dirty`) SELECT `id`,`dirty` FROM `a07_old_architecture_projection_state`""")
+                db.execSQL("""DROP TABLE `a07_old_architecture_projection_state`""")
+                db.execSQL("""ALTER TABLE `list_outbox_changes` RENAME TO `a07_old_list_outbox_changes`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `list_outbox_changes` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `entityType` TEXT NOT NULL, `entityKey` TEXT NOT NULL, `operation` TEXT NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '')""")
+                db.execSQL("""INSERT INTO `list_outbox_changes` (`sequence`,`entityType`,`entityKey`,`operation`) SELECT `sequence`,`entityType`,`entityKey`,`operation` FROM `a07_old_list_outbox_changes`""")
+                db.execSQL("""DROP TABLE `a07_old_list_outbox_changes`""")
+                db.execSQL("""CREATE INDEX IF NOT EXISTS `index_list_outbox_changes_scopeId_sequence` ON `list_outbox_changes` (`scopeId`, `sequence`)""")
+                db.execSQL("""ALTER TABLE `list_outbox_scope` RENAME TO `a07_old_list_outbox_scope`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `list_outbox_scope` (`id` INTEGER NOT NULL, `accountId` TEXT NOT NULL, `listId` TEXT NOT NULL, `acknowledgedRevision` INTEGER NOT NULL, `acknowledgedSequence` INTEGER NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `id`))""")
+                db.execSQL("""INSERT INTO `list_outbox_scope` (`id`,`accountId`,`listId`,`acknowledgedRevision`,`acknowledgedSequence`) SELECT `id`,`accountId`,`listId`,`acknowledgedRevision`,`acknowledgedSequence` FROM `a07_old_list_outbox_scope`""")
+                db.execSQL("""DROP TABLE `a07_old_list_outbox_scope`""")
+                db.execSQL("""ALTER TABLE `catalog_references` RENAME TO `a07_old_catalog_references`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `catalog_references` (`ownerType` TEXT NOT NULL, `ownerKey` TEXT NOT NULL, `role` TEXT NOT NULL, `legacyKey` TEXT, `productUuid` TEXT, `resolvedUuid` TEXT, `status` TEXT NOT NULL, `scopeId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`scopeId`, `ownerType`, `ownerKey`, `role`), FOREIGN KEY(`productUuid`) REFERENCES `catalog_identity_map`(`productUuid`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`resolvedUuid`) REFERENCES `catalog_identity_map`(`productUuid`) ON UPDATE NO ACTION ON DELETE NO ACTION )""")
+                db.execSQL("""INSERT INTO `catalog_references` (`ownerType`,`ownerKey`,`role`,`legacyKey`,`productUuid`,`resolvedUuid`,`status`) SELECT `ownerType`,`ownerKey`,`role`,`legacyKey`,`productUuid`,`resolvedUuid`,`status` FROM `a07_old_catalog_references`""")
+                db.execSQL("""DROP TABLE `a07_old_catalog_references`""")
+                db.execSQL("""CREATE INDEX IF NOT EXISTS `index_catalog_references_productUuid` ON `catalog_references` (`productUuid`)""")
+                db.execSQL("""CREATE INDEX IF NOT EXISTS `index_catalog_references_resolvedUuid` ON `catalog_references` (`resolvedUuid`)""")
+                db.execSQL("""CREATE INDEX IF NOT EXISTS `index_catalog_references_legacyKey` ON `catalog_references` (`legacyKey`)""")
+                db.execSQL("""ALTER TABLE `history_revisions` RENAME TO `a07_old_history_revisions`""")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS `history_revisions` (`sequence` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `entityType` TEXT NOT NULL, `entityKey` TEXT NOT NULL, `operation` TEXT NOT NULL, `archiveUid` TEXT NOT NULL, `storeId` TEXT NOT NULL, `payload` TEXT NOT NULL, `names` TEXT NOT NULL, `buyers` TEXT NOT NULL, `quantities` TEXT NOT NULL, `remaining` TEXT NOT NULL, `itemCount` INTEGER, `tripMillis` INTEGER, `visits` INTEGER, `sourceAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `recordedAt` INTEGER NOT NULL, `fiscalDigest` TEXT, `scopeId` TEXT NOT NULL DEFAULT '')""")
+                db.execSQL("""INSERT INTO `history_revisions` (`sequence`,`entityType`,`entityKey`,`operation`,`archiveUid`,`storeId`,`payload`,`names`,`buyers`,`quantities`,`remaining`,`itemCount`,`tripMillis`,`visits`,`sourceAt`,`deleted`,`recordedAt`,`fiscalDigest`) SELECT `sequence`,`entityType`,`entityKey`,`operation`,`archiveUid`,`storeId`,`payload`,`names`,`buyers`,`quantities`,`remaining`,`itemCount`,`tripMillis`,`visits`,`sourceAt`,`deleted`,`recordedAt`,`fiscalDigest` FROM `a07_old_history_revisions`""")
+                db.execSQL("""DROP TABLE `a07_old_history_revisions`""")
+                db.execSQL("""CREATE INDEX IF NOT EXISTS `index_history_revisions_scopeId_entityType_entityKey_sequence` ON `history_revisions` (`scopeId`, `entityType`, `entityKey`, `sequence`)""")
+                db.execSQL("UPDATE architecture_projection_state SET dirty=1")
+                HistoryRevisionTracking.install(db, backfill = false, scoped = true)
+            }
+        }
+
         fun create(context: Context, name: String = "shopping.db"): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, name)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-                    MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33,
+                    MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34,
                 )
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
-                        HistoryRevisionTracking.install(db, backfill = false)
+                        HistoryRevisionTracking.install(db, backfill = false, scoped = true)
                     }
                 })
                 .build()

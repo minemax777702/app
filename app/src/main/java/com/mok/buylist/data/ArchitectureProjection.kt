@@ -10,30 +10,36 @@ import com.mok.buylist.sync.Snapshot
 @Entity(tableName = "catalog_identity_map", indices = [Index(value = ["productUuid"], unique = true)])
 data class CatalogIdentityMapping(@PrimaryKey val legacyKey: String, val productUuid: String)
 
-@Entity(tableName = "trip_projection")
-data class TripProjection(@PrimaryKey val uid: String, val completedAt: Long, val itemCount: Int,
-    val tripMillis: Long, val visits: Int)
+@Entity(tableName = "trip_projection", primaryKeys = ["scopeId", "uid"])
+data class TripProjection(val uid: String, val completedAt: Long, val itemCount: Int,
+    val tripMillis: Long, val visits: Int,
+    @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
+)
 
 /** Preserve both legacy position and event ID; malformed or duplicate event IDs are not discarded. */
-@Entity(tableName = "purchase_projection", primaryKeys = ["archiveUid", "kind", "lineIndex"],
+@Entity(tableName = "purchase_projection", primaryKeys = ["scopeId", "archiveUid", "kind", "lineIndex"],
     indices = [Index(value = ["eventId"]), Index(value = ["productUuid"])])
 data class PurchaseProjection(val archiveUid: String, val kind: String, val lineIndex: Int,
     val eventId: String?, val legacyProductKey: String?, val productUuid: String?,
     val name: String, val buyer: String, val storeId: String, val quantity: Int?,
     val weightGrams: Int?, val unitPriceKopecks: Long?, val paidKopecks: Long?,
-    val boughtAt: Long?, val rawEvent: String)
+    val boughtAt: Long?, val rawEvent: String,
+    @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
+)
 
 /** Fiscal source rows are not aggregated. groupedIndex bridges the legacy receipt-link index. */
-@Entity(tableName = "fiscal_line_projection", primaryKeys = ["receiptKey", "lineIndex"])
+@Entity(tableName = "fiscal_line_projection", primaryKeys = ["scopeId", "receiptKey", "lineIndex"])
 data class FiscalLineProjection(val receiptKey: String, val lineIndex: Int, val groupedIndex: Int,
     val name: String, val unit: Int, val quantity: String, val unitPriceKopecks: Long,
-    val sumKopecks: Long, val barcode: String)
+    val sumKopecks: Long, val barcode: String,
+    @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
+)
 
-@Entity(tableName = "architecture_projection_issues")
-data class ArchitectureProjectionIssue(@PrimaryKey val issue: String)
+@Entity(tableName = "architecture_projection_issues", primaryKeys = ["scopeId", "issue"])
+data class ArchitectureProjectionIssue(val issue: String, @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "")
 
-@Entity(tableName = "architecture_projection_state")
-data class ArchitectureProjectionState(@PrimaryKey val id: Int = 1, val dirty: Boolean = true)
+@Entity(tableName = "architecture_projection_state", primaryKeys = ["scopeId", "id"])
+data class ArchitectureProjectionState(val id: Int = 1, val dirty: Boolean = true, @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "")
 
 @Entity(tableName = "normalization_jobs", indices = [Index(value = ["nextAt"])])
 data class NormalizationJob(@PrimaryKey val jobKey: String, val failures: Int, val nextAt: Long,
@@ -44,8 +50,8 @@ data class NormalizationJob(@PrimaryKey val jobKey: String, val failures: Int, v
 /** Rebuildable shadow tables. They must not be used for writes or totals until reconciliation.
  * The persistent identity map is intentionally not cleared with the shadow rows.
  */
-internal class ArchitectureProjection(private val db: AppDatabase) {
-    private val dao = db.shoppingDao()
+internal class ArchitectureProjection(private val db: AppDatabase, scopeId: String = "") {
+    private val dao = db.shoppingDao(scopeId)
 
     private fun installDirtyTracking() {
         val sqlite = db.openHelper.writableDatabase
