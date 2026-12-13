@@ -36,8 +36,18 @@ private fun Snapshot.wireRecords(): List<Pair<ListWireKey, Snapshot>> = buildLis
     }
 }
 
-private fun hash(value: String): String = MessageDigest.getInstance("SHA-256")
-    .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+private const val HEX_DIGITS = "0123456789abcdef"
+
+private fun hash(value: String): String {
+    val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+    val hex = CharArray(bytes.size * 2)
+    bytes.forEachIndexed { index, byte ->
+        val unsigned = byte.toInt() and 0xff
+        hex[index * 2] = HEX_DIGITS[unsigned ushr 4]
+        hex[index * 2 + 1] = HEX_DIGITS[unsigned and 0x0f]
+    }
+    return String(hex)
+}
 
 private const val MAX_ROWS = 20_000
 private const val MAX_WIRE_BYTES = 16 * 1024 * 1024L

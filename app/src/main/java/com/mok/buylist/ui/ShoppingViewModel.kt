@@ -213,7 +213,8 @@ class ShoppingViewModel internal constructor(application: Application, private v
             PricedLine(item.quantity, item.deleted, price, if (item.deleted) decodePurchaseEvent(item.purchaseEvent)?.weightGrams else item.weightGrams)
         }
         calculateShoppingTotals(lines)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), calculateShoppingTotals(emptyList()))
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), calculateShoppingTotals(emptyList()))
 
     /** Кнопка остаётся на месте, пока виден активный список. */
     val canFinish: StateFlow<Boolean> = combine(activeItems, bought, recent) { active, items, undo ->

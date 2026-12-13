@@ -137,7 +137,7 @@ internal class CatalogRedirectLedgerCache(private val preferences: android.conte
 @OptIn(FlowPreview::class)
 internal class SupabaseCloud(private val context: Context, parentScope: CoroutineScope,
     private val lentaSettings: LentaAddressSettings) {
-    private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]) +
+    private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]) + Dispatchers.Default +
         CoroutineExceptionHandler { _, error -> reportFailure("worker", error) })
     val configured = (BuildConfig.SUPABASE_URL.startsWith("https://") || (BuildConfig.UI_CAPTURE && BuildConfig.SUPABASE_URL == "http://10.0.2.2:54321")) && BuildConfig.SUPABASE_KEY.isNotBlank()
     private val client = if (configured) createSupabaseClient(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_KEY) {
@@ -1180,7 +1180,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private fun authenticated(uid: String): Boolean =
         account == uid && api().auth.currentUserOrNull()?.id == uid
 
-    suspend fun refresh(): Unit = refreshMutex.withLock {
+    suspend fun refresh(): Unit = withContext(Dispatchers.Default) { refreshInBackground() }
+
+    private suspend fun refreshInBackground(): Unit = refreshMutex.withLock {
         val uid = account ?: return@withLock
         if (!authenticated(uid)) { _status.value = "Офлайн"; return@withLock }
         _refreshing.value = true
@@ -1889,7 +1891,11 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         return commitLegacyList(cache.userId, cache.listId, revision, data)
     }
 
-    private suspend fun sync(cache: CloudWorkspace) {
+    private suspend fun sync(cache: CloudWorkspace): Unit = withContext(Dispatchers.Default) {
+        syncInBackground(cache)
+    }
+
+    private suspend fun syncInBackground(cache: CloudWorkspace) {
         val outbox = cache.repository.listChangeOutbox(cache.userId, cache.listId)
         repeat(4) {
             check(authenticated(cache.userId) && cache.job.isActive)

@@ -13,6 +13,17 @@ class ListWireManifestTest {
     private val source = SyncMerge.merge(Snapshot(items = listOf(item), archives = listOf(archive),
         receipts = listOf(receipt), receiptLinks = listOf(link)), Snapshot())
 
+    @Test fun digestKeepsExistingServerProtocolForUnicodeRows() {
+        fun referenceHash(value: String) = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        val manifest = ListWireManifest.fromSnapshot(source)
+        val expected = referenceHash(manifest.rows.entries.map { (key, payload) ->
+            referenceHash(key.section) + referenceHash(key.key) + referenceHash(payload)
+        }.sorted().joinToString(""))
+        assertEquals(expected, manifest.digest)
+        assertEquals(referenceHash(""), ListWireManifest.fromSnapshot(Snapshot()).digest)
+    }
+
     @Test fun oneChangedItemDoesNotResendArchivesOrFiscalRows() {
         val base = ListWireManifest.fromSnapshot(source)
         assertEquals(source, base.snapshot())
