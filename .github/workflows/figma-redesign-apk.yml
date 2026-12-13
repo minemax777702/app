@@ -390,9 +390,15 @@ jobs:
           set -euo pipefail
           chmod +x gradlew
           mkdir -p room-migration-evidence
-          # Retry only temporary Maven HTTP errors; compilation failures remain fatal.
+          # Retry temporary repository HTTP failures using a different endpoint.
+          # Compilation and migration failures remain fatal.
           for attempt in 1 2 3; do
-            if ./gradlew :app:assembleUiCapture :app:assembleUiCaptureAndroidTest -Pbuylist.roomMigrationCheck=true --build-cache --no-configuration-cache 2>&1 | tee "room-migration-evidence/build-$attempt.log"; then
+            mirror=""
+            if [[ "$attempt" -gt 1 ]]; then
+              mirror="google"
+              echo "Retrying dependencies through the Google-hosted Maven Central mirror."
+            fi
+            if BUYLIST_MAVEN_CENTRAL_MIRROR="$mirror" ./gradlew :app:assembleUiCapture :app:assembleUiCaptureAndroidTest -Pbuylist.roomMigrationCheck=true --build-cache --no-configuration-cache 2>&1 | tee "room-migration-evidence/build-$attempt.log"; then
               break
             fi
             if [[ "$attempt" == 3 ]] || ! grep -Eq 'status code (429|502|503|504)' "room-migration-evidence/build-$attempt.log"; then
