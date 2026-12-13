@@ -155,6 +155,36 @@ class RoomMigrationTest {
         }
     }
 
+    @Test fun catalogReferencesHaveOneSharedPhysicalRowAndPrivateOwnersStayIsolated() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "a07-shared-references.db"
+        context.deleteDatabase(name)
+        val database = AppDatabase.create(context, name)
+        try {
+            val first = database.shoppingDao("first")
+            val second = database.shoppingDao("second")
+            val common = com.mok.buylist.data.CatalogReferenceRow(
+                "card", "custom:shared", "product", "custom:shared", null, null, "unmapped")
+            val privateFirst = common.copy(ownerType = "item", ownerKey = "same", status = "first")
+            val privateSecond = privateFirst.copy(status = "second")
+            first.upsertCatalogReferences(listOf(common, privateFirst))
+            second.upsertCatalogReferences(listOf(common, privateSecond))
+            assertEquals(setOf(common, privateFirst), first.getCatalogReferences().toSet())
+            assertEquals(setOf(common, privateSecond), second.getCatalogReferences().toSet())
+            assertEquals(listOf(common), database.shoppingDao().getCatalogReferences())
+            database.openHelper.writableDatabase.query("SELECT COUNT(*) FROM catalog_references").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(3, it.getInt(0))
+            }
+            first.deleteCatalogReferences(listOf(privateFirst))
+            assertEquals(listOf(common), first.getCatalogReferences())
+            assertEquals(setOf(common, privateSecond), second.getCatalogReferences().toSet())
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
     @Test fun v33WorkspaceImportPreservesRawHistoryAndIsIdempotentAcrossLists() = kotlinx.coroutines.runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val firstName = "a07-legacy-first.db"

@@ -31,7 +31,7 @@ interface RoomShoppingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertNormalizationEvidence(row: NormalizationEvidence)
 
-    @Query("SELECT * FROM catalog_references WHERE scopeId=:scopeId ORDER BY ownerType,ownerKey,role")
+    @Query("SELECT * FROM catalog_references WHERE scopeId=:scopeId OR (scopeId='' AND ownerType IN ('card','barcode','store-product','outlet-price','redirect','tombstone')) ORDER BY ownerType,ownerKey,role")
     suspend fun getCatalogReferences(scopeId: String): List<CatalogReferenceRow>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -496,9 +496,21 @@ class ShoppingDao internal constructor(private val raw: RoomShoppingDao, private
 
     suspend fun getCatalogReferences(): List<CatalogReferenceRow> = raw.getCatalogReferences(scopeId).map { it.copy(scopeId = "") }
 
-    suspend fun upsertCatalogReferences(rows: List<CatalogReferenceRow>): Unit = raw.upsertCatalogReferences(rows.map { it.copy(scopeId = scopeId) })
+    // Catalog-owned references are stored once. Only private item, purchase,
+    // receipt and list-removal references belong to an individual list.
+    private fun scopedReference(row: CatalogReferenceRow): CatalogReferenceRow {
+        val ownerScope = when (row.ownerType) {
+            "card", "barcode", "store-product", "outlet-price", "redirect", "tombstone" -> ""
+            else -> scopeId
+        }
+        return row.copy(scopeId = ownerScope)
+    }
 
-    suspend fun deleteCatalogReferences(rows: List<CatalogReferenceRow>): Unit = raw.deleteCatalogReferences(rows.map { it.copy(scopeId = scopeId) })
+    suspend fun upsertCatalogReferences(rows: List<CatalogReferenceRow>): Unit =
+        raw.upsertCatalogReferences(rows.map(::scopedReference))
+
+    suspend fun deleteCatalogReferences(rows: List<CatalogReferenceRow>): Unit =
+        raw.deleteCatalogReferences(rows.map(::scopedReference))
 
     suspend fun findCatalogIdentityByUuid(uuid: String): CatalogIdentityMapping? = raw.findCatalogIdentityByUuid(uuid)
 

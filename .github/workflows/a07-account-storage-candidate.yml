@@ -9,7 +9,7 @@ permissions:
 
 concurrency:
   group: a07-account-storage-candidate
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   room-migrations:
@@ -110,6 +110,13 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: bash scripts/run-room-migration-tests.sh
+      - name: Preserve generated Room schema even if a test fails
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p room-migration-evidence
+          schema=app/schemas/com.mok.buylist.data.AppDatabase/34.json
+          if [[ -s "$schema" ]]; then cp "$schema" room-migration-evidence/; fi
       - name: Upload migration evidence
         if: always()
         uses: actions/upload-artifact@v6

@@ -85,10 +85,7 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     val syncObservation = CloudSyncObservation()
     // Used only by the list synchronization path. This checkpoint is an
     // optimization, never a substitute for the durable account transaction.
-    var capturedCatalog: Pair<Snapshot, Snapshot>? = null
-    // A previously displayed workspace can still have cancelling UI operations.
-    // Never compact its catalog in this process.
-    @Volatile var wasPublished = false
+    var capturedCatalog: Snapshot? = null
 }
 
 // PostgREST returns a JSON array even for one row. Avoid generic KType/reflection
@@ -187,11 +184,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private suspend fun hasLocalWorkspace(uid: String, listId: String, namespace: String): Boolean =
         accountDatabase(uid).shoppingDao(listId).getListOutboxScope() != null ||
             context.getDatabasePath("$namespace.db").exists()
-
-    internal suspend fun importCatalogNormalization(uid: String, jobs: List<com.mok.buylist.data.NormalizationJob>) {
-        check(authenticated(uid))
-        accountCatalog.importNormalization(uid, jobs)
-    }
 
     internal suspend fun claimCatalogNormalization(uid: String,
         candidates: List<com.mok.buylist.data.NormalizationCandidate>, now: Long): String? {
@@ -786,7 +778,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private var accountOutletCursor: Pair<String, Int>? = null
     private val signals = Channel<Unit>(Channel.CONFLATED)
     private val caches = mutableMapOf<String, CloudWorkspace>()
-    private val publishedNamespaces = mutableSetOf<String>()
     private val _directory = MutableStateFlow(CloudDirectory())
     val directory = _directory.asStateFlow()
     private val _workspace = MutableStateFlow<CloudWorkspace?>(null)
@@ -822,8 +813,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         if (value != null) {
             // The catalog already lives in this workspace's account database.
             if (_workspace.value !== value) value.repository.exportSnapshot()
-            value.wasPublished = true
-            publishedNamespaces.add(value.namespace)
         }
         withContext(Dispatchers.Main.immediate) { _workspace.value = value }
     }
@@ -1313,7 +1302,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         accountCatalogReadJob?.cancel()
         accountCatalogReadJob = null
         accountCatalogReads = null
-        publishedNamespaces.clear()
     }
 
     private fun closeLater(cache: CloudWorkspace) {
@@ -1585,7 +1573,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             com.mok.buylist.data.AccountWorkspaceMigration.importIfNeeded(context, db, me.id,
                 list.id, "$namespace.db", lentaSettings.read(me.id)?.address.orEmpty(),
                 cachedCatalogProtection(me.id), catalogRedirectCache.read(me.id))
-            value.wasPublished = namespace in publishedNamespaces
             if (!cachedOnly) sync(value)
             repository.prepareReceipts()
             repository.exportSyncSnapshot() // Advance the clock before permitting any local edit.
@@ -1937,16 +1924,16 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             // Applying remote changes is transactional, but local edits may have
             // arrived since the first export. Publish the latest durable snapshot.
             val envelope = outbox.capture { cache.repository.exportListSyncSnapshot() }
-            val catalogSources = Snapshot() to SharedCatalog.only(rawRemote)
-            if (cache.capturedCatalog != catalogSources) {
+            val remoteCatalog = SharedCatalog.only(rawRemote)
+            if (cache.capturedCatalog != remoteCatalog) {
                 check(authenticated(cache.userId) && cache.job.isActive)
                 // Local metadata is already durable in the same Room database.
                 // Import only the old remote payload before acknowledging V3.
-                if (catalogSources.second != Snapshot())
-                    accountCatalog.capture(cache.userId, listOf(catalogSources.second),
+                if (remoteCatalog != Snapshot())
+                    accountCatalog.capture(cache.userId, listOf(remoteCatalog),
                         cachedCatalogProtection(cache.userId), catalogRedirectCache.read(cache.userId))
                 check(authenticated(cache.userId) && cache.job.isActive)
-                cache.capturedCatalog = catalogSources
+                cache.capturedCatalog = remoteCatalog
             }
             val outgoing = SyncMerge.merge(SharedCatalog.listOnly(envelope.snapshot), SharedCatalog.listOnly(remote))
             val baseRows = checkNotNull(server.rows)
