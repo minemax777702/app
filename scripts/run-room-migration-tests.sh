@@ -30,6 +30,7 @@ repository_tests=(
     'com.mok.buylist.SyncRepositoryTest#receiptAndArchiveHistoryRevisionsSurviveCorrectionDetachAndDelete'
     'com.mok.buylist.SyncRepositoryTest#accountNormalizationClaimSurvivesListSwitchAndRestart'
     'com.mok.buylist.SyncRepositoryTest#catalogExportCacheInvalidatesOnEditAndAcknowledgement'
+    'com.mok.buylist.SyncRepositoryTest#accountOutletQueueSurvivesRestartAndAcknowledgement'
 )
 expected_count=$((room_count + ${#repository_tests[@]}))
 tests="$(IFS=,; echo "com.mok.buylist.RoomMigrationTest,${repository_tests[*]}")"

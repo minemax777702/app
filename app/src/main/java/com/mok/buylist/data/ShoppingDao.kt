@@ -149,6 +149,8 @@ interface ShoppingDao {
     suspend fun getAllOutletPrices(): List<OutletPriceObservation>
     @Query("SELECT * FROM outlet_price_observations WHERE synced=0 ORDER BY observedAt,provider,outletId,productKey LIMIT :limit OFFSET :offset")
     suspend fun pendingOutletPrices(limit: Int, offset: Int = 0): List<OutletPriceObservation>
+    @Query("SELECT * FROM outlet_price_observations WHERE provider=:provider AND outletId=:outletId AND productKey=:productKey AND observedAt=:observedAt LIMIT 1")
+    suspend fun getOutletObservation(provider: String, outletId: String, productKey: String, observedAt: Long): OutletPriceObservation?
     @Query("SELECT * FROM outlet_price_observations WHERE provider=:provider AND outletId=:outletId")
     suspend fun getOutletPrices(provider: String, outletId: String): List<OutletPriceObservation>
     @Insert(onConflict = OnConflictStrategy.IGNORE)

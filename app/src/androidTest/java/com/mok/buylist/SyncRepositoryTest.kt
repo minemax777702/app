@@ -943,4 +943,29 @@ class SyncRepositoryTest {
             com.mok.buylist.data.CustomProduct("cache-product", "Изменённый товар", updatedAt = 200))))
         assertTrue(repo.exportSharedCatalog().customProducts.any { it.id == "cache-product" && it.name == "Изменённый товар" })
     }
+
+    @Test
+    fun accountOutletQueueSurvivesRestartAndAcknowledgement() = runBlocking {
+        val account = java.util.UUID.randomUUID().toString()
+        val other = java.util.UUID.randomUUID().toString()
+        val names = listOf(account, other).map { com.mok.buylist.data.AccountCatalogStore.databaseName(it) }
+        val row = com.mok.buylist.data.OutletPriceObservation("lenta", "50", "lenta:123", 100, 10000, false, "card")
+        val second = row.copy(observedAt = 101, priceKopecks = 11000)
+        try {
+            val store = com.mok.buylist.data.AccountCatalogStore(context)
+            val first = store.captureOutletPrices(account, listOf(row, row, second))
+            assertEquals(listOf(row, second), first.pending)
+            assertTrue(first.alreadyConfirmed.isEmpty())
+            val reopened = com.mok.buylist.data.AccountCatalogStore(context)
+            assertEquals(first.pending, reopened.captureOutletPrices(account, emptyList()).pending)
+            assertTrue(reopened.captureOutletPrices(other, emptyList()).pending.isEmpty())
+            val confirmed = row.copy(priceKopecks = 12000, synced = true)
+            reopened.confirmOutletPrices(account, listOf(confirmed))
+            val recovered = store.captureOutletPrices(account, listOf(row))
+            assertEquals(listOf(second), recovered.pending)
+            assertEquals(listOf(confirmed), recovered.alreadyConfirmed)
+            assertTrue(store.captureOutletPrices(other, listOf(row)).alreadyConfirmed.isEmpty())
+            assertEquals(listOf(row), reopened.captureOutletPrices(other, emptyList()).pending)
+        } finally { names.forEach { context.deleteDatabase(it) } }
+    }
 }

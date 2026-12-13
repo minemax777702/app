@@ -468,7 +468,7 @@ private fun ExpenseEntrySheet(cloud: SupabaseCloud, config: ExpenseConfig, categ
     var addedDirectory by remember { mutableStateOf<List<ExpenseDirectoryEntry>>(emptyList()) }
     val directories = (category.directory + addedDirectory).distinctBy { it.id }
     val calculation = if (quantityField == null) null else draft.calculation
-    val total = if (quantityField == null) parseSmokingAmount(amount) else calculation?.amount
+    val total = if (quantityField == null) parseExpenseMoney(amount) else calculation?.amount
     val values = attrs.filterValues { it.isNotBlank() }.mapValues { (key, value) ->
         val field = category.fields.first { it.key == key }
         if (field.kind == "decimal") parseExpenseQuantity(value)?.toPlainString() ?: value else value.trim()

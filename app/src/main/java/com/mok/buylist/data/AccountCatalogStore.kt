@@ -12,6 +12,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 
+internal data class AccountOutletBatch(val pending: List<OutletPriceObservation>,
+    val alreadyConfirmed: List<OutletPriceObservation>, val offset: Int)
+
 /** Durable account-scoped catalog authority during the transition.
  * Only metadata is admitted; guest data, list receipts, users, purchases
  * and address-specific offers never enter this database. Legacy list files
@@ -71,6 +74,38 @@ internal class AccountCatalogStore(private val context: Context) {
 
     suspend fun acknowledge(account: String, revision: Long, watermark: Long) =
         withDatabase(account) { _, outbox, _ -> outbox.acknowledge(revision, watermark) }
+
+    /** Collect unsent provider evidence in the account's durable queue before
+     * networking. An already acknowledged row cannot become pending again. */
+    suspend fun captureOutletPrices(account: String, candidates: List<OutletPriceObservation>,
+        offset: Int = 0): AccountOutletBatch =
+        withDatabase(account, trackCatalog = false) { _, _, db ->
+            db.withTransaction {
+                val dao = db.shoppingDao()
+                val unique = candidates.distinctBy { it.observationKey() }
+                for (row in unique) dao.insertOutletPrice(row.copy(synced = false))
+                val confirmed = unique.mapNotNull { row ->
+                    dao.getOutletObservation(row.provider, row.outletId, row.productKey, row.observedAt)
+                        ?.takeIf { it.synced }
+                }
+                var start = offset.coerceAtLeast(0)
+                var pending = dao.pendingOutletPrices(200, start)
+                if (pending.isEmpty() && start != 0) {
+                    start = 0
+                    pending = dao.pendingOutletPrices(200, start)
+                }
+                AccountOutletBatch(pending, confirmed, start)
+            }
+        }
+
+    suspend fun confirmOutletPrices(account: String, rows: List<OutletPriceObservation>) {
+        if (rows.isEmpty()) return
+        withDatabase(account, trackCatalog = false) { _, _, db ->
+            db.withTransaction {
+                db.shoppingDao().upsertOutletPrices(rows.distinctBy { it.observationKey() }.map { it.copy(synced = true) })
+            }
+        }
+    }
 
     /** Move old per-list retry state into the account ledger without resetting
      * an attempt already made by another workspace. */

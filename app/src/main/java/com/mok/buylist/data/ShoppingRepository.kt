@@ -1861,11 +1861,7 @@ class ShoppingRepository(
 
     internal suspend fun applyProtectedSharedCatalog(
         remote: Snapshot, protection: com.mok.buylist.sync.CatalogCardProtection, onChange: () -> Unit = {},
-    ) = applyProtectedSharedCatalog(remote, protection, onChange, emptyList())
-
-    internal suspend fun applyProtectedSharedCatalog(
-        remote: Snapshot, protection: com.mok.buylist.sync.CatalogCardProtection, onChange: () -> Unit = {},
-        serverRedirects: List<SyncTomb>,
+        serverRedirects: List<SyncTomb> = emptyList(),
     ) = db.withTransaction {
         val local = buildCatalogSnapshot()
         val cleanRemote = SharedCatalog.only(remote)
@@ -1881,7 +1877,7 @@ class ShoppingRepository(
         if (merged != SharedCatalog.merge(local, local) || enforceCatalogRedirects(local) != local ||
             SharedCatalog.sanitizeLegacyResidue(local) != local) {
             onChange()
-            writeCatalog(SharedCatalog.withLocalPrices(merged, local))
+            writeCatalog(SharedCatalog.withLocalPrices(merged, local), local)
             val delta = snapshotRowDelta(dao.getTombstones().filter { it.kind == TombKind.PRODUCT.code },
                 merged.tombs.map { Tombstone(it.kind.code, it.key, it.at) }) { it.kind to it.target }
             dao.deleteTombstoneRows(delta.removed)
@@ -2083,13 +2079,14 @@ class ShoppingRepository(
      * Deletions here are differences against the authoritative merged result,
      * not against a partial network response.
      */
-    private suspend fun writeCatalog(merged: Snapshot) {
-        val lenta = snapshotRowDelta(dao.getLentaProducts(), merged.products) { it.id }
-        val codes = snapshotRowDelta(dao.getProductBarcodes(), merged.productBarcodes) { it.productId to it.code }
-        val custom = snapshotRowDelta(dao.getCustomProducts(), merged.customProducts) { it.id }
-        val stores = snapshotRowDelta(dao.getStores(), merged.stores) { it.id }
-        val ownCodes = snapshotRowDelta(dao.getCustomProductBarcodes(), merged.customProductBarcodes) { it.productId to it.code }
-        val links = snapshotRowDelta(dao.getStoreProducts(), merged.storeProducts) { it.storeId to it.productKey }
+    private suspend fun writeCatalog(merged: Snapshot, baseline: Snapshot? = null) {
+        val previous = baseline ?: buildCatalogSnapshot()
+        val lenta = snapshotRowDelta(previous.products, merged.products) { it.id }
+        val codes = snapshotRowDelta(previous.productBarcodes, merged.productBarcodes) { it.productId to it.code }
+        val custom = snapshotRowDelta(previous.customProducts, merged.customProducts) { it.id }
+        val stores = snapshotRowDelta(previous.stores, merged.stores) { it.id }
+        val ownCodes = snapshotRowDelta(previous.customProductBarcodes, merged.customProductBarcodes) { it.productId to it.code }
+        val links = snapshotRowDelta(previous.storeProducts, merged.storeProducts) { it.storeId to it.productKey }
 
         dao.deleteStoreProductRows(links.removed)
         dao.deleteCatalogBarcodeRows(codes.removed)

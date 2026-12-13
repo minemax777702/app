@@ -11,7 +11,6 @@ import com.mok.buylist.data.ShoppingRepository
 import com.mok.buylist.data.OutletPriceObservation
 import com.mok.buylist.data.confirmedOutletPrices
 import com.mok.buylist.data.observationKey
-import com.mok.buylist.data.outletUploadBatch
 import com.mok.buylist.data.UserProfile
 import com.mok.buylist.sync.Snapshot
 import com.mok.buylist.sync.MutationClock
@@ -756,6 +755,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
     }
     private var catalogMemory: Pair<String, CatalogRemote>? = null
+    // Access only under refreshMutex. Account changes reset the cursor.
+    private var accountOutletCursor: Pair<String, Int>? = null
     private val signals = Channel<Unit>(Channel.CONFLATED)
     private val caches = mutableMapOf<String, CloudWorkspace>()
     private val _directory = MutableStateFlow(CloudDirectory())
@@ -1772,8 +1773,14 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 cache.repository.pendingOutletPrices()
             } else rows
         }
-        val pending = outletUploadBatch(pages)
-        val requestedKeys = pending.mapTo(hashSetOf()) { it.observationKey() }
+        // Persist pending evidence from every replica before any RPC.
+        // On restart the account ledger replays the same observation keys.
+        val imported = pages.flatten().distinctBy { it.observationKey() }
+        val batch = accountCatalog.captureOutletPrices(uid, imported,
+            accountOutletCursor?.takeIf { it.first == uid }?.second ?: 0)
+        check(authenticated(uid))
+        val pending = batch.pending
+        val importedKeys = imported.mapTo(hashSetOf()) { it.observationKey() }
         val args = buildJsonObject {
             put("p_observations", JsonArray(pending.map { row -> buildJsonObject {
                 put("provider", row.provider); put("outlet_id", row.outletId); put("product_key", row.productKey)
@@ -1785,15 +1792,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             } }))
         }
         check(authenticated(uid))
-        val response = try {
-            Json.parseToJsonElement(sessionRpc("sync_catalog_outlet_prices_v2", args, expectedAccount = uid))
-        } catch (missing: SessionRpcException) {
-            // Deployable with older servers. Permission errors, timeouts and
-            // malformed responses must never be treated as an acknowledgement.
-            if (!missing.missingRpc) throw missing
-            check(authenticated(uid))
-            Json.parseToJsonElement(sessionRpc("sync_catalog_outlet_prices", args, expectedAccount = uid))
-        }
+        val response = Json.parseToJsonElement(
+            sessionRpc("sync_catalog_outlet_prices_v2", args, expectedAccount = uid)).jsonObject
         fun decode(rows: JsonArray): List<OutletPriceObservation> = rows.map { element ->
             val row = element.jsonObject
             OutletPriceObservation(
@@ -1802,20 +1802,25 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 row.getValue("price_kopecks").jsonPrimitive.long, row.getValue("weighted").jsonPrimitive.boolean,
                 row.getValue("price_type").jsonPrimitive.content, synced = true)
         }
-        val latest = if (response is JsonArray) decode(response) else decode(response.jsonObject.getValue("latest").jsonArray)
-        val acknowledgements = if (response is JsonArray) latest else decode(response.jsonObject.getValue("accepted").jsonArray)
+        val latest = decode(response.getValue("latest").jsonArray)
+        val acknowledgements = decode(response.getValue("accepted").jsonArray)
         val confirmed = confirmedOutletPrices(pending, acknowledgements + latest)
-        val confirmedKeys = confirmed.mapTo(hashSetOf()) { it.observationKey() }
+        check(authenticated(uid))
+        // Persist authoritative rows before touching the list projections.
+        // A crash after this point can be recovered without another upload.
+        accountCatalog.confirmOutletPrices(uid, confirmed + latest)
+        val accepted = (confirmed + batch.alreadyConfirmed + latest.filter { it.observationKey() in importedKeys })
+            .distinctBy { it.observationKey() }
+        val confirmedKeys = accepted.mapTo(hashSetOf()) { it.observationKey() }
+        accountOutletCursor = uid to (batch.offset + pending.count { it.observationKey() !in confirmedKeys })
         check(authenticated(uid))
         if (lentaSettings.read(uid)?.address.orEmpty() != address || app.catalogSearchSettings.forAccount(uid).value.magnitStoreCode != magnitOutlet) return
         for ((index, cache) in active.withIndex()) {
             check(authenticated(uid) && cache.job.isActive)
-            cache.repository.applyOutletPrices(confirmed, latest, address)
-            // Confirmed rows disappeared from the pending query. Skip only
-            // submitted but unconfirmed rows until the next pass from zero.
-            cache.outletPendingOffset += pages[index].count {
-                it.observationKey() in requestedKeys && it.observationKey() !in confirmedKeys
-            }
+            cache.repository.applyOutletPrices(accepted, latest, address)
+            // All imported rows are durable in the account queue. Advance past
+            // unacknowledged rows to admit subsequent pages fairly.
+            cache.outletPendingOffset += pages[index].count { it.observationKey() !in confirmedKeys }
         }
         if (pending.size >= 200 && confirmed.isNotEmpty() && confirmed.size == pending.size) signal()
     }
