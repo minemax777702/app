@@ -161,6 +161,22 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
     private val catalogRedirectReadMutex = Mutex()
     private val catalogRedirectCache = CatalogRedirectLedgerCache(prefs)
     private val accountCatalog = com.mok.buylist.data.AccountCatalogStore(context)
+
+    internal suspend fun importCatalogNormalization(uid: String, jobs: List<com.mok.buylist.data.NormalizationJob>) {
+        check(authenticated(uid))
+        accountCatalog.importNormalization(uid, jobs)
+    }
+
+    internal suspend fun claimCatalogNormalization(uid: String,
+        candidates: List<com.mok.buylist.data.NormalizationCandidate>, now: Long): String? {
+        if (!authenticated(uid)) return null
+        val claimed = accountCatalog.claimNormalization(uid, candidates, now)
+        return claimed.takeIf { authenticated(uid) }
+    }
+
+    internal suspend fun completeCatalogNormalization(uid: String, key: String, now: Long) {
+        if (authenticated(uid)) accountCatalog.completeNormalization(uid, key, now)
+    }
     private val _smokingAccess = MutableStateFlow<SmokingAccess?>(null)
     internal val smokingAccess = _smokingAccess.asStateFlow()
 

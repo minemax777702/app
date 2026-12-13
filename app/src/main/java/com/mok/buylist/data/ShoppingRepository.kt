@@ -1795,6 +1795,7 @@ class ShoppingRepository(
         ArchitectureProjection(db).refresh { buildSnapshot(importLegacyReceipts = false) }
 
     internal fun normalizationQueue(namespace: String) = ReceiptNormalizationQueue(context, namespace, db)
+    internal suspend fun exportNormalizationJobs(): List<NormalizationJob> = dao.getNormalizationJobs()
     internal fun observeNormalizationEvidence() = dao.observeNormalizationEvidence()
 
     /** A provider lookup may finish after a user edited or deleted its source.
@@ -1824,8 +1825,22 @@ class ShoppingRepository(
             .map { SyncTomb(TombKind.PRODUCT, it.target, it.deletedAt) },
     )
 
+    private data class CachedCatalogExport(val sequence: Long, val snapshot: Snapshot)
+    @Volatile private var cachedCatalogExport: CachedCatalogExport? = null
+
+    /** A cache hit is legal only when the durable outbox is installed.
+     * Check both pending changes and the acknowledged boundary in the same
+     * read transaction. No cache is shared across repositories or accounts. */
     internal suspend fun exportSharedCatalog(): Snapshot = db.withTransaction {
-        SharedCatalog.only(buildCatalogSnapshot()).also { com.mok.buylist.sync.MutationClock.observe(it) }
+        val scope = dao.getListOutboxScope()
+        val sequence = scope?.takeIf { it.listId != "account-catalog" }
+            ?.let { maxOf(it.acknowledgedSequence, dao.catalogOutboxWatermark() ?: 0L) }
+        val cached = cachedCatalogExport
+        if (sequence != null && cached?.sequence == sequence) return@withTransaction cached.snapshot
+        SharedCatalog.only(buildCatalogSnapshot()).also {
+            com.mok.buylist.sync.MutationClock.observe(it)
+            if (sequence != null) cachedCatalogExport = CachedCatalogExport(sequence, it)
+        }
     }
 
     /** Account hub storage. The caller passes the final merged metadata-only

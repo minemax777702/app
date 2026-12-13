@@ -395,11 +395,12 @@ class ShoppingViewModel internal constructor(application: Application, private v
         }
     }
 
-    // Durable retry state is isolated per workspace. A pending attempt is persisted
-    // before contacting the provider, so restarting the app cannot reset backoff.
+    // Cloud workspaces share a durable account queue; the guest stays isolated.
+    // A pending attempt is persisted before any provider request.
     init {
         viewModelScope.launch {
             val queue = repository.normalizationQueue(workspaceNamespace)
+            var importedAccountQueue = false
             while (true) {
                 try {
                     queue.importLegacy()
@@ -414,17 +415,28 @@ class ShoppingViewModel internal constructor(application: Application, private v
                                 com.mok.buylist.data.receiptNormalizationKey(product, chain, scope), chain to scope)
                         }
                         val now = System.currentTimeMillis()
-                        queue.prune(now)
-                        val candidate = pending.firstOrNull { (_, key, target) ->
-                            queue.isDue(key, now) && queue.isDue(com.mok.buylist.data.receiptNormalizationScopeKey(target.first, target.second), now)
+                        val uid = workspace?.userId
+                        fun candidateScope(target: Pair<String, String>) =
+                            com.mok.buylist.data.receiptNormalizationScopeKey(target.first, target.second)
+                        val claimed = if (uid != null) {
+                            if (!importedAccountQueue) {
+                                app.cloud.importCatalogNormalization(uid, repository.exportNormalizationJobs())
+                                importedAccountQueue = true
+                            }
+                            app.cloud.claimCatalogNormalization(uid, pending.map { (_, key, target) ->
+                                com.mok.buylist.data.NormalizationCandidate(key, candidateScope(target))
+                            }, now)
+                        } else {
+                            queue.prune(now)
+                            pending.firstOrNull { (_, key, target) -> queue.begin(key, now, candidateScope(target)) }?.second
                         }
-                        if (candidate != null) {
+                        val candidate = pending.firstOrNull { it.second == claimed }
+                        if (candidate != null && (workspace == null || workspace.job.isActive)) {
                             val (product, key, target) = candidate
-                            // Persist both the per-card attempt and the outlet throttle before networking.
-                            val scopeKey = com.mok.buylist.data.receiptNormalizationScopeKey(target.first, target.second)
-                            if (queue.begin(key, now, scopeKey)) {
-                                val result = syncReceiptProviderProduct(product, target)
-                                if (result == null) queue.markCompleted(key, System.currentTimeMillis())
+                            val result = syncReceiptProviderProduct(product, target)
+                            if (result == null) {
+                                if (uid != null) app.cloud.completeCatalogNormalization(uid, key, System.currentTimeMillis())
+                                else queue.markCompleted(key, System.currentTimeMillis())
                             }
                         }
                     }

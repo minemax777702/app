@@ -896,4 +896,51 @@ class SyncRepositoryTest {
             context.getSharedPreferences("test-profile-c", Context.MODE_PRIVATE).edit().clear().commit()
         }
     }
+
+    @Test
+    fun accountNormalizationClaimSurvivesListSwitchAndRestart() = runBlocking {
+        val account = java.util.UUID.randomUUID().toString()
+        val other = java.util.UUID.randomUUID().toString()
+        val names = listOf(account, other).map { com.mok.buylist.data.AccountCatalogStore.databaseName(it) }
+        try {
+            val store = com.mok.buylist.data.AccountCatalogStore(context)
+            val one = com.mok.buylist.data.NormalizationCandidate("first", "scope:branch")
+            val two = com.mok.buylist.data.NormalizationCandidate("second", "scope:branch")
+            val another = com.mok.buylist.data.NormalizationCandidate("third", "scope:other-branch")
+            store.importNormalization(account, listOf(com.mok.buylist.data.NormalizationJob("old", 1, 61000, 1000)))
+            assertEquals(null, store.claimNormalization(account,
+                listOf(com.mok.buylist.data.NormalizationCandidate("old", "scope:old")), 1001))
+            assertEquals("first", store.claimNormalization(account, listOf(one), 1000))
+            val reopened = com.mok.buylist.data.AccountCatalogStore(context)
+            assertEquals(null, reopened.claimNormalization(account, listOf(two), 1001))
+            assertEquals("third", reopened.claimNormalization(account, listOf(two, another), 1001))
+            assertEquals("second", reopened.claimNormalization(other, listOf(two), 1001))
+            assertEquals("second", reopened.claimNormalization(account, listOf(two), 61000))
+            reopened.completeNormalization(account, "second", 61001)
+            assertEquals(null, store.claimNormalization(account, listOf(two), 121000))
+        } finally {
+            names.forEach { context.deleteDatabase(it) }
+        }
+    }
+
+    @Test
+    fun catalogExportCacheInvalidatesOnEditAndAcknowledgement() = runBlocking {
+        val account = java.util.UUID.randomUUID().toString()
+        val repo = ShoppingRepository(context, dbA, profileA, accountId = account)
+        val outbox = repo.listChangeOutbox(account, "cache-test")
+        outbox.enable()
+        val initial = repo.exportSharedCatalog()
+        assertTrue(initial === repo.exportSharedCatalog())
+        repo.applySharedCatalog(Snapshot(customProducts = listOf(
+            com.mok.buylist.data.CustomProduct("cache-product", "Товар", updatedAt = 100))))
+        val changed = repo.exportSharedCatalog()
+        assertTrue(changed.customProducts.any { it.id == "cache-product" })
+        assertTrue(changed === repo.exportSharedCatalog())
+        val envelope = outbox.capture { repo.exportSyncSnapshot() }
+        outbox.acknowledge(1, envelope.watermark)
+        assertEquals(changed, repo.exportSharedCatalog())
+        repo.applySharedCatalog(Snapshot(customProducts = listOf(
+            com.mok.buylist.data.CustomProduct("cache-product", "Изменённый товар", updatedAt = 200))))
+        assertTrue(repo.exportSharedCatalog().customProducts.any { it.id == "cache-product" && it.name == "Изменённый товар" })
+    }
 }

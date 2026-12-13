@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.withTransaction
 import java.security.MessageDigest
 
+internal data class NormalizationCandidate(val key: String, val scopeKey: String)
+
 internal const val NORMALIZATION_MAX_RETRY_MS = 6L * 60 * 60 * 1000
 internal const val NORMALIZATION_SCOPE_INTERVAL_MS = 60_000L
 private const val NORMALIZATION_RETENTION_MS = 30L * 24 * 60 * 60 * 1000

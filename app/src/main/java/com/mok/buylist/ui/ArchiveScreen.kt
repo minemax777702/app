@@ -64,6 +64,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mok.buylist.lentaCatalog
 import com.mok.buylist.data.decodePurchaseEvent
+import com.mok.buylist.data.fiscalReceiptPrint
+import com.mok.buylist.data.receiptMoney
 import com.mok.buylist.R
 import com.mok.buylist.data.AppUser
 import com.mok.buylist.data.ArchivedList

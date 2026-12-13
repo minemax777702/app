@@ -66,6 +66,10 @@ interface ShoppingDao {
     suspend fun appendListOutboxChange(change: ListOutboxChange)
     @Query("SELECT max(sequence) FROM list_outbox_changes")
     suspend fun listOutboxWatermark(): Long?
+    // Include bootstrap and tombstones. Acknowledged sequence is checked
+    // separately so pruning the outbox cannot hide an intervening catalog edit.
+    @Query("SELECT max(sequence) FROM list_outbox_changes WHERE entityType IN ('snapshot','lenta_products','product_barcodes','custom_products','stores','custom_product_barcodes','store_products','tombstones')")
+    suspend fun catalogOutboxWatermark(): Long?
     @Query("SELECT * FROM list_outbox_changes ORDER BY sequence")
     suspend fun getListOutboxChanges(): List<ListOutboxChange>
     @Query("DELETE FROM list_outbox_changes WHERE sequence <= :watermark")

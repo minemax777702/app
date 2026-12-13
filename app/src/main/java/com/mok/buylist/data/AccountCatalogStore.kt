@@ -1,6 +1,7 @@
 package com.mok.buylist.data
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.mok.buylist.sync.CatalogCardProtection
 import com.mok.buylist.sync.SharedCatalog
 import com.mok.buylist.sync.Snapshot
@@ -28,15 +29,16 @@ internal class AccountCatalogStore(private val context: Context) {
         }
     }
 
-    private suspend fun <T> withDatabase(account: String, action: suspend (ShoppingRepository, ListChangeOutbox) -> T): T = lock.withLock {
+    private suspend fun <T> withDatabase(account: String, trackCatalog: Boolean = true,
+        action: suspend (ShoppingRepository, ListChangeOutbox, AppDatabase) -> T): T = lock.withLock {
         withContext(Dispatchers.IO) {
             val name = databaseName(account)
             val db = AppDatabase.create(context, name)
             try {
                 val repository = ShoppingRepository(context, db, UserProfile(context, "profile-$name"), accountId = account)
                 val outbox = ListChangeOutbox(db, account, "account-catalog")
-                outbox.enable()
-                action(repository, outbox)
+                if (trackCatalog) outbox.enable()
+                action(repository, outbox, db)
             } finally {
                 db.close()
             }
@@ -54,7 +56,7 @@ internal class AccountCatalogStore(private val context: Context) {
     suspend fun capture(account: String, snapshots: List<Snapshot>,
         protection: CatalogCardProtection = CatalogCardProtection(),
         serverRedirects: List<SyncTomb> = emptyList()): ListSyncEnvelope =
-        withDatabase(account) { repository, outbox ->
+        withDatabase(account) { repository, outbox, _ ->
             outbox.capture {
                 fun protect(snapshot: Snapshot) = withServerCatalogRedirects(SharedCatalog.only(snapshot), serverRedirects)
                 val previous = repository.exportSharedCatalog()
@@ -68,5 +70,41 @@ internal class AccountCatalogStore(private val context: Context) {
         }
 
     suspend fun acknowledge(account: String, revision: Long, watermark: Long) =
-        withDatabase(account) { _, outbox -> outbox.acknowledge(revision, watermark) }
+        withDatabase(account) { _, outbox, _ -> outbox.acknowledge(revision, watermark) }
+
+    /** Move old per-list retry state into the account ledger without resetting
+     * an attempt already made by another workspace. */
+    suspend fun importNormalization(account: String, jobs: List<NormalizationJob>) {
+        if (jobs.isEmpty()) return
+        withDatabase(account, trackCatalog = false) { _, _, db ->
+            db.withTransaction {
+                val dao = db.shoppingDao()
+                for (job in jobs) {
+                    val previous = dao.getNormalizationJob(job.jobKey)
+                    if (previous == null || job.updatedAt > previous.updatedAt ||
+                        (job.updatedAt == previous.updatedAt && job.nextAt > previous.nextAt)) {
+                        dao.upsertNormalizationJob(job)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Claim at most one candidate for the entire account. Selection and
+     * reservation of the provider throttle are a single Room transaction. */
+    suspend fun claimNormalization(account: String, candidates: List<NormalizationCandidate>, now: Long): String? {
+        if (candidates.isEmpty()) return null
+        return withDatabase(account, trackCatalog = false) { _, _, db ->
+            db.withTransaction {
+                val queue = ReceiptNormalizationQueue(context, databaseName(account), db)
+                queue.prune(now)
+                candidates.firstOrNull { queue.begin(it.key, now, it.scopeKey) }?.key
+            }
+        }
+    }
+
+    suspend fun completeNormalization(account: String, key: String, now: Long) =
+        withDatabase(account, trackCatalog = false) { _, _, db ->
+            ReceiptNormalizationQueue(context, databaseName(account), db).markCompleted(key, now)
+        }
 }
