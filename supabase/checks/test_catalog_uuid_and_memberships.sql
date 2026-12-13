@@ -6,6 +6,9 @@ DECLARE
     shop uuid := gen_random_uuid();
     custom_key text := 'custom:a22d1e8a-0acd-4bea-9e44-a30d27e7d0cd';
     collision_key text := 'custom:A22D1E8A-0ACD-4BEA-9E44-A30D27E7D0CD';
+    deleted_custom text := 'custom:receipt-product:' || gen_random_uuid()::text;
+    deleted_lenta text := 'lenta:987654322';
+    invalid_key text := 'custom:invalid key ' || gen_random_uuid()::text;
     rev bigint;
     before_lists text;
     expected uuid;
@@ -29,6 +32,23 @@ BEGIN
     IF (SELECT count(*) FROM buylist_private.catalog_identity_map_v3 WHERE legacy_key IN(custom_key,collision_key))<>1
         OR (SELECT count(*) FROM buylist_private.catalog_identity_issues_v3 WHERE legacy_key IN(custom_key,collision_key) AND reason='uuid_collision')<>2 THEN
         RAISE EXCEPTION 'Collision not quarantined';
+    END IF;
+
+    INSERT INTO public.catalog_product_tombstones(entity_key,at_ms)
+    VALUES (deleted_custom,100), (deleted_lenta,100), (invalid_key,100)
+    ON CONFLICT (entity_key) DO NOTHING;
+    PERFORM buylist_private.refresh_catalog_uuid_v3();
+    IF NOT EXISTS (
+        SELECT 1 FROM buylist_private.catalog_identity_map_v3
+        WHERE legacy_key=deleted_custom AND product_uuid=buylist_private.catalog_uuid_candidate_v3(deleted_custom)
+    ) OR NOT EXISTS (
+        SELECT 1 FROM buylist_private.catalog_identity_map_v3
+        WHERE legacy_key=deleted_lenta AND product_uuid=buylist_private.catalog_uuid_candidate_v3(deleted_lenta)
+    ) OR NOT EXISTS (
+        SELECT 1 FROM buylist_private.catalog_identity_issues_v3
+        WHERE legacy_key=invalid_key AND reason='invalid_key'
+    ) THEN
+        RAISE EXCEPTION 'Typed tombstone identity reservation or quarantine failed';
     END IF;
 
     SELECT revision INTO rev FROM public.shared_catalog WHERE id=1 AND payload='rows:v2' FOR UPDATE;
