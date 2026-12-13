@@ -155,6 +155,7 @@ internal fun SmokingExpenseStats(cloud: SupabaseCloud, access: SmokingAccess, di
                     page?.let {
                         Text(formatUiMoney(it.totalKopecks), color = p.text, style = UiTextStyles.panelTitle)
                         Text("Записей: ${it.count}", color = p.textSecondary, style = UiTextStyles.bodySmall)
+                        if (it.offline) Text("Офлайн · сохранённые данные", color = p.textSecondary, style = UiTextStyles.caption)
                     }
                     Text("Не входят в расходы на товары.", color = p.textSecondary, style = UiTextStyles.caption)
                 }

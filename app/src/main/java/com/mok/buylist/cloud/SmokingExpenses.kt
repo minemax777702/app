@@ -14,7 +14,7 @@ internal data class SmokingAccess(val account: String, val administrator: Boolea
 
 internal data class SmokingExpense(val id: String, val userId: String, val date: LocalDate, val amountKopecks: Long, val revision: Long = 0L)
 internal data class SmokingExpensePage(val totalKopecks: Long, val count: Long,
-    val entries: List<SmokingExpense>, val hasMore: Boolean)
+    val entries: List<SmokingExpense>, val hasMore: Boolean, val offline: Boolean = false)
 
 internal fun decodeSmokingAccess(uid: String, admin: Boolean, raw: String): SmokingAccess =
     SmokingAccess(uid, admin, Json.parseToJsonElement(raw).jsonArray.map { element ->
@@ -52,4 +52,4 @@ internal fun SmokingExpense.toLedgerExpense(): LedgerExpense =
 internal fun LedgerPage.toSmokingExpensePage(): SmokingExpensePage =
     SmokingExpensePage(amount, count, entries.map {
         SmokingExpense(it.id, it.userId, it.date, it.amount, it.revision)
-    }, hasMore)
+    }, hasMore, offline)

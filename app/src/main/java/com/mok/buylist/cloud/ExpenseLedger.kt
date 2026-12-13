@@ -46,7 +46,7 @@ internal data class LedgerExpense(val id: String, val userId: String, val date: 
     val amount: Long, val revision: Long, val attributes: Map<String, String>)
 internal data class ExpenseDailyPrice(val date: LocalDate, val price: Long)
 internal data class LedgerPage(val amount: Long, val count: Long, val entries: List<LedgerExpense>, val hasMore: Boolean,
-    val quantity: BigDecimal?, val averagePrice: Long?, val series: List<ExpenseDailyPrice>)
+    val quantity: BigDecimal?, val averagePrice: Long?, val series: List<ExpenseDailyPrice>, val offline: Boolean = false)
 
 internal fun parseExpenseQuantity(value: String): BigDecimal? {
     val normalized = value.trim().replace(',', '.')

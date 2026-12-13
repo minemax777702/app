@@ -200,22 +200,118 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
 
     private val _expenseConfig = MutableStateFlow<ExpenseConfig?>(null)
     internal val expenseConfig = _expenseConfig.asStateFlow()
+    private val expenseJournal = ExpenseOfflineJournal(context)
+    private val _expenseSyncState = MutableStateFlow<ExpenseSyncState?>(null)
+    internal val expenseSyncState = _expenseSyncState.asStateFlow()
+
+    private fun publishExpenseState(person: CloudPerson, state: ExpenseLocalState) {
+        if (authenticated(person.id) && directory.value.me?.let {
+                it.id == person.id && it.admin == person.admin && it.active
+            } == true) _expenseSyncState.value = state.status(person.id)
+    }
+
+    private suspend fun writeExpenseState(person: CloudPerson, state: ExpenseLocalState) {
+        expenseJournal.write(person.id, state)
+        publishExpenseState(person, state)
+    }
+
+    private suspend fun readCachedExpenseConfig(person: CloudPerson) {
+        checkExpensePerson(person)
+        val state = expenseJournal.read(person.id)
+        checkExpensePerson(person)
+        val config = state.config?.takeIf { state.admin == person.admin }?.let {
+            decodeExpenseConfig(person.id, person.admin, it.toString())
+        }
+        _expenseConfig.value = config
+        _smokingAccess.value = config?.toSmokingAccess()
+        publishExpenseState(person, state)
+    }
+
+    /** Do not rebase a conflicting edit onto a different server revision.
+     * Failed requests remain on disk; transport retries use the exact same UUID
+     * and expected revision. Administrative changes always remain online-only. */
+    private suspend fun sendExpenseMutation(person: CloudPerson, mutation: ExpenseMutation): Boolean =
+        sessionRpc(if (mutation.deleted) "delete_expense" else "save_expense", mutation.args(),
+            expectedAccount = person.id).trim().toBooleanStrict()
+
+    private suspend fun flushExpenseMutations(person: CloudPerson) {
+        var state = expenseJournal.read(person.id)
+        for (mutation in state.mutations.filter { it.blocked == null }) {
+            checkExpensePerson(person)
+            val accepted = try { sendExpenseMutation(person, mutation) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (e.expenseRetryable() || e is SessionRpcException && e.status == 401) break
+                if (e !is SessionRpcException || e.status !in setOf(400, 403, 404, 409, 422)) throw e
+                state = state.block(mutation, "Сервер отклонил изменение: ${e.status}")
+                writeExpenseState(person, state)
+                continue
+            }
+            checkExpensePerson(person)
+            state = if (accepted) state.acknowledge(mutation)
+                else state.block(mutation, "Запись изменена на другом устройстве")
+            writeExpenseState(person, state)
+        }
+        publishExpenseState(person, state)
+    }
+
+    private suspend fun queueOwnExpense(person: CloudPerson, mutation: ExpenseMutation) {
+        checkExpensePerson(person)
+        var state = expenseJournal.read(person.id)
+        state = state.enqueue(mutation)
+        // Persist before the request, including the case of a lost response.
+        writeExpenseState(person, state)
+        val accepted = try { sendExpenseMutation(person, mutation) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            if (e.expenseRetryable()) return
+            if (e is SessionRpcException && e.status in setOf(400, 403, 404, 409, 422)) {
+                state = state.block(mutation, "Сервер отклонил изменение: ${e.status}")
+                writeExpenseState(person, state)
+            }
+            throw e
+        }
+        checkExpensePerson(person)
+        state = if (accepted) state.acknowledge(mutation)
+            else state.block(mutation, "Запись изменена на другом устройстве")
+        writeExpenseState(person, state)
+        check(accepted) { "Запись изменилась. Обновите журнал." }
+    }
+
+    internal suspend fun discardBlockedExpenseChanges() {
+        val me = expensePerson()
+        refreshMutex.withLock {
+            checkExpensePerson(me)
+            val state = expenseJournal.read(me.id)
+            writeExpenseState(me, state.copy(mutations = state.mutations.filter { it.blocked == null }))
+        }
+    }
 
     private suspend fun syncExpenseConfig(uid: String) {
         val me = directory.value.me?.takeIf { it.id == uid && it.active } ?: return
-        try {
-            val config = decodeExpenseConfig(uid, me.admin, sessionRpc("read_expense_config", expectedAccount = uid))
-            if (authenticated(uid) && directory.value.me?.let { it.id == uid && it.admin == me.admin && it.active } == true) {
-                _expenseConfig.value = config
-                _smokingAccess.value = config.toSmokingAccess()
-            }
-        } catch (e: CancellationException) { throw e }
-        catch (_: Exception) {
-            if (_expenseConfig.value?.forPerson(directory.value.me) == null) {
+        val raw = try { sessionRpc("read_expense_config", expectedAccount = uid) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            if (authenticated(uid) && e.expenseRetryable()) {
+                try { readCachedExpenseConfig(me) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { _expenseConfig.value = null; _smokingAccess.value = null }
+            } else if (account == uid) {
                 _expenseConfig.value = null
                 _smokingAccess.value = null
             }
+            return
         }
+        checkExpensePerson(me)
+        val config = decodeExpenseConfig(uid, me.admin, raw)
+        _expenseConfig.value = config
+        _smokingAccess.value = config.toSmokingAccess()
+        try {
+            val state = expenseJournal.read(uid)
+            writeExpenseState(me, state.copy(config = privateExpenseConfig(raw, uid), admin = me.admin))
+            flushExpenseMutations(me)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { reportFailure("expense journal", e) }
     }
 
     private fun expensePerson(): CloudPerson = requireNotNull(directory.value.me).also {
@@ -286,8 +382,30 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         require(amount in 1L..100_000_000L && !date.isBefore(java.time.LocalDate.of(1900,1,1)) &&
             !date.isAfter(java.time.LocalDate.now()))
         require(original == null || original.id == entryId) { "Запись расхода изменилась" }
+        require(original == null || original.revision >= 0)
         refreshMutex.withLock {
             checkExpensePerson(me)
+            if (target == me.id && (original == null || original.userId == me.id)) {
+                val definition = _expenseConfig.value?.forPerson(me)?.categories?.firstOrNull { it.id == category }
+                    ?: error("Категория расходов недоступна")
+                if (original == null) check(me.id in definition.writableUsers(me.id, me.admin)) { "Учёт отключён" }
+                require(attributes.keys.all { key -> definition.fields.any { it.key == key } })
+                require(definition.fields.all { field ->
+                    val value = attributes[field.key].orEmpty()
+                    if (value.isBlank()) !field.required else when (field.kind) {
+                        "decimal" -> parseExpenseQuantity(value) != null
+                        "choice" -> value in field.options
+                        "directory" -> definition.directory.any { it.id == value && it.key == field.key &&
+                            (it.active || original?.attributes?.get(field.key) == value) }
+                        else -> value.length <= 200
+                    }
+                }) { "Проверьте поля расхода" }
+                queueOwnExpense(me, ExpenseMutation(category,
+                    LedgerExpense(entryId, target, date, amount, original?.revision ?: 0, attributes),
+                    original?.revision))
+                return@withLock
+            }
+            check(expenseJournal.read(me.id).mutations.none { it.row.id == entryId }) { "Дождитесь синхронизации" }
             check(sessionRpc("save_expense", buildJsonObject {
                 put("category", category); put("entry_id", entryId); put("target", target)
                 put("spent_on", date.toString()); put("amount", amount)
@@ -304,6 +422,10 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         check(me.admin || original.userId == me.id)
         refreshMutex.withLock {
             checkExpensePerson(me)
+            if (original.userId == me.id) {
+                queueOwnExpense(me, ExpenseMutation(category, original, original.revision, deleted = true))
+                return@withLock
+            }
             check(sessionRpc("delete_expense", buildJsonObject {
                 put("category", category); put("entry_id", original.id); put("expected_revision", original.revision)
             }, expectedAccount = me.id).trim().toBooleanStrict()) { "Запись изменилась. Обновите журнал." }
@@ -312,20 +434,72 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
         signal()
     }
-    internal suspend fun readExpenses(category: String, from: java.time.LocalDate?, through: java.time.LocalDate,
-        target: String?, filters: Map<String, String>, before: LedgerExpense? = null): LedgerPage {
-        val me = expensePerson()
-        check(me.admin || target == null || target == me.id)
+    private suspend fun readExpensePage(person: CloudPerson, category: String,
+        from: java.time.LocalDate?, through: java.time.LocalDate, target: String?,
+        filters: Map<String, String>, before: LedgerExpense?): LedgerPage {
         val page = decodeLedgerPage(sessionRpc("read_expenses", buildJsonObject {
             put("category", category); put("from_date", from?.toString()?.let(::JsonPrimitive) ?: JsonNull)
             put("through_date", through.toString()); put("filters", JsonObject(filters.mapValues { JsonPrimitive(it.value) }))
             if (target != null) put("target", target)
             if (before != null) { put("before_day", before.date.toString()); put("before_id", before.id) }
-        }, expectedAccount = me.id))
-        checkExpensePerson(me)
-        check(me.admin || page.entries.all { it.userId == me.id })
+        }, expectedAccount = person.id))
+        checkExpensePerson(person)
+        check(person.admin || page.entries.all { it.userId == person.id })
         check(target == null || page.entries.all { it.userId == target })
         return page
+    }
+
+    /** Only complete, bounded own-account snapshots are cached. A partial
+     * page is never used to invent an offline total. */
+    private suspend fun cacheOwnExpenseCategory(person: CloudPerson, category: String,
+        through: java.time.LocalDate): ExpenseCachedCategory? {
+        val first = readExpensePage(person, category, null, through, person.id, emptyMap(), null)
+        if (first.count > 2000L) return null
+        val rows = first.entries.toMutableList()
+        var page = first
+        repeat(20) {
+            if (!page.hasMore) {
+                if (rows.size.toLong() != first.count || rows.map { it.id }.distinct().size != rows.size ||
+                    rows.fold(0L) { total, row -> Math.addExact(total, row.amount) } != first.amount) return null
+                return ExpenseCachedCategory(through, rows.toList())
+            }
+            val cursor = rows.lastOrNull() ?: return null
+            page = readExpensePage(person, category, null, through, person.id, emptyMap(), cursor)
+            if (page.count != first.count || page.amount != first.amount || page.entries.isEmpty()) return null
+            rows += page.entries
+        }
+        return null
+    }
+
+    internal suspend fun readExpenses(category: String, from: java.time.LocalDate?, through: java.time.LocalDate,
+        target: String?, filters: Map<String, String>, before: LedgerExpense? = null): LedgerPage {
+        val me = expensePerson()
+        check(me.admin || target == null || target == me.id)
+        // Never cache or serve other users' administrative reports offline.
+        if (me.admin && target != me.id) return readExpensePage(me, category, from, through, target, filters, before)
+        return refreshMutex.withLock {
+            checkExpensePerson(me)
+            var state = expenseJournal.read(me.id)
+            val definition = _expenseConfig.value?.forPerson(me)?.categories?.firstOrNull { it.id == category }
+            if (definition == null) return@withLock readExpensePage(me, category, from, through, target, filters, before)
+            try {
+                // Capture all pages for an own-account category before using
+                // the same local filter and aggregate for history or statistics.
+                val full = cacheOwnExpenseCategory(me, category, maxOf(through, java.time.LocalDate.now()))
+                if (full == null) return@withLock readExpensePage(me, category, from, through, target, filters, before)
+                checkExpensePerson(me)
+                state = state.copy(categories = state.categories + (category to full))
+                writeExpenseState(me, state)
+                localExpensePage(requireNotNull(state.projected(category)), from, through, filters, before,
+                    definition.quantityField, offline = false)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (!e.expenseRetryable()) throw e
+                checkExpensePerson(me)
+                val rows = state.projected(category) ?: throw e
+                localExpensePage(rows, from, through, filters, before, definition.quantityField, offline = true)
+            }
+        }
     }
     private val familyLock = Any()
     private var lastFamilyRead: Pair<String, Long>? = null
@@ -1075,6 +1249,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         _catalogCardAuthority.value = null
         _smokingAccess.value = null
         _expenseConfig.value = null
+        _expenseSyncState.value = null
         publishWorkspace(null)
         caches.values.forEach { closeLater(it) }
         caches.clear()

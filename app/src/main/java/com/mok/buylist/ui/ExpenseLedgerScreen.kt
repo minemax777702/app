@@ -45,6 +45,7 @@ internal fun ExpenseLedgerScreen(cloud: SupabaseCloud) {
     val directory by cloud.directory.collectAsStateWithLifecycle()
     val signedIn by cloud.signedIn.collectAsStateWithLifecycle()
     val state by cloud.expenseConfig.collectAsStateWithLifecycle()
+    val syncState by cloud.expenseSyncState.collectAsStateWithLifecycle()
     val config = state?.forPerson(directory.me)?.takeIf { signedIn }
     var selectedId by rememberSaveable { mutableStateOf("") }
     val categories = config?.visibleCategories.orEmpty()
@@ -61,10 +62,22 @@ internal fun ExpenseLedgerScreen(cloud: SupabaseCloud) {
         }
     }
     var adding by remember(config?.account, category?.id) { mutableStateOf(false) }
+    var discardBlocked by remember(config?.account) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().background(p.background)) {
         FreshCutRootHeader("ВАШИ ДАННЫЕ", "Расходы", "") {
             if (config != null && category != null && category.writableUsers(config.account, config.administrator).isNotEmpty())
                 FreshCutToolbarAction(R.drawable.ic_plus, "Добавить расход", { adding = true })
+        }
+        syncState?.takeIf { signedIn && config?.account == it.account && (it.pending > 0 || it.blocked > 0) }?.let { status ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = UiMetrics.screenInset, vertical = UiMetrics.gap),
+                verticalArrangement = Arrangement.spacedBy(UiMetrics.tightGap)) {
+                if (status.pending > 0) Text("Ожидают синхронизации: ${status.pending}", color = p.textSecondary, style = UiTextStyles.caption)
+                if (status.blocked > 0) {
+                    Text("Требуют проверки: ${status.blocked}. Сервер не принял изменения.", color = p.error, style = UiTextStyles.caption)
+                    FreshCutSecondaryButton("Отменить отклонённые изменения", { discardBlocked = true })
+                }
+            }
         }
         when {
             !signedIn -> FreshCutEmptyState(R.drawable.ic_receipt, "Войдите в аккаунт", Modifier.weight(1f))
@@ -85,6 +98,18 @@ internal fun ExpenseLedgerScreen(cloud: SupabaseCloud) {
             }
         }
     }
+    if (discardBlocked) AppSheet(onDismissRequest = { discardBlocked = false }, containerColor = p.sheet,
+        title = { SheetHeader("Отменить локальные изменения?") },
+        text = { Text("Будут отменены только отклонённые изменения. Серверные расходы не изменятся.", color = p.textSecondary) },
+        confirmButton = { SheetActionButton(destructive = true, onClick = {
+            discardBlocked = false
+            scope.launch {
+                try { cloud.discardBlockedExpenseChanges(); refresh++ }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { refresh++ }
+            }
+        }) { Text("Отменить изменения") } },
+        dismissButton = { SheetActionButton(onClick = { discardBlocked = false }) { Text("Назад") } })
 }
 
 @Composable
@@ -177,6 +202,7 @@ private fun ExpenseJournal(cloud: SupabaseCloud, config: ExpenseConfig, category
                             page?.let { result ->
                                 Text(formatUiMoney(result.amount), color = p.text, style = UiTextStyles.summaryValue)
                                 Text("Записей: ${result.count}", color = p.textSecondary, style = UiTextStyles.caption)
+                                if (result.offline) Text("Офлайн · сохранённые данные", color = p.textSecondary, style = UiTextStyles.caption)
                             }
                         }
                         FreshCutToolbarAction(R.drawable.ic_sync, "Обновить расходы", { request++ }, enabled = !loading, quiet = true)
