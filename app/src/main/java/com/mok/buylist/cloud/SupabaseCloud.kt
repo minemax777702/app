@@ -83,9 +83,6 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     val job: Job) {
     // Доступ только под refreshMutex: подтверждение и проверка Room не гоняются.
     val syncObservation = CloudSyncObservation()
-    // Used only by the list synchronization path. This checkpoint is an
-    // optimization, never a substitute for the durable account transaction.
-    var capturedCatalog: Snapshot? = null
 }
 
 // PostgREST returns a JSON array even for one row. Avoid generic KType/reflection
@@ -1499,8 +1496,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         if (authenticated(uid)) syncExpenseConfig(uid)
         if (authenticated(uid)) {
             try {
-                val legacy = _directory.value.accessibleLists.map { it.id }.filter { it in realLists }
-                syncSharedCatalog(uid, legacy)
+                syncSharedCatalog(uid)
                 syncCatalogFamilies(uid)
                 try { syncOutletPrices(uid, currentCaches) }
                 catch (e: CancellationException) { throw e }
@@ -1689,17 +1685,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         result
     }
 
-    private suspend fun syncSharedCatalog(uid: String, legacyIds: List<String>) {
-        val importKey = "shared_catalog_imported_$uid"
-        val imported = prefs.getStringSet(importKey, emptySet()).orEmpty().toSet()
-        val completed = mutableSetOf<String>()
-        var legacy = Snapshot()
-        for (id in legacyIds.distinct().filterNot { it in imported }) {
-            check(authenticated(uid))
-            val snapshot = readFullListForCatalogImport(uid, id) ?: continue
-            legacy = SharedCatalog.merge(legacy, snapshot)
-            completed += id
-        }
+    private suspend fun syncSharedCatalog(uid: String) {
         repeat(4) {
             check(authenticated(uid))
             val baseline = readCatalogRemote(uid)
@@ -1709,10 +1695,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             var cardProtection = baseline.cardProtection
             fun protect(snapshot: Snapshot) = com.mok.buylist.data.withServerCatalogRedirects(snapshot, serverRedirects)
             val remote = SharedCatalog.merge(Snapshot(), protect(rawRemote))
-            val sources = listOf(remote, legacy)
-            // Persist the union before attempting network writes. Pending metadata
-            // survives a process restart even if the originating list is closed.
-            val envelope = accountCatalog.capture(uid, sources, cardProtection, serverRedirects)
+            val envelope = accountCatalog.capture(uid, listOf(remote), cardProtection, serverRedirects)
             val merged = envelope.snapshot
             var confirmedRevision: Long? = revision.takeIf { merged == rawRemote }
             if (merged != rawRemote) {
@@ -1743,25 +1726,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             // The account capture is already visible to every authorized list.
             check(authenticated(uid))
             confirmedRevision?.let { accountCatalog.acknowledge(uid, it, envelope.watermark) }
-            check(authenticated(uid))
-            if (completed.isNotEmpty())
-                check(prefs.edit().putStringSet(importKey, imported + completed).commit())
             return
         }
         error("Concurrent shared catalog update")
-    }
-
-    /** V3 hides legacy payloads with RLS. Import old catalogs through the
-     * same access-checked row RPC, including lists never opened on this device.
-     */
-    private suspend fun readFullListForCatalogImport(uid: String, listId: String): Snapshot? {
-        check(authenticated(uid))
-        val response = readFullListProtocol(listId, uid)
-        check(authenticated(uid))
-        return when (response.string("mode")) {
-            "rows_full" -> decodeFullListManifest(response).snapshot()
-            else -> error("Expected complete list response")
-        }
     }
 
     private suspend fun readFullListProtocol(listId: String, uid: String): JsonObject =
@@ -1910,10 +1877,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             check(authenticated(cache.userId) && cache.job.isActive)
             val server = readListSnapshot(cache)
             val revision = server.revision
-            val rawRemote = server.snapshot
-            // Old server rows may still carry metadata. Persist it to the
-            // account below, not back into every individual list database.
-            val remote = SharedCatalog.listOnly(rawRemote)
+            val remote = server.snapshot
+            check(remote == SharedCatalog.listOnly(remote)) { "List contains retired catalog rows" }
             val local = cache.repository.exportListSyncSnapshot()
             val merged = SyncMerge.merge(local, remote)
             if (merged != SyncMerge.merge(local, local)) {
@@ -1924,23 +1889,10 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             // Applying remote changes is transactional, but local edits may have
             // arrived since the first export. Publish the latest durable snapshot.
             val envelope = outbox.capture { cache.repository.exportListSyncSnapshot() }
-            val remoteCatalog = SharedCatalog.only(rawRemote)
-            if (cache.capturedCatalog != remoteCatalog) {
-                check(authenticated(cache.userId) && cache.job.isActive)
-                // Local metadata is already durable in the same Room database.
-                // Import only the old remote payload before acknowledging V3.
-                if (remoteCatalog != Snapshot())
-                    accountCatalog.capture(cache.userId, listOf(remoteCatalog),
-                        cachedCatalogProtection(cache.userId), catalogRedirectCache.read(cache.userId))
-                check(authenticated(cache.userId) && cache.job.isActive)
-                cache.capturedCatalog = remoteCatalog
-            }
-            val outgoing = SyncMerge.merge(SharedCatalog.listOnly(envelope.snapshot), SharedCatalog.listOnly(remote))
+            val outgoing = SyncMerge.merge(SharedCatalog.listOnly(envelope.snapshot), remote)
             val baseRows = checkNotNull(server.rows)
             val nextRows = baseRows.withListData(outgoing)
             if (nextRows === baseRows) {
-                check(authenticated(cache.userId) && cache.job.isActive)
-                outbox.acknowledge(revision, envelope.watermark)
                 // The server already has this exact list state. Retire only
                 // the captured list watermark, including a bootstrap or a
                 // local edit that was undone before transmission.

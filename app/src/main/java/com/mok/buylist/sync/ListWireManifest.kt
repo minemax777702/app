@@ -148,18 +148,17 @@ internal class ListWireManifest private constructor(val rows: Map<ListWireKey, S
 
     fun snapshot(): Snapshot = canonicalSnapshot
 
-    /** Current cloud writers publish only list-owned rows. Preserve the exact
-     * legacy catalog bytes already present on the server: older readers can
-     * still import them, and a list edit cannot delete an unimported card.
-     * The caller must durably capture catalog changes in the account hub
-     * before acknowledging the list's outbox. Backup/QR use fromSnapshot. */
+    /** V3 list transport contains only list-owned records. The server
+     * rejects catalog records after A10. Fail closed if an unretired server
+     * is encountered; portable backup/QR snapshots still use fromSnapshot. */
     fun withListData(snapshot: Snapshot): ListWireManifest {
-        val records = SharedCatalog.listOnly(snapshot).wireRecords()
-        require(records.map { it.first }.distinct().size == records.size)
-        val next = rows.filterKeys { key ->
+        check(rows.keys.none { key ->
             key.section in catalogSections || (key.section == "tombs" &&
                 decoded.getValue(key).snapshot.tombs.single().kind == TombKind.PRODUCT)
-        }.toMutableMap()
+        }) { "List contains retired catalog rows" }
+        val records = SharedCatalog.listOnly(snapshot).wireRecords()
+        require(records.map { it.first }.distinct().size == records.size)
+        val next = linkedMapOf<ListWireKey, String>()
         for ((key, record) in records) {
             require(key !in next)
             validateKey(key)

@@ -89,17 +89,6 @@ for i in range(3):
         for index,name in enumerate(("Молоко 1,4 л","Хлеб ржаной")):
             s(name);s(admin);n(1);s(purchase_event(index,completed-60000) if i==0 else "")
         n(0);s("")
-for i,(name,price,weighted) in enumerate(products):
-    with record("custom_products",ids[i]):
-        s(ids[i]);s(name);s("");n(now);b.append(0);n(price);b.append(int(weighted))
-for ident,name in stores:
-    with record("stores",ident):
-        s(ident);s(name);s(name.lower());n(now);b.append(0)
-for i,(_,price,_) in enumerate(products):
-    for j in range(2):
-        product_key="custom:"+ids[i]
-        with record("store_products",tuple_key(stores[j][0],product_key)):
-            s(stores[j][0]);s(product_key);n(price+j*100 if price>=0 else -1);n(now);b.append(0)
 receipt={"fiscalDriveNumber":"9990000000000001","fiscalDocumentNumber":"987","fiscalSign":"123456789",
          "operationType":1,"dateTime":time.strftime("%Y-%m-%dT%H:%M:%S",time.gmtime((now-86400000)/1000)),
          "user":"Лента","items":[{"name":name,"itemsQuantityMeasure":0,"quantity":1,"price":price,"sum":price}
@@ -800,12 +789,32 @@ next_rows=[row_c if r==row_a else r for r in fixture_rows]
 next_digest=row_digest(next_rows)
 final_digest=row_digest([r for r in next_rows if r!=row_b])
 base_digest=fixture_digest
+b=bytearray()
+s(ids[0]);s(products[0][0]);s("");n(now);b.append(0);n(products[0][1]);b.append(0)
+forbidden_card=wire_row("custom_products",ids[0],b)
+b=bytearray()
+b.append(5);s("123");n(now)
+forbidden_tomb=wire_row("tombs",tuple_key("5","123"),b)
 sql(f"""begin;
 set local role authenticated;
 do $list_rows_v3$
 declare answer jsonb; revision bigint := {rev};
 begin
     perform set_config('request.jwt.claims',{member_claims},true);
+    begin
+        perform public.commit_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)},
+            {quote(row_digest(fixture_rows+[forbidden_card]))},{json_sql([forbidden_card])});
+        raise exception 'A10 accepted a catalog card in a list';
+    exception when check_violation then null;
+    end;
+    begin
+        perform public.commit_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)},
+            {quote(row_digest(fixture_rows+[forbidden_tomb]))},{json_sql([forbidden_tomb])});
+        raise exception 'A10 accepted a catalog tombstone in a list';
+    exception when check_violation then null;
+    end;
+    answer:=public.read_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)});
+    if answer->>'mode'<>'rows_unchanged' then raise exception 'A10 rejection changed list'; end if;
     answer:=public.commit_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)},{quote(next_digest)},{json_sql([row_c])});
     if answer->>'status'<>'committed' then raise exception 'V3 commit failed'; end if;
     answer:=public.commit_list_rows_v3({quote(shared_list)},revision,{quote(base_digest)},{quote(next_digest)},{json_sql([row_c])});
@@ -861,3 +870,34 @@ denied(lambda: catalog_rpc(member_token,"read_catalog_rows_v2",v2_read))
 assert read(catalog_path,member_token)==[]
 assert catalog_rpc(token,"buylist_session_valid",{}) is True
 print("Session guard verified: own other sessions, administrator revoke, revoked JWT RLS and RPC denial")
+
+# Seed the common catalog once for every capture list. V3 list rows contain
+# only purchases, users, receipts and list mutations; product data never
+# enters a list again after the A10 constraint.
+fixture_catalog={
+    "products":[dict(product_key="custom:"+ident,name=name,weighted=weighted,image="",pack="",
+        estimated_price_kopecks=price if price>=0 else None,updated_at_ms=now,deleted=False)
+        for ident,(name,price,weighted) in zip(ids,products)],
+    "stores":[dict(store_id=ident,name=name,name_key=name.lower(),updated_at_ms=now,deleted=False)
+        for ident,name in stores],
+    "claims":[],
+    "links":[dict(store_id=stores[j][0],product_key="custom:"+ident,
+        price_kopecks=price+j*100 if price>=0 else None,updated_at_ms=now,deleted=False)
+        for ident,(_,price,_) in zip(ids,products) for j in range(2)],
+}
+fixture_metadata={
+    "products":[dict(product_key=row["product_key"],primary_code="",present=True) for row in fixture_catalog["products"]],
+    "stores":[dict(store_id=row["store_id"],present=True) for row in fixture_catalog["stores"]],
+    "claims":[],
+    "links":[dict(store_id=row["store_id"],product_key=row["product_key"],present=True,deleted=False)
+        for row in fixture_catalog["links"]],
+    "tombs":[],
+}
+fixture_catalog_revision=catalog_rpc(token,"read_catalog_rows_v2",v2_read)["revision"]
+assert v2_commit(token,fixture_catalog_revision,fixture_catalog,fixture_metadata)=="projected"
+fixture_catalog_result=json.loads(catalog_rpc(token,"read_catalog_rows_v2",v2_read)["rows_text"])
+assert set("custom:"+ident for ident in ids)<=set(row["product_key"] for row in fixture_catalog_result["products"])
+assert set(ident for ident,_ in stores)<=set(row["store_id"] for row in fixture_catalog_result["stores"])
+assert all(row["section"] not in ("products","product_barcodes","custom_products","stores","custom_barcodes","store_products")
+    for row in list_read(token,private_admin_list)["rows"])
+print("A10: account catalog fixtures seeded once; catalog writes in V3 lists rejected atomically")
