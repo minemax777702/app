@@ -183,8 +183,12 @@ class ShoppingViewModel internal constructor(application: Application, private v
             }
         }, storeProducts, stores
     ) { project, links, shops -> project(links, shops) }
+        .flowOn(Dispatchers.Default)
         .distinctUntilChanged()
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
+    internal val catalogIdentities = catalogIdentityInputs.map { it.second }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     private val priceInputs = combine(catalogIdentityInputs, lenta.address, magnitOffers) { input, address, offers ->
         Triple(input.first, address, input.second) to offers
     }

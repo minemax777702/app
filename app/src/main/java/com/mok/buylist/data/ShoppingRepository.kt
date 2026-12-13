@@ -1734,6 +1734,14 @@ class ShoppingRepository(
         }
     }
 
+    /** Чтение для фонового обмена не сканирует старые файлы чеков и не
+     * перестраивает производные таблицы под блокировкой рабочей базы. */
+    internal suspend fun exportSyncSnapshot(): Snapshot = db.withTransaction {
+        buildSnapshot(importLegacyReceipts = false).also {
+            com.mok.buylist.sync.MutationClock.observe(it)
+        }
+    }
+
     internal suspend fun refreshArchitectureProjection() =
         ArchitectureProjection(db).refresh { buildSnapshot(importLegacyReceipts = false) }
 

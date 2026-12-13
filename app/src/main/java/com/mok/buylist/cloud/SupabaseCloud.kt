@@ -1379,7 +1379,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                         refreshMutex.withLock {
                             if (!authenticated(me.id) || !job.isActive) return@withLock
                             try {
-                                if (value.syncObservation.shouldSignal(repository.exportSnapshot())) signal()
+                                if (value.syncObservation.shouldSignal(repository.exportSyncSnapshot())) signal()
                             } catch (e: CancellationException) { throw e }
                             catch (e: Exception) { signal() } // Повторная проверка не теряется.
                         }
@@ -1903,7 +1903,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val revision = server.revision
             val rawRemote = server.snapshot
             val remote = SharedCatalog.withoutOutletPrices(rawRemote)
-            val local = SharedCatalog.withoutOutletPrices(cache.repository.exportSnapshot())
+            val local = SharedCatalog.withoutOutletPrices(cache.repository.exportSyncSnapshot())
             val merged = SyncMerge.merge(local, remote)
             if (merged != SyncMerge.merge(local, local)) {
                 check(authenticated(cache.userId) && cache.job.isActive)
@@ -1912,7 +1912,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             }
             // Applying remote changes is transactional, but local edits may have
             // arrived since the first export. Publish the latest durable snapshot.
-            val envelope = outbox.capture { cache.repository.exportSnapshot() }
+            val envelope = outbox.capture { cache.repository.exportSyncSnapshot() }
             val outgoing = SyncMerge.merge(SharedCatalog.withoutOutletPrices(envelope.snapshot), remote)
             if (outgoing == SyncMerge.merge(rawRemote, rawRemote)) {
                 check(authenticated(cache.userId) && cache.job.isActive)

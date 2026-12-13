@@ -116,9 +116,7 @@ fun ArchiveScreen(
     val customCodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val links by viewModel.storeProducts.collectAsStateWithLifecycle()
     val redirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
-    val identities = remember(products, customProducts, codes, customCodes, links, stores, redirects) {
-        com.mok.buylist.data.receiptAwareCatalogIdentities(products, customProducts, codes, customCodes, redirects, links, stores)
-    }
+    val identities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
     val names = remember(products, customProducts, identities, redirects) {
         com.mok.buylist.data.catalogDisplayNames(products, customProducts, identities, redirects)
     }

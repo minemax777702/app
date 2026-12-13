@@ -637,6 +637,21 @@ class SyncRepositoryTest {
     }
 
     @Test
+    fun syncExportDoesNotRebuildMigrationProjections() = runBlocking {
+        a.refreshArchitectureProjection()
+        val dao = dbA.shoppingDao()
+        val identities = dao.getIdentityMappings()
+        a.addFixture("Экспорт без пересборки")
+        assertEquals(true, dao.architectureProjectionDirty())
+        val snapshot = a.exportSyncSnapshot()
+        assertTrue(snapshot.items.any { it.name == "Экспорт без пересборки" })
+        assertEquals(true, dao.architectureProjectionDirty())
+        assertEquals(identities, dao.getIdentityMappings())
+        a.refreshArchitectureProjection()
+        assertEquals(false, dao.architectureProjectionDirty())
+    }
+
+    @Test
     fun unchangedRemoteSnapshotDoesNotChurnOutboxOrProjection() = runBlocking {
         val cloud = ShoppingRepository(context, dbA, profileA, accountId = profileA.id)
         val outbox = cloud.listChangeOutbox(profileA.id, "list-a")
