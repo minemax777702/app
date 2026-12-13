@@ -176,7 +176,7 @@ internal class ArchitectureProjection(private val db: AppDatabase, scopeId: Stri
         val tripDelta = snapshotRowDelta(dao.getTripProjection(), trips) { it.uid }
         val purchaseDelta = snapshotRowDelta(dao.getPurchaseProjection(), purchases) { Triple(it.archiveUid, it.kind, it.lineIndex) }
         val fiscalDelta = snapshotRowDelta(dao.getFiscalLineProjection(), fiscalLines) { it.receiptKey to it.lineIndex }
-        val issueDelta = snapshotRowDelta(dao.getArchitectureIssues(), issues.map(::ArchitectureProjectionIssue)) { it.issue }
+        val issueDelta = snapshotRowDelta(dao.getArchitectureIssues(), issues.map { ArchitectureProjectionIssue(it) }) { it.issue }
 
         dao.deletePurchaseProjectionRows(purchaseDelta.removed)
         dao.deleteTripProjectionRows(tripDelta.removed)

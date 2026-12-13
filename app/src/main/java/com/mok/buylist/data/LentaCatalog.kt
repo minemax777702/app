@@ -47,20 +47,29 @@ data class LentaProduct(
     }
 }
 
-class LentaCatalog internal constructor(context: Context, private val db: AppDatabase, scope: CoroutineScope,
-    private val addressSettings: LentaAddressSettings, private val accountId: String? = null,
-    scopeId: String = "") {
-    private val dao = db.shoppingDao(scopeId)
-    private val refreshMutex = Mutex()
-    val address = addressSettings.addressFor(accountId)
+/** One observed catalog per account, independent of the number of open lists. */
+internal class LentaCatalogReadModel(db: AppDatabase, scope: CoroutineScope) {
+    private val dao = db.shoppingDao()
     private val _ready = MutableStateFlow(false)
     val ready = _ready.asStateFlow()
     val barcodeRows = dao.observeProductBarcodes()
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val products = combine(dao.observeLentaProducts(), dao.observeProductBarcodes()) { rows, _ ->
+    val products = combine(dao.observeLentaProducts(), barcodeRows) { rows, _ ->
         rows.map { it.toProduct() }
     }.onEach { _ready.value = true }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+}
+
+class LentaCatalog internal constructor(context: Context, private val db: AppDatabase, scope: CoroutineScope,
+    private val addressSettings: LentaAddressSettings, private val accountId: String? = null,
+    scopeId: String = "", readModel: LentaCatalogReadModel? = null) {
+    private val dao = db.shoppingDao(scopeId)
+    private val refreshMutex = Mutex()
+    val address = addressSettings.addressFor(accountId)
+    private val reads = readModel ?: LentaCatalogReadModel(db, scope)
+    val ready = reads.ready
+    val barcodeRows = reads.barcodeRows
+    val products = reads.products
 
     private data class BarcodeSnapshot(
         val products: List<LentaProduct>,

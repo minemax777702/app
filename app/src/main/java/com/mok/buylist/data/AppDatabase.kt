@@ -368,6 +368,12 @@ abstract class AppDatabase : RoomDatabase() {
          * Blank scope is the standalone guest database or account-wide catalog. */
         private val MIGRATION_33_34 = object : Migration(33, 34) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                // AUTOINCREMENT watermarks survive pruning and rebuilding.
+                // Reusing a sequence below a previously acknowledged value
+                // would make a new offline mutation look already confirmed.
+                val sequences = db.query("SELECT name,seq FROM sqlite_sequence WHERE name IN ('archived_lists','history_revisions','list_outbox_changes')").use { cursor ->
+                    buildMap { while (cursor.moveToNext()) put(cursor.getString(0), cursor.getLong(1)) }
+                }
                 val obsolete = db.query("SELECT name FROM sqlite_master WHERE type='trigger' AND (name LIKE 'history_%' OR name LIKE 'architecture_dirty_%' OR name LIKE 'list_outbox_%')").use { cursor ->
                     buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
                 }
@@ -442,6 +448,16 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("""INSERT INTO `history_revisions` (`sequence`,`entityType`,`entityKey`,`operation`,`archiveUid`,`storeId`,`payload`,`names`,`buyers`,`quantities`,`remaining`,`itemCount`,`tripMillis`,`visits`,`sourceAt`,`deleted`,`recordedAt`,`fiscalDigest`) SELECT `sequence`,`entityType`,`entityKey`,`operation`,`archiveUid`,`storeId`,`payload`,`names`,`buyers`,`quantities`,`remaining`,`itemCount`,`tripMillis`,`visits`,`sourceAt`,`deleted`,`recordedAt`,`fiscalDigest` FROM `a07_old_history_revisions`""")
                 db.execSQL("""DROP TABLE `a07_old_history_revisions`""")
                 db.execSQL("""CREATE INDEX IF NOT EXISTS `index_history_revisions_scopeId_entityType_entityKey_sequence` ON `history_revisions` (`scopeId`, `entityType`, `entityKey`, `sequence`)""")
+                val acknowledged = db.query("SELECT COALESCE(MAX(acknowledgedSequence),0) FROM list_outbox_scope").use { cursor ->
+                    check(cursor.moveToFirst())
+                    cursor.getLong(0)
+                }
+                val watermarks = sequences + ("list_outbox_changes" to maxOf(acknowledged, sequences["list_outbox_changes"] ?: 0L))
+                for ((table, watermark) in watermarks) {
+                    db.execSQL("UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name=?", arrayOf(watermark, table))
+                    db.execSQL("INSERT INTO sqlite_sequence(name,seq) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name=?)",
+                        arrayOf(table, watermark, table))
+                }
                 db.execSQL("UPDATE architecture_projection_state SET dirty=1")
                 HistoryRevisionTracking.install(db, backfill = false, scoped = true)
             }

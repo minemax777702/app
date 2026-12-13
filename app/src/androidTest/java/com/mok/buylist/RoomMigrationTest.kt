@@ -155,6 +155,114 @@ class RoomMigrationTest {
         }
     }
 
+    @Test fun v33WorkspaceImportPreservesRawHistoryAndIsIdempotentAcrossLists() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val firstName = "a07-legacy-first.db"
+        val secondName = "a07-legacy-second.db"
+        val targetName = "a07-target.db"
+        val names = listOf(firstName, secondName, targetName)
+        names.forEach { context.deleteDatabase(it) }
+
+        fun fixture(name: String, listId: String, title: String, stamp: Long) {
+            val file = context.getDatabasePath(name)
+            file.parentFile?.mkdirs()
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { sql ->
+                createHistoricalSchema(sql, 33)
+                sql.execSQL("INSERT INTO items(id,name,nameKey,createdAt,updatedAt,customProductId) VALUES('same-item',?, 'custom:shared',100,100,'shared')",
+                    arrayOf(title))
+                sql.execSQL("INSERT INTO custom_products(id,name,barcode,updatedAt,deleted) VALUES('shared',?,'',?,0)",
+                    arrayOf(title, stamp))
+                sql.execSQL("INSERT INTO archived_lists(id,completedAt,itemCount,items,uid,buyers,quantities,purchaseEvents) VALUES(7,100,1,?,'same-archive','buyer','1','raw-purchase')",
+                    arrayOf(title))
+                sql.execSQL("INSERT INTO users VALUES('buyer',?,100)", arrayOf(title))
+                sql.execSQL("INSERT INTO archive_receipts VALUES('same-receipt','same-archive','store',?,100,0)",
+                    arrayOf("original-fiscal-$listId"))
+                sql.execSQL("INSERT INTO receipt_links VALUES('same-receipt',0,?,100)", arrayOf("event-$listId"))
+                sql.execSQL("INSERT INTO tombstones VALUES(0,?,100)", arrayOf("private-$listId"))
+                sql.execSQL("INSERT INTO history_revisions(entityType,entityKey,operation,archiveUid,storeId,payload,names,buyers,quantities,remaining,itemCount,tripMillis,visits,sourceAt,deleted,recordedAt,fiscalDigest) VALUES('receipt','same-receipt','snapshot','same-archive','store',?,'','','','',NULL,NULL,NULL,100,0,101,'digest')",
+                    arrayOf("historical-fiscal-$listId"))
+                sql.execSQL("INSERT INTO list_outbox_scope VALUES(1,'account',?,3,500)", arrayOf(listId))
+                sql.version = 33
+            }
+        }
+
+        try {
+            fixture(firstName, "first", "Молоко", 100)
+            fixture(secondName, "second", "Молоко новое", 200)
+            val firstSource = context.getDatabasePath(firstName).readBytes()
+            val secondSource = context.getDatabasePath(secondName).readBytes()
+            val database = AppDatabase.create(context, targetName)
+            try {
+                com.mok.buylist.data.AccountWorkspaceMigration.importIfNeeded(context, database, "account", "first", firstName, "")
+                com.mok.buylist.data.AccountWorkspaceMigration.importIfNeeded(context, database, "account", "second", secondName, "")
+                val first = database.shoppingDao("first")
+                val second = database.shoppingDao("second")
+                val global = database.shoppingDao()
+                assertEquals("Молоко", first.getAllItems().single().name)
+                assertEquals("Молоко новое", second.getAllItems().single().name)
+                assertEquals("original-fiscal-first", first.getReceipts().single().json)
+                assertEquals("original-fiscal-second", second.getReceipts().single().json)
+                assertEquals("event-first", first.getReceiptLinks().single().eventIds)
+                assertEquals("event-second", second.getReceiptLinks().single().eventIds)
+                assertTrue(first.getHistoryRevisions("receipt", "same-receipt").any {
+                    it.payload == "historical-fiscal-first" && it.fiscalDigest == "digest"
+                })
+                assertTrue(second.getHistoryRevisions("receipt", "same-receipt").none {
+                    it.payload == "historical-fiscal-first"
+                })
+                assertTrue(global.getAllItems().isEmpty())
+                assertTrue(global.getReceipts().isEmpty())
+                assertEquals("Молоко новое", global.getCustomProducts().single().name)
+                assertEquals(first.getCustomProducts(), second.getCustomProducts())
+                assertEquals("private-first", first.getTombstones().single().target)
+                assertEquals("private-second", second.getTombstones().single().target)
+                val otherArchive = second.getArchives().single()
+                first.updateArchived(otherArchive.copy(items = "foreign"))
+                assertEquals("Молоко новое", second.getArchives().single().items)
+                first.setQuantity("same-item", 3, 300, "buyer")
+                com.mok.buylist.data.AccountWorkspaceMigration.importIfNeeded(context, database, "account", "first", firstName, "")
+                assertEquals(3, first.getAllItems().single().quantity)
+                assertEquals(1, second.getAllItems().single().quantity)
+                assertArrayEquals(firstSource, context.getDatabasePath(firstName).readBytes())
+                assertArrayEquals(secondSource, context.getDatabasePath(secondName).readBytes())
+                val firstOutbox = com.mok.buylist.data.ListChangeOutbox(database, "account", "first", "first")
+                val before = second.listOutboxWatermark()
+                firstOutbox.acknowledge(4, checkNotNull(first.listOutboxWatermark()))
+                assertEquals(before, second.listOutboxWatermark())
+                database.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
+            } finally { database.close() }
+            val reopened = AppDatabase.create(context, targetName)
+            try {
+                assertEquals(3, reopened.shoppingDao("first").getAllItems().single().quantity)
+                assertEquals("original-fiscal-second", reopened.shoppingDao("second").getReceipts().single().json)
+                assertEquals(1, reopened.shoppingDao().getCustomProducts().size)
+            } finally { reopened.close() }
+        } finally { names.forEach { context.deleteDatabase(it) } }
+    }
+
+    @Test fun v33OutboxSequenceNeverReusesAcknowledgedWatermark() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "a07-outbox-watermark.db"
+        context.deleteDatabase(name)
+        try {
+            val file = context.getDatabasePath(name)
+            file.parentFile?.mkdirs()
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { sql ->
+                createHistoricalSchema(sql, 33)
+                sql.execSQL("INSERT INTO list_outbox_scope VALUES(1,'account','account-catalog',5,900)")
+                sql.execSQL("INSERT INTO list_outbox_changes VALUES(900,'snapshot','bootstrap','upsert')")
+                sql.execSQL("DELETE FROM list_outbox_changes")
+                sql.version = 33
+            }
+            val database = AppDatabase.create(context, name)
+            try {
+                val outbox = com.mok.buylist.data.ListChangeOutbox(database, "account", "account-catalog")
+                outbox.enable()
+                assertTrue(checkNotNull(database.shoppingDao().listOutboxWatermark()) > 900)
+            } finally { database.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test fun v24PreservesCatalogPricesAndArchive() = checkUpgrade(24)
     @Test fun simulatedV25PreservesWeightedFlag() = checkUpgrade(25)
     @Test fun simulatedV26PreservesReceipts() = checkUpgrade(26)

@@ -89,9 +89,6 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     // A previously displayed workspace can still have cancelling UI operations.
     // Never compact its catalog in this process.
     @Volatile var wasPublished = false
-    // Access only under refreshMutex. A rejected historical quote must not
-    // permanently occupy the first page of the durable pending queue.
-    var outletPendingOffset: Int = 0
 }
 
 // PostgREST returns a JSON array even for one row. Avoid generic KType/reflection
@@ -174,6 +171,18 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
     }
     private val accountCatalog = com.mok.buylist.data.AccountCatalogStore(context, ::accountDatabase)
+    private var accountCatalogReads: Pair<String, com.mok.buylist.data.LentaCatalogReadModel>? = null
+    private var accountCatalogReadJob: Job? = null
+
+    /** All list writers use the same observed metadata and barcode index. */
+    private fun catalogReads(uid: String, db: AppDatabase): com.mok.buylist.data.LentaCatalogReadModel {
+        accountCatalogReads?.takeIf { it.first == uid }?.let { return it.second }
+        accountCatalogReadJob?.cancel()
+        val job = SupervisorJob(scope.coroutineContext[Job])
+        accountCatalogReadJob = job
+        return com.mok.buylist.data.LentaCatalogReadModel(db, CoroutineScope(scope.coroutineContext + job))
+            .also { accountCatalogReads = uid to it }
+    }
 
     private suspend fun hasLocalWorkspace(uid: String, listId: String, namespace: String): Boolean =
         accountDatabase(uid).shoppingDao(listId).getListOutboxScope() != null ||
@@ -1301,6 +1310,10 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         publishWorkspace(null)
         caches.values.forEach { closeLater(it) }
         caches.clear()
+        accountCatalogReadJob?.cancel()
+        accountCatalogReadJob = null
+        accountCatalogReads = null
+        publishedNamespaces.clear()
     }
 
     private fun closeLater(cache: CloudWorkspace) {
@@ -1565,7 +1578,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val job = SupervisorJob(scope.coroutineContext[Job])
         val cacheScope = CoroutineScope(scope.coroutineContext + job)
         val profile = UserProfile(context, "profile-$namespace").apply { adopt(me.id, me.name) }
-        val catalog = LentaCatalog(context, db, cacheScope, lentaSettings, me.id, list.id)
+        val catalog = LentaCatalog(context, db, cacheScope, lentaSettings, me.id, list.id, catalogReads(me.id, db))
         val repository = ShoppingRepository(context, db, profile, catalog, me.id, list.id, "$namespace.db")
         val value = CloudWorkspace(namespace, me.id, list.id, db, profile, repository, catalog, job)
         try {
@@ -1579,6 +1592,10 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             repository.saveProfile(me.name)
             caches[namespace] = value
             cacheScope.launch {
+                val listDao = db.shoppingDao(list.id)
+                val catalogDao = db.shoppingDao()
+                var observedListWatermark: Long? = null
+                var observedCatalogWatermark: Long? = null
                 db.invalidationTracker.createFlow("items","archived_lists","tombstones","users","lenta_products","product_barcodes","custom_products","stores","custom_product_barcodes","store_products","archive_receipts","receipt_links")
                     .debounce(400).collect {
                         // Room уведомляет и о собственных записях синхронизации.
@@ -1587,7 +1604,17 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                         refreshMutex.withLock {
                             if (!authenticated(me.id) || !job.isActive) return@withLock
                             try {
-                                if (value.syncObservation.shouldSignal(repository.exportSyncSnapshot())) signal()
+                                fun boundary(pending: Long?, acknowledged: Long?): Long =
+                                    maxOf(pending ?: 0L, acknowledged ?: 0L)
+                                val listWatermark = boundary(listDao.listOutboxWatermark(),
+                                    listDao.getListOutboxScope()?.acknowledgedSequence)
+                                val catalogWatermark = boundary(catalogDao.listOutboxWatermark(),
+                                    catalogDao.getListOutboxScope()?.acknowledgedSequence)
+                                val changed = listWatermark != observedListWatermark ||
+                                    (value === _workspace.value && catalogWatermark != observedCatalogWatermark)
+                                observedListWatermark = listWatermark
+                                observedCatalogWatermark = catalogWatermark
+                                if (changed && value.syncObservation.shouldSignal(repository.exportSyncSnapshot())) signal()
                             } catch (e: CancellationException) { throw e }
                             catch (e: Exception) { signal() } // Повторная проверка не теряется.
                         }

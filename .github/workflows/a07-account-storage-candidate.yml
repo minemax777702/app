@@ -1,0 +1,113 @@
+name: A07 — scoped account Room candidate
+
+on:
+  push:
+    branches: [refactor/account-storage-a07]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a07-account-storage-candidate
+  cancel-in-progress: true
+
+jobs:
+  room-migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      # Hosted runners already provide SDK packages. Never extract a tar cache
+      # over their system-owned directories; install missing packages only.
+      - name: Install required Android SDK packages
+        shell: bash
+        run: |
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk_root"
+          sdkmanager="$(command -v sdkmanager || true)"
+          if [ -z "$sdkmanager" ]; then
+            sdkmanager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          fi
+          test -x "$sdkmanager"
+          if [ ! -x "$sdk_root/cmdline-tools/latest/bin/sdkmanager" ]; then
+            "$sdkmanager" --sdk_root="$sdk_root" --install "cmdline-tools;latest"
+          fi
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          packages=()
+          [ -x "$sdk_root/platform-tools/adb" ] || packages+=("platform-tools")
+          [ -f "$sdk_root/platforms/android-37.0/android.jar" ] || packages+=("platforms;android-37.0")
+          [ -x "$sdk_root/build-tools/37.0.0/apksigner" ] || packages+=("build-tools;37.0.0")
+          if [ "${#packages[@]}" -gt 0 ]; then
+            "$sdkmanager" --sdk_root="$sdk_root" --install "${packages[@]}"
+          fi
+          test -f "$sdk_root/platforms/android-37.0/android.jar"
+          test -x "$sdk_root/build-tools/37.0.0/apksigner"
+          test -x "$sdk_root/build-tools/37.0.0/aapt"
+          test -x "$sdk_root/platform-tools/adb"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          echo "$sdk_root/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$sdk_root/platform-tools" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+      - name: Build migration fixtures and export current Room schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          mkdir -p room-migration-evidence
+          # Retry temporary repository HTTP failures using a different endpoint.
+          # Compilation and migration failures remain fatal.
+          for attempt in 1 2 3; do
+            mirror=""
+            if [[ "$attempt" -gt 1 ]]; then
+              mirror="google"
+              echo "Retrying dependencies through the Google-hosted Maven Central mirror."
+            fi
+            if BUYLIST_MAVEN_CENTRAL_MIRROR="$mirror" ./gradlew :app:assembleUiCapture :app:assembleUiCaptureAndroidTest -Pbuylist.roomMigrationCheck=true --build-cache --no-configuration-cache 2>&1 | tee "room-migration-evidence/build-$attempt.log"; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'status code (429|502|503|504)' "room-migration-evidence/build-$attempt.log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 30))"
+          done
+          version="$(sed -nE 's/^[[:space:]]*version = ([0-9]+),[[:space:]]*$/\1/p' app/src/main/java/com/mok/buylist/data/AppDatabase.kt)"
+          [[ "$version" =~ ^[0-9]+$ ]]
+          schema="app/schemas/com.mok.buylist.data.AppDatabase/$version.json"
+          test -s "$schema"
+          cp "$schema" room-migration-evidence/
+          git rev-parse HEAD > room-migration-evidence/commit.txt
+          # Never accept a generated schema that was omitted from the commit or
+          # silently rewritten by KSP. Preserve the artifact even on failure.
+          # The candidate is never published. Export the real KSP schema for
+          # review before committing it and merging into beta.
+          test -s "$schema"
+      - name: Run JVM regression tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace --build-cache --no-configuration-cache
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Execute Room and repository integration tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash scripts/run-room-migration-tests.sh
+      - name: Upload migration evidence
