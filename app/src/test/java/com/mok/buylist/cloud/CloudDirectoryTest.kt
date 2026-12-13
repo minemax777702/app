@@ -82,4 +82,14 @@ class CloudDirectoryTest {
         assertEquals(3, owner.visibleMembers(group, hidden).size)
         assertEquals(1, owner.visibleMembers(group, hidden).count { it.id == "owner" })
     }
+
+    @Test fun v3CutoverRequiresOwnerOrAdministratorWithContentAccess() {
+        assertTrue(directory("owner").canActivateListV3(personal))
+        assertTrue(directory("owner").canActivateListV3(shared))
+        assertFalse(directory("member").canActivateListV3(shared))
+        assertTrue(directory("member", admin = true).canActivateListV3(shared))
+        assertFalse(directory("admin", admin = true).canActivateListV3(personal))
+        assertFalse(directory("owner", active = false).canActivateListV3(personal))
+        assertFalse(directory("outsider").canActivateListV3(shared))
+    }
 }

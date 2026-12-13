@@ -79,6 +79,9 @@ internal data class CloudDirectory(
     fun canOpen(list: CloudList) = me?.let { person ->
         person.active && (list.owner == person.id || groups.any { it.id == list.group && participates(it) })
     } == true
+    fun canActivateListV3(list: CloudList): Boolean = canOpen(list) && me?.let { person ->
+        person.admin || list.owner == person.id || groups.any { it.id == list.group && it.owner == person.id }
+    } == true
     fun manages(list: CloudList) = (me?.let { it.active && it.admin } == true) || canOpen(list)
     fun canRemove(list: CloudList) = !list.isPrimary && manages(list)
     val accessibleLists get() = lists.filter(::canOpen)
@@ -91,8 +94,6 @@ internal data class CloudWorkspace(val namespace: String, val userId: String, va
     // Access only under refreshMutex. A rejected historical quote must not
     // permanently occupy the first page of the durable pending queue.
     var outletPendingOffset: Int = 0
-    var conditionalListReadSupported: Boolean = true
-    var replaySafeListWriteSupported: Boolean = true
 }
 
 // PostgREST returns a JSON array even for one row. Avoid generic KType/reflection
@@ -1024,26 +1025,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         expectedAccount: String): String =
         sessionRequest("POST", "/rest/v1/rpc/$method", args, expectedAccount)
 
-    private suspend fun readLegacyList(uid: String, listId: String): JsonObject? =
-        Json.parseToJsonElement(sessionRequest("GET", legacyListPath(listId), null, uid))
-            .jsonArray.map { it.jsonObject }.let { rows ->
-                check(rows.size <= 1) { "Неоднозначный ответ списка" }
-                rows.singleOrNull()
-            }
-
-    private suspend fun commitLegacyList(uid: String, listId: String, revision: Long, data: String): Boolean {
-        val result = sessionRequest("PATCH", legacyListPath(listId, revision), buildJsonObject {
-            put("revision", revision + 1)
-            put("payload", data)
-        }, uid, returnRepresentation = true)
-        val rows = Json.parseToJsonElement(result).jsonArray
-        check(rows.size <= 1) { "Неоднозначное подтверждение списка" }
-        return rows.singleOrNull()?.jsonObject?.let {
-            check(it.getValue("revision").jsonPrimitive.long == revision + 1) { "Некорректная ревизия списка" }
-            true
-        } ?: false
-    }
-
     suspend fun signOutOtherSessions() {
         val uid = requireNotNull(api().auth.currentUserOrNull()?.id)
         sessionRpc("buylist_revoke_sessions", buildJsonObject { put("target", uid); put("keep_current", true) }, expectedAccount = uid).trim().toInt()
@@ -1284,6 +1265,11 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { reportFailure("sync", e); ok = false }
             catch (e: LinkageError) { reportFailure("sync linkage", e); ok = false }
+        }
+        if (authenticated(uid)) {
+            try { activateUnopenedLists(uid, realLists, currentCaches.mapTo(HashSet()) { it.listId }) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { reportFailure("list V3 activation", e); ok = false }
         }
         if (authenticated(uid)) syncExpenseConfig(uid)
         if (authenticated(uid)) {
@@ -1558,21 +1544,13 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
      */
     private suspend fun readFullListForCatalogImport(uid: String, listId: String): Snapshot? {
         check(authenticated(uid))
-        val response = try {
-            readFullListProtocol(listId, uid)
-        } catch (missing: SessionRpcException) {
-            if (!missing.missingRpc) throw missing
-            null
-        }
+        val response = readFullListProtocol(listId, uid)
         check(authenticated(uid))
-        if (response != null) return when (response.string("mode")) {
+        return when (response.string("mode")) {
             "legacy_full" -> decodeSnapshot(requireNotNull(response.string("payload")))
             "rows_full" -> decodeFullListManifest(response).snapshot()
             else -> error("Expected complete list response")
         }
-        val row = readLegacyList(uid, listId) ?: return null
-        check(authenticated(uid))
-        return decodeSnapshot(requireNotNull(row.string("payload")))
     }
 
     private suspend fun readFullListProtocol(listId: String, uid: String): JsonObject =
@@ -1655,105 +1633,96 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         check(prefs.edit().putBoolean(key, active).commit()) { "Не удалось сохранить протокол списка" }
     }
 
+    /** V3 is the only write protocol. A legacy full reply is used once for
+     * verified conversion; it is never used as a base for a V2 write.
+     */
     private suspend fun readListSnapshot(cache: CloudWorkspace): RemoteListSnapshot {
         check(authenticated(cache.userId) && cache.job.isActive)
         val observation = cache.syncObservation
-        val protocol = cache.listProtocol
-        fun persist(active: Boolean) = persistListProtocol(cache.userId, cache.listId, active)
-        if (protocol.shouldProbe(android.os.SystemClock.elapsedRealtime())) {
-            val known = observation.knownRemote()
-            val reply = try {
-                Json.parseToJsonElement(sessionRpc("read_list_rows_v3", buildJsonObject {
-                    put("p_list_id", cache.listId)
-                    put("p_known_revision", known?.revision ?: -1L)
-                    put("p_known_digest", known?.rows?.digest.orEmpty())
-                }, expectedAccount = cache.userId)).jsonObject
-            } catch (missing: SessionRpcException) {
-                if (!missing.missingRpc) throw missing
-                // Never downgrade an already-active V3 workspace.
-                protocol.missing(android.os.SystemClock.elapsedRealtime(), known?.rows != null)
-                null
-            }
-            if (reply != null) {
-                check(authenticated(cache.userId) && cache.job.isActive)
-                protocol.available()
-                try {
-                    val mode = reply.string("mode")
-                    if (mode in setOf("rows_full", "rows_delta", "rows_unchanged")) protocol.confirmedRows(::persist)
-                    val revision = reply.getValue("revision").jsonPrimitive.long
-                    observation.requireRevision(revision)
-                    when (mode) {
-                        "legacy_unchanged" -> {
-                            protocol.requireLegacy(known?.rows != null)
-                            return observation.unchangedRemote(revision)
-                        }
-                        "legacy_full" -> {
-                            val encoded = reply.getValue("payload").jsonPrimitive.content
-                            val snapshot = if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP))
-                            // Откат V3 допускается только с полной серверной ревизией,
-                            // которая не предшествует уже принятому состоянию.
-                            observation.requireLegacyRevision(revision)
-                            protocol.confirmedLegacy(::persist)
-                            return observation.rememberRemote(revision, snapshot)
-                        }
-                        "rows_unchanged" -> {
-                            val base = checkNotNull(known?.rows)
-                            check(base.digest == reply.string("digest"))
-                            return observation.unchangedRemote(revision)
-                        }
-                        "rows_full", "rows_delta" -> {
-                            val digest = requireNotNull(reply.string("digest"))
-                            val manifest = if (reply.string("mode") == "rows_full") {
-                                ListWireManifest.fromRows(decodeListWireChanges(reply.getValue("rows").jsonArray), digest)
-                            } else {
-                                val base = checkNotNull(known?.rows)
-                                check(known.revision == reply.getValue("base_revision").jsonPrimitive.long)
-                                base.apply(decodeListWireChanges(reply.getValue("changes").jsonArray), digest)
-                            }
-                            return observation.rememberRemote(revision, manifest.snapshot(), manifest)
-                        }
-                        else -> error("Unknown V3 list response")
-                    }
-                } catch (failure: Exception) {
-                    // A broken delta is not a successful sync. Force full read next time.
-                    observation.forgetRemote()
-                    throw failure
-                }
-            }
-        }
-        protocol.requireLegacy(observation.knownRemote()?.rows != null)
-        if (cache.conditionalListReadSupported) {
-            val reply = try {
-                Json.parseToJsonElement(sessionRpc("read_list_snapshot_v2", buildJsonObject {
-                    put("p_list_id", cache.listId)
-                    put("p_known_revision", observation.knownRemote()?.revision ?: -1L)
-                }, expectedAccount = cache.userId)).jsonObject
-            } catch (missing: SessionRpcException) {
-                if (!missing.missingRpc) throw missing
-                cache.conditionalListReadSupported = false
-                null
-            }
-            if (reply != null) {
-                check(authenticated(cache.userId) && cache.job.isActive)
-                val revision = reply.getValue("revision").jsonPrimitive.long
-                return when (reply.string("mode")) {
-                    "unchanged" -> observation.unchangedRemote(revision)
-                    "full" -> {
-                        val encoded = reply.getValue("payload").jsonPrimitive.content
-                        observation.rememberRemote(revision,
-                            if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP)))
-                    }
-                    else -> error("Unknown list snapshot response")
-                }
-            }
-        }
+        val known = observation.knownRemote()?.takeIf { it.rows != null }
+        val reply = Json.parseToJsonElement(sessionRpc("read_list_rows_v3", buildJsonObject {
+            put("p_list_id", cache.listId)
+            put("p_known_revision", known?.revision ?: -1L)
+            put("p_known_digest", known?.rows?.digest.orEmpty())
+        }, expectedAccount = cache.userId)).jsonObject
         check(authenticated(cache.userId) && cache.job.isActive)
-        val row = checkNotNull(readLegacyList(cache.userId, cache.listId)) { "Список недоступен" }
-        check(authenticated(cache.userId) && cache.job.isActive)
-        val revision = row.getValue("revision").jsonPrimitive.long
-        val encoded = requireNotNull(row.string("payload"))
-        return observation.rememberRemote(revision,
-            if (encoded.isBlank()) Snapshot() else SyncCodec.decode(Base64.decode(encoded, Base64.NO_WRAP)))
+        try {
+            val revision = reply.getValue("revision").jsonPrimitive.long
+            observation.requireRevision(revision)
+            return when (reply.string("mode")) {
+                "legacy_full" -> {
+                    observation.requireLegacyRevision(revision)
+                    val manifest = activateLegacyList(cache.userId, cache.listId, reply)
+                    check(authenticated(cache.userId) && cache.job.isActive)
+                    cache.listProtocol.confirmedRows { persistListProtocol(cache.userId, cache.listId, it) }
+                    observation.rememberRemote(revision + 1, manifest.snapshot(), manifest)
+                }
+                "rows_unchanged" -> {
+                    val base = checkNotNull(known?.rows)
+                    check(base.digest == reply.string("digest"))
+                    cache.listProtocol.confirmedRows { persistListProtocol(cache.userId, cache.listId, it) }
+                    observation.unchangedRemote(revision)
+                }
+                "rows_full", "rows_delta" -> {
+                    val digest = requireNotNull(reply.string("digest"))
+                    val manifest = if (reply.string("mode") == "rows_full") {
+                        decodeFullListManifest(reply)
+                    } else {
+                        val base = checkNotNull(known?.rows)
+                        check(known.revision == reply.getValue("base_revision").jsonPrimitive.long)
+                        base.apply(decodeListWireChanges(reply.getValue("changes").jsonArray), digest)
+                    }
+                    cache.listProtocol.confirmedRows { persistListProtocol(cache.userId, cache.listId, it) }
+                    observation.rememberRemote(revision, manifest.snapshot(), manifest)
+                }
+                else -> error("Unknown V3 list response")
+            }
+        } catch (failure: Exception) {
+            observation.forgetRemote()
+            throw failure
+        }
+    }
+
+    private suspend fun activateLegacyList(uid: String, listId: String, reply: JsonObject): ListWireManifest {
+        check(authenticated(uid))
+        val dir = directory.value
+        val list = dir.accessibleLists.firstOrNull { it.id == listId }
+        check(list != null && dir.me?.id == uid && dir.canActivateListV3(list)) {
+            "Для перехода на V3 требуется синхронизация владельца списка"
+        }
+        check(reply.string("mode") == "legacy_full")
+        val encoded = requireNotNull(reply.string("payload"))
+        val revision = reply.getValue("revision").jsonPrimitive.long
+        val manifest = ListWireManifest.verifiedForCutover(decodeSnapshot(encoded))
+        val legacyDigest = java.security.MessageDigest.getInstance("MD5")
+            .digest(encoded.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        check(authenticated(uid))
+        val confirmedRevision = sessionRpc("activate_list_rows_v3", buildJsonObject {
+            put("p_list_id", listId)
+            put("p_expected_revision", revision)
+            put("p_legacy_digest", legacyDigest)
+            put("p_digest", manifest.digest)
+            put("p_rows", encodeListWireChanges(manifest.rows.map { ListWireChange(it.key, it.value) }))
+        }, expectedAccount = uid).trim().toLong()
+        check(confirmedRevision == revision + 1 && authenticated(uid))
+        return manifest
+    }
+
+    /** Also migrate owned lists which have never been selected on this device. */
+    private suspend fun activateUnopenedLists(uid: String, realLists: Set<String>, opened: Set<String>) {
+        val dir = directory.value
+        for (list in dir.accessibleLists) {
+            if (list.id !in realLists || list.id in opened || !dir.canActivateListV3(list) ||
+                prefs.getBoolean(listProtocolKey(uid, list.id), false)) continue
+            check(authenticated(uid))
+            val reply = readFullListProtocol(list.id, uid)
+            when (reply.string("mode")) {
+                "legacy_full" -> activateLegacyList(uid, list.id, reply)
+                "rows_full" -> decodeFullListManifest(reply)
+                else -> error("Expected complete list response")
+            }
+            persistListProtocol(uid, list.id, true)
+        }
     }
 
     /** Admin-only, access-checked and revision-bound conversion. The preview
@@ -1856,41 +1825,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         }
     }
 
-    /** Replay-safe CAS. A lost response cannot advance a revision twice.
-     * The old direct update remains usable until the additive RPC is deployed.
-     */
-    private suspend fun commitListSnapshot(cache: CloudWorkspace, revision: Long, data: String): Boolean {
-        check(authenticated(cache.userId) && cache.job.isActive)
-        cache.listProtocol.requireLegacy(cache.syncObservation.knownRemote()?.rows != null)
-        if (cache.replaySafeListWriteSupported) {
-            val reply = try {
-                Json.parseToJsonElement(sessionRpc("commit_list_snapshot_v2", buildJsonObject {
-                    put("p_list_id", cache.listId)
-                    put("p_expected_revision", revision)
-                    put("p_payload", data)
-                }, expectedAccount = cache.userId)).jsonObject
-            } catch (missing: SessionRpcException) {
-                if (!missing.missingRpc) throw missing
-                cache.replaySafeListWriteSupported = false
-                null
-            }
-            if (reply != null) {
-                check(authenticated(cache.userId) && cache.job.isActive)
-                val savedRevision = reply.getValue("revision").jsonPrimitive.long
-                return when (reply.string("status")) {
-                    "committed", "replayed" -> {
-                        check(savedRevision == revision + 1)
-                        true
-                    }
-                    "conflict" -> false
-                    else -> error("Unknown list commit response")
-                }
-            }
-        }
-        check(authenticated(cache.userId) && cache.job.isActive)
-        return commitLegacyList(cache.userId, cache.listId, revision, data)
-    }
-
     private suspend fun sync(cache: CloudWorkspace): Unit = withContext(Dispatchers.Default) {
         syncInBackground(cache)
     }
@@ -1921,13 +1855,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 return
             }
             markSyncChanges()
-            val nextRows = server.rows?.let { ListWireManifest.fromSnapshot(outgoing, it) }
-            val saved = if (nextRows != null) commitListRows(cache, server, nextRows)
-            else {
-                val data = Base64.encodeToString(SyncCodec.encode(outgoing), Base64.NO_WRAP)
-                require(data.length <= 8388608)
-                commitListSnapshot(cache, revision, data)
-            }
+            val nextRows = ListWireManifest.fromSnapshot(outgoing, checkNotNull(server.rows))
+            val saved = commitListRows(cache, server, nextRows)
             if (saved) {
                 // A failed request or a closed workspace leaves the outbox pending.
                 // Only the exact exported watermark is acknowledged, not later edits.
