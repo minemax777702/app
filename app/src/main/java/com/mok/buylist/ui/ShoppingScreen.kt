@@ -51,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
@@ -156,22 +157,35 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     val lentaBarcodes by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     val sharedIdentities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
-    val recordedPurchases = remember(archive, bought) { expensePurchases(archive, bought) }
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
-    val priceIndex = remember(stores, storeLinks, recordedPurchases, sharedIdentities, lentaProducts, lentaAddress, magnitOffers, customProducts) {
-        ProductShopPriceIndex(stores, storeLinks, recordedPurchases, sharedIdentities, lentaProducts, lentaAddress, magnitOffers, customProducts)
+    val emptyPricing = remember {
+        ProductShopPriceIndex(emptyList(), emptyList(), emptyList()) to emptyMap<String, List<ProductShopPrice>>()
     }
-    val shopPricesByKey = remember(rows, priceIndex, plannedStores, catalogRedirects) {
-        rows.orEmpty().mapNotNull { row ->
-            val key = when {
-                row.item.customProductId.isNotBlank() -> "custom:${row.item.customProductId}"
-                row.item.productId > 0 -> "lenta:${row.item.productId}"
-                else -> return@mapNotNull null
-            }
-            val store = plannedStores[row.item.id]?.let { catalogRedirects["store:$it"]?.removePrefix("store:") ?: it }
-            row.item.id to priceIndex.prices(key, store)
-        }.toMap()
+    val pricing by produceState(
+        emptyPricing,
+        rows, archive, bought, stores, storeLinks, sharedIdentities,
+        lentaProducts, lentaAddress, magnitOffers, customProducts, plannedStores, catalogRedirects,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val purchases = expensePurchases(archive, bought)
+            val index = ProductShopPriceIndex(stores, storeLinks, purchases, sharedIdentities,
+                lentaProducts, lentaAddress, magnitOffers, customProducts)
+            val prices = rows.orEmpty().mapNotNull { row ->
+                val key = when {
+                    row.item.customProductId.isNotBlank() -> "custom:${row.item.customProductId}"
+                    row.item.productId > 0 -> "lenta:${row.item.productId}"
+                    else -> return@mapNotNull null
+                }
+                val store = plannedStores[row.item.id]?.let {
+                    catalogRedirects["store:$it"]?.removePrefix("store:") ?: it
+                }
+                row.item.id to index.prices(key, store)
+            }.toMap()
+            index to prices
+        }
     }
+    val priceIndex = pricing.first
+    val shopPricesByKey = pricing.second
 
     var showAdd by rememberSaveable { mutableStateOf(false) }
     var scanPurchase by remember { mutableStateOf(false) }
