@@ -1,4 +1,4 @@
--- A07 row protocol candidate. Only disposable smoke CI installs this file.
+-- A07 row protocol. Installed in production on 13 December 2026; activation remains per list.
 -- Activation is explicit and requires an administrator who can access the list.
 -- Existing V2 lists continue to work without changing a single row.
 BEGIN;
