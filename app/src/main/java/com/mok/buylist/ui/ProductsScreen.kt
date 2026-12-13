@@ -645,14 +645,3 @@ private fun CatalogProductManagementRow(
             }
         })
 }
-
-/** Подготовка каталога не выполняется во время отрисовки или прокрутки.
- * При смене исходных данных устаревший результат не публикуется. */
-@Composable
-private fun <T> catalogComputation(
-    initial: T,
-    vararg keys: Any?,
-    compute: () -> T,
-): androidx.compose.runtime.State<T> = androidx.compose.runtime.produceState(initial, *keys) {
-    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { compute() }
-}

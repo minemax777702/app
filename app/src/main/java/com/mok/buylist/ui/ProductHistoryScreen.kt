@@ -86,7 +86,7 @@ internal fun ProductHistoryScreen(purchases: List<ExpensePurchase>, onProductCli
     val formatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy") }
     var query by rememberSaveable { mutableStateOf("") }
     var shownCount by rememberSaveable(query) { mutableIntStateOf(5) }
-    val products = remember(purchases, query, familyIndex) {
+    val products by catalogComputation(emptyList<ExpensePurchase>(), purchases, query, familyIndex) {
         val visible = purchases.filter { it.productKey.startsWith("lenta:") || it.productKey.startsWith("custom:") }
         (familyIndex?.groupedPurchases(visible) ?: visible)
             .groupBy { it.productKey }.map { (_, rows) -> rows.maxBy { it.at } }
@@ -143,10 +143,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     val storeLinks by viewModel.storeProducts.collectAsStateWithLifecycle()
     val customBarcodeRows by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
-    val identities = remember(products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects, storeLinks, stores) {
-        com.mok.buylist.data.receiptAwareCatalogIdentities(
-            products, customProducts, barcodeRows, customBarcodeRows, catalogRedirects, storeLinks, stores)
-    }
+    val identities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
     val sharedKey = identities[productKey] ?: productKey
     val displayKey = sharedKey
     val product = products.firstOrNull { "lenta:${it.id}" == displayKey }
@@ -170,12 +167,12 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         com.mok.buylist.data.receiptProviderChain(it, storeLinks, stores, customBarcodeRows)
     }
 
-    val rows = remember(purchases, sharedKey, identities) {
+    val rows by catalogComputation(emptyList<ExpensePurchase>(), purchases, sharedKey, identities) {
         purchases.filter { (identities[it.productKey] ?: it.productKey) == sharedKey }
             .sortedByDescending { it.at }
     }
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
-    val shopPrices = remember(sharedKey, stores, storeLinks, rows, identities, products, address, magnitOffers, customProducts) {
+    val shopPrices by catalogComputation(emptyList<ProductShopPrice>(), sharedKey, stores, storeLinks, rows, identities, products, address, magnitOffers, customProducts) {
         productShopPrices(productKey, stores, storeLinks, rows, identities, products, address, magnitOffers, customProducts)
     }
     val barcodes = remember(product?.id, ownProduct?.id, barcodeRows, customBarcodeRows) {
@@ -225,8 +222,8 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
     var openedTrip by rememberSaveable(productKey) { mutableStateOf<String?>(null) }
     val archive by viewModel.archive.collectAsStateWithLifecycle()
     val profile by viewModel.profile.collectAsStateWithLifecycle()
-    val days = remember(rows, zone) { rows.map { expenseDate(it, zone) }.distinct() }
-    val interval = remember(days) { averagePurchaseInterval(days) }
+    val days by catalogComputation(emptyList<java.time.LocalDate>(), rows, zone) { rows.map { expenseDate(it, zone) }.distinct() }
+    val interval by catalogComputation(null as Long?, days) { averagePurchaseInterval(days) }
     var pricePeriod by rememberSaveable { mutableStateOf(PricePeriod.MONTH) }
     var priceStoreFilter by rememberSaveable(productKey) { mutableStateOf<String?>(null) }
     val today = LocalDate.now(zone)
@@ -234,7 +231,7 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
         ?: (rows.isNotEmpty() && rows.all { it.weightGrams != null })
     val defaultUnit = if (weightedCatalog) "kg" else "piece"
     val effectiveUnit = priceUnit ?: defaultUnit
-    val pricedRows = remember(rows, priceStoreFilter, effectiveUnit) {
+    val pricedRows by catalogComputation(emptyList<ExpensePurchase>(), rows, priceStoreFilter, effectiveUnit) {
         rows.filter { (priceStoreFilter == null || it.storeId == priceStoreFilter) &&
             (if (it.weightGrams != null) "kg" else "piece") == effectiveUnit }
     }
@@ -258,10 +255,10 @@ internal fun ProductDetailsScreen(productKey: String, purchases: List<ExpensePur
             }
         }
     }
-    val periodRows = remember(pricedRows, pricePeriod, today, zone) {
+    val periodRows by catalogComputation(emptyList<ExpensePurchase>(), pricedRows, pricePeriod, today, zone) {
         pricesForPeriod(pricedRows, pricePeriod, today, zone)
     }
-    val points = remember(periodRows, shopPrices, ownProduct, weightedCatalog, effectiveUnit, priceStoreFilter, pricePeriod, today, zone) {
+    val points by catalogComputation(emptyList<ProductPricePoint>(), periodRows, shopPrices, ownProduct, weightedCatalog, effectiveUnit, priceStoreFilter, pricePeriod, today, zone) {
         productPriceChartPoints(periodRows, shopPrices, ownProduct, weightedCatalog, effectiveUnit,
             priceStoreFilter, pricePeriod, today, zone)
     }

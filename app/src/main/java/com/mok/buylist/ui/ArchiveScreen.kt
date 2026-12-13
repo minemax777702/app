@@ -120,7 +120,7 @@ fun ArchiveScreen(
     val names = remember(products, customProducts, identities, redirects) {
         com.mok.buylist.data.catalogDisplayNames(products, customProducts, identities, redirects)
     }
-    val displayArchive = remember(archive, names) {
+    val displayArchive by catalogComputation(emptyList<com.mok.buylist.data.ArchivedList>(), archive, names) {
         archive.map { com.mok.buylist.data.archiveWithCatalogNames(it, names) }
     }
     val now = remember { System.currentTimeMillis() }
@@ -143,7 +143,7 @@ fun ArchiveScreen(
         return
     }
     if (selectedProduct != null) {
-        ProductDetailsScreen(selectedProduct!!, remember(allArchive, bought) { expensePurchases(allArchive, bought) },
+        ProductDetailsScreen(selectedProduct!!, catalogComputation(emptyList<ExpensePurchase>(), allArchive, bought) { expensePurchases(allArchive, bought) }.value,
             users, viewModel, onBack = { selectedProduct = null }, navigation = navigation)
         return
     }

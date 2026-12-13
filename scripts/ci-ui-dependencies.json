@@ -348,6 +348,14 @@
     "ExpenseCategoryAdminPanel.kt": [
       "groups",
       "stats"
+    ],
+    "BackgroundCalculation.kt": [
+      "archive",
+      "catalog",
+      "profile",
+      "shopping",
+      "stats",
+      "stores"
     ]
   },
   "files": {

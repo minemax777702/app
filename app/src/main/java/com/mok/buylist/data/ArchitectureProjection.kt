@@ -108,6 +108,9 @@ internal class ArchitectureProjection(private val db: AppDatabase) {
         }
         dao.insertIdentityMappings(additions)
         val amounts = history.purchases.associateBy { it.archiveUid to it.index }
+        val archiveFields = archives.associate { archive ->
+            archive.uid to Triple(archive.names, archive.buyerIds, archive.counts)
+        }
         fun project(archive: ArchivedList, kind: String, index: Int, raw: String): PurchaseProjection {
             val event = decodePurchaseEvent(raw)
             val key = event?.let {
@@ -120,9 +123,9 @@ internal class ArchitectureProjection(private val db: AppDatabase) {
             }
             if (event == null) issues.add("purchase:${archive.uid}:$kind:$index:unreadable")
             return PurchaseProjection(archive.uid, kind, index, event?.id, key, key?.let(verified::get),
-                event?.name ?: if (kind == "bought") archive.names.getOrNull(index).orEmpty() else "",
-                event?.buyer ?: if (kind == "bought") archive.buyerIds.getOrNull(index).orEmpty() else "",
-                event?.storeId.orEmpty(), event?.quantity ?: if (kind == "bought") archive.counts.getOrNull(index) else null,
+                event?.name ?: if (kind == "bought") archiveFields.getValue(archive.uid).first.getOrNull(index).orEmpty() else "",
+                event?.buyer ?: if (kind == "bought") archiveFields.getValue(archive.uid).second.getOrNull(index).orEmpty() else "",
+                event?.storeId.orEmpty(), event?.quantity ?: if (kind == "bought") archiveFields.getValue(archive.uid).third.getOrNull(index) else null,
                 event?.weightGrams, event?.unitPrice,
                 if (kind == "bought") amounts[archive.uid to index]?.paidKopecks else null,
                 event?.boughtAt, raw)

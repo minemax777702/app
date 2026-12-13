@@ -38,6 +38,7 @@ internal fun purchaseHistoryInventory(
     }
     for (archive in archives.sortedBy { it.uid }) {
         val names = archive.names
+        val counts = archive.counts
         val rawEvents = if (archive.purchaseEvents.isEmpty()) emptyList() else archive.purchaseEvents.split('\n')
         if (archive.itemCount != names.size) issues.add("archive:${archive.uid}:item-count")
         if (rawEvents.size != names.size) issues.add("archive:${archive.uid}:event-count")
@@ -54,7 +55,7 @@ internal fun purchaseHistoryInventory(
             }
             if (event.id.isBlank()) issues.add("$prefix:missing-event-id")
             if (index >= names.size) issues.add("$prefix:missing-name")
-            if (index < names.size && archive.counts[index] != event.quantity) issues.add("$prefix:quantity-mismatch")
+            if (index < names.size && counts[index] != event.quantity) issues.add("$prefix:quantity-mismatch")
             val amount = event.paidAmount()
             if (amount == null) issues.add("$prefix:unknown-paid-amount")
             purchases.add(HistoricalPurchase(archive.uid, index, event, amount))

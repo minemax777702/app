@@ -81,7 +81,7 @@ internal fun StoresScreen(
     val lenta by catalog.products.collectAsStateWithLifecycle()
     val address by catalog.address.collectAsStateWithLifecycle()
     val lentaCodes by catalog.barcodeRows.collectAsStateWithLifecycle()
-    val products = remember(archive, bought, lenta, custom, lentaCodes, customCodes) {
+    val products by catalogComputation(emptyList<ExpensePurchase>(), archive, bought, lenta, custom, lentaCodes, customCodes) {
         mergeCatalogPriceHistory(
             expensePurchases(archive, bought).map { receipt ->
                 if (receipt.storeId.isBlank() && receipt.productKey.startsWith("lenta:"))
@@ -89,9 +89,7 @@ internal fun StoresScreen(
             }, custom, lenta, lentaCodes, customCodes)
     }
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
-    val identities = remember(lenta, custom, lentaCodes, customCodes, catalogRedirects, storeLinks, stores) {
-        com.mok.buylist.data.receiptAwareCatalogIdentities(lenta, custom, lentaCodes, customCodes, catalogRedirects, storeLinks, stores)
-    }
+    val identities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
     var openedStore by rememberSaveable { mutableStateOf<String?>(null) }
     var productQuery by rememberSaveable(openedStore) { mutableStateOf("") }
     var shown by rememberSaveable(openedStore, productQuery.trim()) { mutableIntStateOf(8) }
@@ -119,12 +117,12 @@ internal fun StoresScreen(
     var linkError by remember { mutableStateOf<String?>(null) }
     var removingLink by remember { mutableStateOf<String?>(null) }
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
-    val priceIndex = remember(stores, storeLinks, products, identities, lenta, address, magnitOffers, custom) {
+    val priceIndex by catalogComputation(ProductShopPriceIndex(emptyList(), emptyList(), emptyList()), stores, storeLinks, products, identities, lenta, address, magnitOffers, custom) {
         ProductShopPriceIndex(stores, storeLinks, products, identities, lenta, address, magnitOffers, custom)
     }
     val active = remember(stores) { stores.filterNot { it.deleted }.distinctBy { it.id }.sortedBy { it.nameKey } }
     val store = active.firstOrNull { it.id == openedStore }
-    val currentProducts = remember(lenta, custom, storeLinks, identities, active) {
+    val currentProducts by catalogComputation(emptyMap<String, List<String>>(), lenta, custom, storeLinks, identities, active) {
         val lentaKeys = lenta.mapTo(HashSet()) { "lenta:${it.id}" }
         val activeKeys = lentaKeys + custom.filterNot { it.deleted }.map { "custom:${it.id}" }
         active.associate { shop ->
@@ -175,7 +173,7 @@ internal fun StoresScreen(
             FreshCutCreateAction("Добавить магазин", { shopName = ""; error = null; creating = true },
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         } else {
-            val entries = remember(store.id, currentProducts, products, lenta, custom, storeLinks, address, identities, stores, priceIndex) {
+            val entries by catalogComputation(emptyList<StoreProductLine>(), store.id, currentProducts, products, lenta, custom, storeLinks, address, identities, stores, priceIndex) {
                 val history = products.filter { it.storeId == store.id }
                     .groupBy { identities[it.productKey] ?: it.productKey }
                 val catalogByKey = lenta.associateBy { "lenta:${it.id}" }
@@ -194,7 +192,7 @@ internal fun StoresScreen(
                     .thenByDescending { it.purchasedAt ?: 0L }
                     .thenBy { it.name.lowercase() })
             }
-            val visibleEntries = remember(entries, productQuery) {
+            val visibleEntries by catalogComputation(emptyList<StoreProductLine>(), entries, productQuery) {
                 entries.filter { it.name.contains(productQuery.trim(), ignoreCase = true) }
             }
             ProductSearch(productQuery, {

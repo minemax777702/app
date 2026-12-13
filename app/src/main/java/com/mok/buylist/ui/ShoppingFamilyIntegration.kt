@@ -117,8 +117,8 @@ internal fun rememberShoppingFamilies(viewModel: ShoppingViewModel): ShoppingFam
     val bought by viewModel.bought.collectAsStateWithLifecycle()
     val redirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
-    return remember(groups, titles, covers, variantTitles, custom, lenta, address, customCodes, lentaCodes, links, stores, archive, bought, redirects, magnitOffers) {
-        val identities = com.mok.buylist.data.receiptAwareCatalogIdentities(lenta, custom, lentaCodes, customCodes, redirects, links, stores)
+    val identities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
+    val result by catalogComputation(ShoppingFamilyIndex(emptyMap(), emptyMap(), emptyList()), groups, titles, covers, variantTitles, custom, lenta, address, links, stores, archive, bought, identities, magnitOffers) {
         val prices = ProductShopPriceIndex(stores, links, expensePurchases(archive, bought), identities, lenta, address, magnitOffers)
         val memberKeys = groups.values.flatten().toSet()
         val offers = memberKeys.associateWith { prices.prices(it) }
@@ -129,6 +129,7 @@ internal fun rememberShoppingFamilies(viewModel: ShoppingViewModel): ShoppingFam
         }
         ShoppingFamilyIndex(groups, titles, rows, identities, offers, covers, variantTitles)
     }
+    return result
 }
 
 @Composable

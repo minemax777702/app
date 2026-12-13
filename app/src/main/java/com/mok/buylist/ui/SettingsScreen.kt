@@ -45,7 +45,7 @@ fun SettingsScreen(
     val stateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var selectedProduct by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     if (selectedProduct != null) {
-        ProductDetailsScreen(selectedProduct!!, remember(archive, bought) { expensePurchases(archive, bought) },
+        ProductDetailsScreen(selectedProduct!!, catalogComputation(emptyList<ExpensePurchase>(), archive, bought) { expensePurchases(archive, bought) }.value,
             users, viewModel, onBack = { selectedProduct = null }, navigation = navigation)
         return
     }

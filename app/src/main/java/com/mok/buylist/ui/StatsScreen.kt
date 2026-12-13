@@ -84,7 +84,7 @@ fun StatsScreen(
     val p = LocalPalette.current
     val familyIndex = rememberShoppingFamilies(viewModel)
     var selectedFamily by rememberSaveable { mutableStateOf<String?>(null) }
-    val buyers = remember(archive, bought, users) {
+    val buyers by catalogComputation(emptyList<AppUser>(), archive, bought, users) {
         val ids = bought.filter { it.deleted }.map { it.authorId }.toSet()
         (buyersIn(archive, users) + users.filter { it.id in ids }).distinctBy { it.id }
     }
@@ -96,10 +96,10 @@ fun StatsScreen(
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val customBarcodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
     val purchaseRows by viewModel.archivedPurchaseProjection.collectAsStateWithLifecycle()
-    val historicalPurchases = remember(archive, bought, purchaseRows) {
+    val historicalPurchases by catalogComputation(emptyList<ExpensePurchase>(), archive, bought, purchaseRows) {
         expensePurchases(archive, bought, purchaseRows)
     }
-    val purchases = remember(historicalPurchases, customProducts, lentaProducts, barcodeRows, customBarcodes) {
+    val purchases by catalogComputation(emptyList<ExpensePurchase>(), historicalPurchases, customProducts, lentaProducts, barcodeRows, customBarcodes) {
         mergeCatalogPriceHistory(historicalPurchases, customProducts, lentaProducts, barcodeRows, customBarcodes)
     }
     var selectedUser by rememberSaveable { mutableStateOf<String?>(null) }
@@ -111,11 +111,11 @@ fun StatsScreen(
     val today = remember { java.time.LocalDate.now(zone) }
     // Выбранного человека могло не стать (например, после обмена): тогда снова показываем всех.
     val userId = selectedUser?.takeIf { id -> buyers.any { it.id == id } }
-    val shownArchive = remember(archive, userId, period) {
+    val shownArchive by catalogComputation(emptyList<ArchivedList>(), archive, userId, period) {
         val byUser = if (userId == null) archive else filterByUser(archive, userId)
         closedTripsForPeriod(byUser, periodStart(period, today), today, zone)
     }
-    val stats = remember(shownArchive) { computeStats(shownArchive, System.currentTimeMillis(), ZoneId.systemDefault()) }
+    val stats by catalogComputation(computeStats(emptyList(), 0L, ZoneId.systemDefault()), shownArchive) { computeStats(shownArchive, System.currentTimeMillis(), ZoneId.systemDefault()) }
     // Столбики «вырастают» при открытии экрана: один раз, без повторов при прокрутке.
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var selectedProduct by rememberSaveable { mutableStateOf<String?>(null) }
@@ -123,7 +123,7 @@ fun StatsScreen(
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
 
-    val historyPurchases = remember(purchases, userId, period, today) {
+    val historyPurchases by catalogComputation(emptyList<ExpensePurchase>(), purchases, userId, period, today) {
         val start = periodStart(period, today)
         purchases.filter { row ->
             val day = expenseDate(row, zone)
