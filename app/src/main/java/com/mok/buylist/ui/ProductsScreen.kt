@@ -523,7 +523,7 @@ fun ProductsScreen(onBack: () -> Unit, onAdd: (LentaProduct) -> Unit, viewModel:
                 familyRows.sortedWith(compareBy<ProductSearchRow> { it.normalized == null }
                     .thenBy { it.normalized?.kopecks }.thenBy { it.key }).forEach { row ->
                     key(row.key) {
-                        CatalogProductManagementRow(row, shopPrices[row.key] ?: priceIndex.prices(row.key),
+                        CatalogProductManagementRow(row, priceIndex.prices(row.key),
                             onOpen = { selectedFamily = null; onProductClick(row.key) },
                             onAdd = {
                                 selectedFamily = null
