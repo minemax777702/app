@@ -263,6 +263,40 @@ class RoomMigrationTest {
         } finally { context.deleteDatabase(name) }
     }
 
+    @Test fun v3ScopedListWriteCannotRemoveSharedCatalogOrOtherList() = kotlinx.coroutines.runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "a07-list-only-write.db"
+        context.deleteDatabase(name)
+        val database = AppDatabase.create(context, name)
+        try {
+            val first = database.shoppingDao("first")
+            val second = database.shoppingDao("second")
+            val global = database.shoppingDao()
+            val product = com.mok.buylist.data.CustomProduct("shared", "Общий товар", "", 100)
+            global.upsertCustomProduct(product)
+            global.upsertTombstone(com.mok.buylist.data.Tombstone(5, "old-card", 100))
+            second.insertItem(com.mok.buylist.data.ShoppingItem(id = "other", name = "Чужой список"))
+            val repository = com.mok.buylist.data.ShoppingRepository(context, database,
+                com.mok.buylist.data.UserProfile(context, "profile-$name"), accountId = "account", scopeId = "first")
+            val remote = com.mok.buylist.sync.Snapshot(
+                items = listOf(com.mok.buylist.sync.SyncItem("Общий товар", 100, 100, false, "buyer", customProductId = "shared")),
+                customProducts = listOf(product.copy(name = "Не относится к списку", updatedAt = 200)),
+            )
+            repository.applyRemoteList(remote, refreshProjection = false)
+            assertEquals("Общий товар", first.getAllItems().single().name)
+            assertEquals("Чужой список", second.getAllItems().single().name)
+            assertEquals(listOf(product), global.getCustomProducts())
+            assertEquals(listOf("old-card"), global.getTombstones().map { it.target })
+            val wire = repository.exportListSyncSnapshot()
+            assertTrue(wire.customProducts.isEmpty())
+            assertTrue(wire.tombs.none { it.kind == com.mok.buylist.sync.TombKind.PRODUCT })
+            assertEquals(listOf(product), repository.exportSyncSnapshot().customProducts)
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
     @Test fun v24PreservesCatalogPricesAndArchive() = checkUpgrade(24)
     @Test fun simulatedV25PreservesWeightedFlag() = checkUpgrade(25)
     @Test fun simulatedV26PreservesReceipts() = checkUpgrade(26)

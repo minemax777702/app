@@ -111,3 +111,10 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: bash scripts/run-room-migration-tests.sh
       - name: Upload migration evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: a07-account-storage-evidence
+          path: room-migration-evidence/
+          if-no-files-found: warn
+          retention-days: 30

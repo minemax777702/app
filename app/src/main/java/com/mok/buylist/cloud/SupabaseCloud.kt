@@ -1596,7 +1596,8 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                 val catalogDao = db.shoppingDao()
                 var observedListWatermark: Long? = null
                 var observedCatalogWatermark: Long? = null
-                db.invalidationTracker.createFlow("items","archived_lists","tombstones","users","lenta_products","product_barcodes","custom_products","stores","custom_product_barcodes","store_products","archive_receipts","receipt_links")
+                var observedOutletCount: Int? = null
+                db.invalidationTracker.createFlow("items","archived_lists","tombstones","users","lenta_products","product_barcodes","custom_products","stores","custom_product_barcodes","store_products","archive_receipts","receipt_links","outlet_price_observations")
                     .debounce(400).collect {
                         // Room уведомляет и о собственных записях синхронизации.
                         // Ждём окончания обмена, затем сверяем с подтверждённым
@@ -1608,13 +1609,18 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                                     maxOf(pending ?: 0L, acknowledged ?: 0L)
                                 val listWatermark = boundary(listDao.listOutboxWatermark(),
                                     listDao.getListOutboxScope()?.acknowledgedSequence)
-                                val catalogWatermark = boundary(catalogDao.listOutboxWatermark(),
-                                    catalogDao.getListOutboxScope()?.acknowledgedSequence)
-                                val changed = listWatermark != observedListWatermark ||
-                                    (value === _workspace.value && catalogWatermark != observedCatalogWatermark)
+                                val changed = listWatermark != observedListWatermark
                                 observedListWatermark = listWatermark
-                                observedCatalogWatermark = catalogWatermark
-                                if (changed && value.syncObservation.shouldSignal(repository.exportSyncSnapshot())) signal()
+                                if (changed && value.syncObservation.shouldSignal(repository.exportListSyncSnapshot())) signal()
+                                if (value === _workspace.value) {
+                                    val pending = catalogDao.listOutboxWatermark()
+                                    val catalogWatermark = boundary(pending, catalogDao.getListOutboxScope()?.acknowledgedSequence)
+                                    val outletCount = catalogDao.pendingOutletCount()
+                                    if ((pending != null && catalogWatermark != observedCatalogWatermark) ||
+                                        (outletCount > 0 && outletCount != observedOutletCount)) signal()
+                                    observedCatalogWatermark = catalogWatermark
+                                    observedOutletCount = outletCount
+                                }
                             } catch (e: CancellationException) { throw e }
                             catch (e: Exception) { signal() } // Повторная проверка не теряется.
                         }
@@ -1921,24 +1927,24 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             // Old server rows may still carry metadata. Persist it to the
             // account below, not back into every individual list database.
             val remote = SharedCatalog.listOnly(rawRemote)
-            val local = SharedCatalog.withoutOutletPrices(cache.repository.exportSyncSnapshot())
+            val local = cache.repository.exportListSyncSnapshot()
             val merged = SyncMerge.merge(local, remote)
             if (merged != SyncMerge.merge(local, local)) {
                 check(authenticated(cache.userId) && cache.job.isActive)
                 markSyncChanges()
-                cache.repository.applyRemote(remote, preserveLocalOutletPrices = true,
-                    refreshProjection = cache.wasPublished)
+                cache.repository.applyRemoteList(remote, refreshProjection = cache === _workspace.value)
             }
             // Applying remote changes is transactional, but local edits may have
             // arrived since the first export. Publish the latest durable snapshot.
-            val envelope = outbox.capture { cache.repository.exportSyncSnapshot() }
+            val envelope = outbox.capture { cache.repository.exportListSyncSnapshot() }
             val catalogSources = Snapshot() to SharedCatalog.only(rawRemote)
             if (cache.capturedCatalog != catalogSources) {
                 check(authenticated(cache.userId) && cache.job.isActive)
                 // Local metadata is already durable in the same Room database.
                 // Import only the old remote payload before acknowledging V3.
-                accountCatalog.capture(cache.userId, listOf(catalogSources.first, catalogSources.second),
-                    cachedCatalogProtection(cache.userId), catalogRedirectCache.read(cache.userId))
+                if (catalogSources.second != Snapshot())
+                    accountCatalog.capture(cache.userId, listOf(catalogSources.second),
+                        cachedCatalogProtection(cache.userId), catalogRedirectCache.read(cache.userId))
                 check(authenticated(cache.userId) && cache.job.isActive)
                 cache.capturedCatalog = catalogSources
             }
@@ -1948,8 +1954,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             if (nextRows === baseRows) {
                 check(authenticated(cache.userId) && cache.job.isActive)
                 outbox.acknowledge(revision, envelope.watermark)
-                // Local observation includes catalog metadata; it has been
-                // transferred durably to the account queue, not to this list.
+                // The scoped acknowledgement never prunes the account catalog queue.
                 cache.syncObservation.acknowledge(envelope.snapshot)
                 return
             }

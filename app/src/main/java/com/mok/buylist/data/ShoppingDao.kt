@@ -190,6 +190,9 @@ interface RoomShoppingDao {
     """)
     fun observeLatestOutletPrices(provider: String, outletId: String): Flow<List<OutletPriceObservation>>
 
+    @Query("SELECT COUNT(*) FROM outlet_price_observations WHERE synced=0")
+    suspend fun pendingOutletCount(): Int
+
     @Query("SELECT * FROM outlet_price_observations")
     suspend fun getAllOutletPrices(): List<OutletPriceObservation>
 
@@ -588,6 +591,8 @@ class ShoppingDao internal constructor(private val raw: RoomShoppingDao, private
     suspend fun pruneNormalizationJobs(cutoff: Long, now: Long): Unit = raw.pruneNormalizationJobs(cutoff, now)
 
     fun observeLatestOutletPrices(provider: String, outletId: String): Flow<List<OutletPriceObservation>> = raw.observeLatestOutletPrices(provider, outletId)
+
+    suspend fun pendingOutletCount(): Int = raw.pendingOutletCount()
 
     suspend fun getAllOutletPrices(): List<OutletPriceObservation> = raw.getAllOutletPrices()
 

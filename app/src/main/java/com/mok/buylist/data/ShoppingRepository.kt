@@ -1829,6 +1829,29 @@ class ShoppingRepository(
         }
     }
 
+    /** V3 list exchange never reads or serializes the shared catalog. */
+    internal suspend fun exportListSyncSnapshot(): Snapshot = db.withTransaction {
+        buildSnapshot(importLegacyReceipts = false, includeCatalog = false).also {
+            com.mok.buylist.sync.MutationClock.observe(it)
+        }
+    }
+
+    internal suspend fun applyRemoteList(remote: Snapshot, refreshProjection: Boolean): SyncSummary {
+        require(scopeId.isNotBlank()) { "V3 list writes require a scoped account workspace" }
+        val summary = db.withTransaction {
+            val local = buildSnapshot(importLegacyReceipts = false, includeCatalog = false)
+            val incoming = SharedCatalog.listOnly(remote)
+            com.mok.buylist.sync.MutationClock.observe(local)
+            com.mok.buylist.sync.MutationClock.observe(incoming)
+            val merged = SyncMerge.merge(local, incoming)
+            write(merged, includeCatalog = false)
+            if (refreshProjection) refreshArchitectureProjection()
+            summarize(local, merged)
+        }
+        if (refreshProjection) refreshWidget()
+        return summary
+    }
+
     internal suspend fun refreshArchitectureProjection() =
         ArchitectureProjection(db, scopeId).refresh { buildSnapshot(importLegacyReceipts = false) }
 
@@ -1947,16 +1970,16 @@ class ShoppingRepository(
         purchaseHistoryInventory(dao.getArchives(), dao.getReceipts(), dao.getReceiptLinks())
     }
 
-    private suspend fun buildSnapshot(importLegacyReceipts: Boolean = true): Snapshot {
+    private suspend fun buildSnapshot(importLegacyReceipts: Boolean = true, includeCatalog: Boolean = true): Snapshot {
         if (importLegacyReceipts) migrateLegacyReceipts()
         return Snapshot(
             receipts = dao.getReceipts(), receiptLinks = dao.getReceiptLinks(),
-            products = dao.getLentaProducts(),
-            productBarcodes = dao.getProductBarcodes(),
-            customProducts = dao.getCustomProducts(),
-            stores = dao.getStores(),
-            customProductBarcodes = dao.getCustomProductBarcodes(),
-            storeProducts = dao.getStoreProducts(),
+            products = if (includeCatalog) dao.getLentaProducts() else emptyList(),
+            productBarcodes = if (includeCatalog) dao.getProductBarcodes() else emptyList(),
+            customProducts = if (includeCatalog) dao.getCustomProducts() else emptyList(),
+            stores = if (includeCatalog) dao.getStores() else emptyList(),
+            customProductBarcodes = if (includeCatalog) dao.getCustomProductBarcodes() else emptyList(),
+            storeProducts = if (includeCatalog) dao.getStoreProducts() else emptyList(),
             users = dao.getUsers().map { SyncUser(it.id, it.name, it.updatedAt) },
             items = dao.getAllItems().map { SyncItem(it.name, it.createdAt, it.updatedAt, it.deleted, it.authorId, it.quantity, it.purchaseEvent, it.productId, it.weightGrams, it.customProductId, it.plannedStoreId, it.plannedStoreAt) },
             archives = dao.getArchives().map { list ->
@@ -1972,7 +1995,7 @@ class ShoppingRepository(
                     remainingEvents = list.remainingEvents,
                 )
             },
-            tombs = dao.getTombstones().mapNotNull { row ->
+            tombs = dao.getTombstones().filter { includeCatalog || it.kind != TombKind.PRODUCT.code }.mapNotNull { row ->
                 TombKind.fromCode(row.kind)?.let { SyncTomb(it, row.target, row.deletedAt) }
             },
         )
@@ -2169,14 +2192,14 @@ class ShoppingRepository(
         dao.upsertStoreProducts(links.changed)
     }
 
-    private suspend fun write(merged: Snapshot) {
+    private suspend fun write(merged: Snapshot, includeCatalog: Boolean = true) {
         val receipts = snapshotRowDelta(dao.getReceipts(), merged.receipts) { it.key }
         val links = snapshotRowDelta(dao.getReceiptLinks(), merged.receiptLinks) { it.receiptKey to it.lineIndex }
         dao.deleteReceiptLinkRows(links.removed)
         dao.deleteReceiptRows(receipts.removed)
         dao.upsertReceipts(receipts.changed)
         dao.upsertReceiptLinks(links.changed)
-        writeCatalog(merged)
+        if (includeCatalog) writeCatalog(merged)
 
         val users = snapshotRowDelta(dao.getUsers(), merged.users.map { AppUser(it.id, it.name, it.at) }) { it.id }
         dao.deleteUserRows(users.removed)
@@ -2242,8 +2265,9 @@ class ShoppingRepository(
         }
 
         // Preserve deletion markers for arbitrarily long offline periods.
-        val tombstones = snapshotRowDelta(dao.getTombstones(),
-            merged.tombs.map { Tombstone(it.kind.code, it.key, it.at) }) { it.kind to it.target }
+        val tombstones = snapshotRowDelta(dao.getTombstones().filter { includeCatalog || it.kind != TombKind.PRODUCT.code },
+            merged.tombs.filter { includeCatalog || it.kind != TombKind.PRODUCT }
+                .map { Tombstone(it.kind.code, it.key, it.at) }) { it.kind to it.target }
         dao.deleteTombstoneRows(tombstones.removed)
         dao.upsertTombstones(tombstones.changed)
     }
