@@ -42,17 +42,15 @@ class CloudSyncObservationTest {
         assertEquals(11L, state.rememberRemote(11, remote).revision)
     }
 
-    @Test fun rollbackMustAdvancePastTheLastRowsRevisionEvenAfterForgettingBase() {
+    @Test fun forgottenRowsRequireFullBaseWithoutRevisionRegression() {
         val state = CloudSyncObservation()
         val snapshot = Snapshot(items = listOf(item("Milk")))
         val rows = com.mok.buylist.sync.ListWireManifest.fromSnapshot(snapshot)
         state.rememberRemote(10, snapshot, rows)
         state.forgetRemote()
-        assertTrue(runCatching { state.requireLegacyRevision(10) }.isFailure)
-        assertTrue(runCatching { state.requireLegacyRevision(9) }.isFailure)
-        state.requireLegacyRevision(11)
-        state.rememberRemote(11, snapshot)
-        state.requireLegacyRevision(11)
+        assertTrue(runCatching { state.unchangedRemote(10) }.isFailure)
+        assertTrue(runCatching { state.rememberRemote(9, snapshot, rows) }.isFailure)
+        assertEquals(rows.digest, state.rememberRemote(10, snapshot, rows).rows?.digest)
     }
 
     @Test fun ownRoomInvalidationAfterAcknowledgementDoesNotSignal() {
@@ -104,52 +102,8 @@ class CloudSyncObservationTest {
 }
 
 class ListProtocolGuardTest {
-    @Test fun missingLegacyEndpointIsRetriedAfterOneMinute() {
-        val guard = ListProtocolGuard()
-        assertTrue(guard.shouldProbe(100))
-        guard.missing(100, false)
-        assertFalse(guard.shouldProbe(60_099))
-        guard.requireLegacy()
-        assertTrue(guard.shouldProbe(60_100))
-        assertTrue(runCatching { guard.missing(60_100, true) }.isFailure)
-    }
-
-    @Test fun persistedRowsProtocolNeverFallsBackAfterRestartOrMissingEndpoint() {
-        var persisted = false
-        val guard = ListProtocolGuard()
-        guard.confirmedRows { persisted = it }
-        assertTrue(persisted)
-        val reopened = ListProtocolGuard(persisted)
-        assertTrue(reopened.shouldProbe(0))
-        assertTrue(runCatching { reopened.missing(0, false) }.isFailure)
-        assertTrue(runCatching { reopened.requireLegacy() }.isFailure)
-        reopened.confirmedLegacy { persisted = it }
-        assertFalse(persisted)
-        reopened.requireLegacy()
-        assertTrue(reopened.shouldProbe(0))
-    }
-
-    @Test fun failedPersistenceIsRetriedAndSuccessfulReadsDoNotRewriteDisk() {
-        val guard = ListProtocolGuard()
-        var attempts = 0
-        assertTrue(runCatching {
-            guard.confirmedRows { attempts++; error("Disk unavailable") }
-        }.isFailure)
-        guard.confirmedRows { attempts++; assertTrue(it) }
-        guard.confirmedRows { attempts++ }
-        assertEquals(2, attempts)
-        guard.confirmedLegacy { attempts++; assertFalse(it) }
-        guard.confirmedLegacy { attempts++ }
-        assertEquals(3, attempts)
-        guard.requireLegacy()
-    }
-
-    @Test fun failedPersistenceNeverEnablesLegacyWrites() {
-        val guard = ListProtocolGuard()
-        assertTrue(runCatching { guard.confirmedRows { error("Disk unavailable") } }.isFailure)
-        assertTrue(guard.active)
-        assertTrue(runCatching { guard.confirmedLegacy { error("Disk unavailable") } }.isFailure)
-        assertTrue(guard.active)
-        assertTrue(runCatching { guard.requireLegacy() }.isFailure)
+    @Test fun missingV3BaseCannotBeAcknowledgedAsUnchanged() {
+        val state = CloudSyncObservation()
+        assertTrue(runCatching { state.unchangedRemote(0) }.isFailure)
     }
 }

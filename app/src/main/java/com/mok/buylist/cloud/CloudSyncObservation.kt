@@ -13,7 +13,6 @@ internal data class RemoteListSnapshot(val revision: Long, val snapshot: Snapsho
 internal class CloudSyncObservation {
     private var remote: RemoteListSnapshot? = null
     private var highestRemoteRevision: Long = -1
-    private var highestRowsRevision: Long = -1
     private var acknowledged: Snapshot? = null
 
     /** This cache contains only a snapshot read from or committed to the server.
@@ -24,7 +23,6 @@ internal class CloudSyncObservation {
         rows: com.mok.buylist.sync.ListWireManifest? = null): RemoteListSnapshot {
         requireRevision(revision)
         highestRemoteRevision = revision
-        if (rows != null) highestRowsRevision = revision
         return RemoteListSnapshot(revision, snapshot, rows).also { remote = it }
     }
 
@@ -33,12 +31,6 @@ internal class CloudSyncObservation {
         require(revision >= 0 && revision >= highestRemoteRevision) {
             "Server list revision moved backwards"
         }
-    }
-
-    @Synchronized
-    fun requireLegacyRevision(revision: Long) {
-        requireRevision(revision)
-        require(revision > highestRowsRevision) { "Legacy rollback did not advance list revision" }
     }
 
     @Synchronized
@@ -69,49 +61,5 @@ internal class CloudSyncObservation {
         val changed = canonical != observed
         observed = canonical
         return changed && canonical != acknowledged
-    }
-}
-
-/** Протокол закрепляется за конкретной локальной копией списка. Потеря
- * сетевого кэша или перезапуск не разрешают запись в устаревшем формате.
- * Доступ к состоянию сериализован refreshMutex.
- */
-internal class ListProtocolGuard(initiallyActive: Boolean = false) {
-    var active: Boolean = initiallyActive
-        private set
-    private var retryAt: Long = 0L
-    private var persistedActive: Boolean = initiallyActive
-
-    fun shouldProbe(now: Long): Boolean = active || now >= retryAt
-
-    fun missing(now: Long, knownRows: Boolean) {
-        check(!active && !knownRows) { "V3 list protocol unavailable" }
-        retryAt = now + 60_000L
-    }
-
-    fun available() {
-        retryAt = 0L
-    }
-
-    fun confirmedRows(persist: (Boolean) -> Unit) {
-        // При ошибке локального хранилища всё равно запрещаем legacy в памяти.
-        active = true
-        available()
-        if (!persistedActive) {
-            persist(true)
-            persistedActive = true
-        }
-    }
-
-    fun confirmedLegacy(persist: (Boolean) -> Unit) {
-        // Разрешаем старый протокол только после сохранения явного отката.
-        if (active || persistedActive) persist(false)
-        persistedActive = false
-        active = false
-        available()
-    }
-
-    fun requireLegacy(knownRows: Boolean = false) {
-        check(!active && !knownRows) { "V3 list protocol unavailable" }
     }
 }

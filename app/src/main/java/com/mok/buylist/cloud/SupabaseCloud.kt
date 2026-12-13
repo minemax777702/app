@@ -50,9 +50,6 @@ import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
-internal data class ListProtocolPreview(val listId: String, val revision: Long, val active: Boolean,
-    val digest: String, val rows: Int, val items: Int, val archives: Int, val receipts: Int)
-
 internal data class CloudPerson(val id: String, val name: String, val admin: Boolean, val active: Boolean)
 internal data class CloudGroup(val id: String, val name: String, val owner: String)
 internal data class CloudList(val id: String, val name: String, val owner: String?, val group: String?, val revision: Long, val membersVisibility: String = "all_members", val isPrimary: Boolean = false)
@@ -79,16 +76,13 @@ internal data class CloudDirectory(
     fun canOpen(list: CloudList) = me?.let { person ->
         person.active && (list.owner == person.id || groups.any { it.id == list.group && participates(it) })
     } == true
-    fun canActivateListV3(list: CloudList): Boolean = canOpen(list) && me?.let { person ->
-        person.admin || list.owner == person.id || groups.any { it.id == list.group && it.owner == person.id }
-    } == true
     fun manages(list: CloudList) = (me?.let { it.active && it.admin } == true) || canOpen(list)
     fun canRemove(list: CloudList) = !list.isPrimary && manages(list)
     val accessibleLists get() = lists.filter(::canOpen)
 }
 internal data class CloudWorkspace(val namespace: String, val userId: String, val listId: String,
     val db: AppDatabase, val profile: UserProfile, val repository: ShoppingRepository, val catalog: LentaCatalog,
-    val job: Job, val listProtocol: ListProtocolGuard) {
+    val job: Job) {
     // Доступ только под refreshMutex: подтверждение и проверка Room не гоняются.
     val syncObservation = CloudSyncObservation()
     // Access only under refreshMutex. A rejected historical quote must not
@@ -1266,11 +1260,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             catch (e: Exception) { reportFailure("sync", e); ok = false }
             catch (e: LinkageError) { reportFailure("sync linkage", e); ok = false }
         }
-        if (authenticated(uid)) {
-            try { activateUnopenedLists(uid, realLists, currentCaches.mapTo(HashSet()) { it.listId }) }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { reportFailure("list V3 activation", e); ok = false }
-        }
         if (authenticated(uid)) syncExpenseConfig(uid)
         if (authenticated(uid)) {
             try {
@@ -1343,8 +1332,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val profile = UserProfile(context, "profile-$namespace").apply { adopt(me.id, me.name) }
         val catalog = LentaCatalog(context, db, cacheScope, lentaSettings, me.id)
         val repository = ShoppingRepository(context, db, profile, catalog, me.id)
-        val value = CloudWorkspace(namespace, me.id, list.id, db, profile, repository, catalog, job,
-            ListProtocolGuard(prefs.getBoolean(listProtocolKey(me.id, list.id), false)))
+        val value = CloudWorkspace(namespace, me.id, list.id, db, profile, repository, catalog, job)
         try {
             repository.listChangeOutbox(me.id, list.id).enable()
             val protection = cachedCatalogProtection(me.id)
@@ -1547,7 +1535,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         val response = readFullListProtocol(listId, uid)
         check(authenticated(uid))
         return when (response.string("mode")) {
-            "legacy_full" -> decodeSnapshot(requireNotNull(response.string("payload")))
             "rows_full" -> decodeFullListManifest(response).snapshot()
             else -> error("Expected complete list response")
         }
@@ -1625,17 +1612,7 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         if (pending.size >= 200 && confirmed.isNotEmpty() && confirmed.size == pending.size) signal()
     }
 
-    private fun listProtocolKey(userId: String, listId: String): String = "list_rows_active_${userId}_${listId}"
-
-    private fun persistListProtocol(userId: String, listId: String, active: Boolean) {
-        check(authenticated(userId)) { "Аккаунт изменился" }
-        val key = listProtocolKey(userId, listId)
-        check(prefs.edit().putBoolean(key, active).commit()) { "Не удалось сохранить протокол списка" }
-    }
-
-    /** V3 is the only write protocol. A legacy full reply is used once for
-     * verified conversion; it is never used as a base for a V2 write.
-     */
+    /** Read exclusively from the V3 row transport. */
     private suspend fun readListSnapshot(cache: CloudWorkspace): RemoteListSnapshot {
         check(authenticated(cache.userId) && cache.job.isActive)
         val observation = cache.syncObservation
@@ -1650,17 +1627,9 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             val revision = reply.getValue("revision").jsonPrimitive.long
             observation.requireRevision(revision)
             return when (reply.string("mode")) {
-                "legacy_full" -> {
-                    observation.requireLegacyRevision(revision)
-                    val manifest = activateLegacyList(cache.userId, cache.listId, reply)
-                    check(authenticated(cache.userId) && cache.job.isActive)
-                    cache.listProtocol.confirmedRows { persistListProtocol(cache.userId, cache.listId, it) }
-                    observation.rememberRemote(revision + 1, manifest.snapshot(), manifest)
-                }
                 "rows_unchanged" -> {
                     val base = checkNotNull(known?.rows)
                     check(base.digest == reply.string("digest"))
-                    cache.listProtocol.confirmedRows { persistListProtocol(cache.userId, cache.listId, it) }
                     observation.unchangedRemote(revision)
                 }
                 "rows_full", "rows_delta" -> {
@@ -1672,7 +1641,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
                         check(known.revision == reply.getValue("base_revision").jsonPrimitive.long)
                         base.apply(decodeListWireChanges(reply.getValue("changes").jsonArray), digest)
                     }
-                    cache.listProtocol.confirmedRows { persistListProtocol(cache.userId, cache.listId, it) }
                     observation.rememberRemote(revision, manifest.snapshot(), manifest)
                 }
                 else -> error("Unknown V3 list response")
@@ -1681,111 +1649,6 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
             observation.forgetRemote()
             throw failure
         }
-    }
-
-    private suspend fun activateLegacyList(uid: String, listId: String, reply: JsonObject): ListWireManifest {
-        check(authenticated(uid))
-        val dir = directory.value
-        val list = dir.accessibleLists.firstOrNull { it.id == listId }
-        check(list != null && dir.me?.id == uid && dir.canActivateListV3(list)) {
-            "Для перехода на V3 требуется синхронизация владельца списка"
-        }
-        check(reply.string("mode") == "legacy_full")
-        val encoded = requireNotNull(reply.string("payload"))
-        val revision = reply.getValue("revision").jsonPrimitive.long
-        val manifest = ListWireManifest.verifiedForCutover(decodeSnapshot(encoded))
-        val legacyDigest = java.security.MessageDigest.getInstance("MD5")
-            .digest(encoded.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-        check(authenticated(uid))
-        val confirmedRevision = sessionRpc("activate_list_rows_v3", buildJsonObject {
-            put("p_list_id", listId)
-            put("p_expected_revision", revision)
-            put("p_legacy_digest", legacyDigest)
-            put("p_digest", manifest.digest)
-            put("p_rows", encodeListWireChanges(manifest.rows.map { ListWireChange(it.key, it.value) }))
-        }, expectedAccount = uid).trim().toLong()
-        check(confirmedRevision == revision + 1 && authenticated(uid))
-        return manifest
-    }
-
-    /** Also migrate owned lists which have never been selected on this device. */
-    private suspend fun activateUnopenedLists(uid: String, realLists: Set<String>, opened: Set<String>) {
-        val dir = directory.value
-        for (list in dir.accessibleLists) {
-            if (list.id !in realLists || list.id in opened || !dir.canActivateListV3(list) ||
-                prefs.getBoolean(listProtocolKey(uid, list.id), false)) continue
-            check(authenticated(uid))
-            val reply = readFullListProtocol(list.id, uid)
-            when (reply.string("mode")) {
-                "legacy_full" -> activateLegacyList(uid, list.id, reply)
-                "rows_full" -> decodeFullListManifest(reply)
-                else -> error("Expected complete list response")
-            }
-            persistListProtocol(uid, list.id, true)
-        }
-    }
-
-    /** Admin-only, access-checked and revision-bound conversion. The preview
-     * never writes; an explicit second action is required to switch protocol.
-     */
-    internal suspend fun previewListProtocol(listId: String): ListProtocolPreview = refreshMutex.withLock {
-        val uid = requireCatalogAdmin()
-        check(directory.value.accessibleLists.any { it.id == listId }) { "Нет доступа к списку" }
-        val reply = readFullListProtocol(listId, uid)
-        check(requireCatalogAdmin() == uid)
-        listProtocolPreview(listId, reply)
-    }
-
-    private fun listProtocolPreview(listId: String, reply: JsonObject): ListProtocolPreview {
-        val active = reply.string("mode") == "rows_full"
-        check(active || reply.string("mode") == "legacy_full")
-        val manifest = if (active) decodeFullListManifest(reply)
-            else ListWireManifest.verifiedForCutover(decodeSnapshot(requireNotNull(reply.string("payload"))))
-        val source = manifest.verifiedLegacySnapshot()
-        val digest = if (active) manifest.digest else java.security.MessageDigest.getInstance("MD5")
-            .digest(requireNotNull(reply.string("payload")).toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        return ListProtocolPreview(listId, reply.getValue("revision").jsonPrimitive.long, active,
-            digest, manifest.rows.size, source.items.size, source.archives.size, source.receipts.size)
-    }
-
-    internal suspend fun switchListProtocol(expected: ListProtocolPreview) = refreshMutex.withLock {
-        val uid = requireCatalogAdmin()
-        check(directory.value.accessibleLists.any { it.id == expected.listId }) { "Нет доступа к списку" }
-        val current = mutex.withLock { caches.values.firstOrNull { it.userId == uid && it.listId == expected.listId } }
-        if (current != null) {
-            val local = SharedCatalog.withoutOutletPrices(current.repository.exportSnapshot())
-            val known = current.syncObservation.knownRemote()
-            check(known != null && known.revision == expected.revision &&
-                SyncMerge.merge(local, known.snapshot) == SyncMerge.merge(known.snapshot, known.snapshot)) {
-                "Сначала синхронизируйте локальные изменения и повторите проверку"
-            }
-        }
-        val reply = readFullListProtocol(expected.listId, uid)
-        check(requireCatalogAdmin() == uid)
-        check(listProtocolPreview(expected.listId, reply) == expected) { "Список изменился. Повторите проверку." }
-        val args = buildJsonObject {
-            put("p_list_id", expected.listId); put("p_expected_revision", expected.revision)
-            if (expected.active) {
-                val source = decodeFullListManifest(reply).verifiedLegacySnapshot()
-                val encoded = Base64.encodeToString(SyncCodec.encodeCurrent(source), Base64.NO_WRAP)
-                require(encoded.length <= 8_388_608) { "Список превышает предел старого формата" }
-                put("p_digest", expected.digest); put("p_payload", encoded)
-            } else {
-                val manifest = ListWireManifest.verifiedForCutover(decodeSnapshot(requireNotNull(reply.string("payload"))))
-                put("p_legacy_digest", expected.digest); put("p_digest", manifest.digest)
-                put("p_rows", encodeListWireChanges(manifest.rows.map { ListWireChange(it.key, it.value) }))
-            }
-        }
-        check(requireCatalogAdmin() == uid)
-        val method = if (expected.active) "rollback_list_rows_v3" else "activate_list_rows_v3"
-        val revision = sessionRpc(method, args, expectedAccount = uid).trim().toLong()
-        check(revision == expected.revision + 1 && requireCatalogAdmin() == uid)
-        current?.syncObservation?.forgetRemote()
-        fun persist(active: Boolean) = persistListProtocol(uid, expected.listId, active)
-        val protocol = current?.listProtocol ?: ListProtocolGuard(prefs.getBoolean(listProtocolKey(uid, expected.listId), false))
-        if (expected.active) protocol.confirmedLegacy(::persist) else protocol.confirmedRows(::persist)
-        signal()
     }
 
     private fun encodeListWireChanges(changes: List<ListWireChange>) = JsonArray(changes.map { change -> buildJsonObject {
