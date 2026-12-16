@@ -432,7 +432,8 @@ internal fun mergeLentaDetails(existing: LentaProduct, fresh: LentaProduct, upda
         ean = catalogBarcode(fresh.ean) ?: catalogBarcode(existing.ean).orEmpty(),
         isWeighted = fresh.isWeighted ?: existing.isWeighted,
     )
-    if (fresh.isWeighted != null && existing.isWeighted != null && fresh.isWeighted != existing.isWeighted) {
+    if (fresh.isWeighted != null && fresh.isWeighted != existing.isWeighted &&
+        (existing.isWeighted != null || fresh.isWeighted == true || parsePriceKopecks(fresh.price) != null)) {
         // Нельзя сохранять старую цену с новой единицей измерения.
         return metadata.copy(price = fresh.price, priceType = fresh.priceType,
             address = fresh.address, storeId = fresh.storeId, channel = fresh.channel, fetchedAt = fresh.fetchedAt)
