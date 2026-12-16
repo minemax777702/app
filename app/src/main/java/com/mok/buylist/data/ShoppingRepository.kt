@@ -881,7 +881,7 @@ class ShoppingRepository(
                 item.productId > 0 -> "lenta:${item.productId}"
                 else -> ""
             }
-            val effectivePrice = priceOverride ?: if (storeName == null) latestStorePrice(productKey, storeId) else null
+            val effectivePrice = priceOverride ?: latestStorePrice(productKey, storeId)
             val offer = product.takeIf { storeId == lentaStoreId() && (storeName == null || effectivePrice != null) }
             attachBoughtProductToStore(storeId, productKey, now)
             val boughtItem = if (weightGrams != null) item.copy(weightGrams = weightGrams, quantity = 1) else item
