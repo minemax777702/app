@@ -166,12 +166,27 @@ internal fun ShoppingListHeader(
     onNotifications: () -> Unit,
     canFinish: Boolean,
     onFinish: () -> Unit,
+    onClear: () -> Unit,
     listName: String,
     groupName: String?,
     listPicker: @Composable () -> Unit,
 ) {
     val p = LocalPalette.current
     var expanded by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    if (confirmClear) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Очистить список?") },
+            text = { Text("Непокупленные товары будут удалены, купленные перенесены в архив. Каталог и история сохранятся.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmClear = false; onClear() }) { Text("Очистить") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmClear = false }) { Text("Отмена") }
+            },
+        )
+    }
     val fraction by animateFloatAsState(
         if (progress.total > 0) (progress.bought.toFloat() / progress.total).coerceIn(0f, 1f) else 0f,
         animationSpec = Motion.smooth(Motion.Slow), label = "fresh-cut-progress",
@@ -195,6 +210,8 @@ internal fun ShoppingListHeader(
                         onClick = { expanded = false; onToggleTheme() })
                     AppDropdownMenuItem(text = { Text("Завершить список") },
                         enabled = canFinish, onClick = { expanded = false; onFinish() })
+                    AppDropdownMenuItem(text = { Text("Очистить список") },
+                        enabled = progress.total > 0, onClick = { expanded = false; confirmClear = true })
                 }
             }
         }

@@ -1018,6 +1018,22 @@ class ShoppingRepository(
         return removed
     }
 
+    suspend fun clearList(): Int {
+        val removed = db.withTransaction {
+            val items = dao.getItems()
+            val bought = dao.getBought()
+            if (items.isEmpty() && bought.isEmpty()) return@withTransaction 0
+            val at = maxOf(com.mok.buylist.sync.MutationClock.next(),
+                (items.maxOfOrNull { it.updatedAt } ?: 0L) + 1)
+            dao.upsertTombstones(items.map { tomb(TombKind.ITEM, it.nameKey, at) })
+            items.forEach { dao.deleteById(it.id) }
+            archiveFinishedTrip()
+            items.size + bought.size
+        }
+        if (removed > 0) refreshWidget()
+        return removed
+    }
+
     fun observeUndoTombstones() = dao.observeTombstones()
     fun observeCatalogRedirects() = dao.observeTombstones().map { rows ->
         catalogRedirects(rows.mapNotNull { row -> TombKind.fromCode(row.kind)?.let { SyncTomb(it, row.target, row.deletedAt) } })

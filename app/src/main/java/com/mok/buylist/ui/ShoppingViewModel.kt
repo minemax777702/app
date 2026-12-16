@@ -821,6 +821,15 @@ class ShoppingViewModel internal constructor(application: Application, private v
         } }
     }
 
+    fun clearList() {
+        viewModelScope.launch { actionMutex.withLock {
+            if (repository.clearList() > 0) {
+                journal.record("Список очищен")
+                app.cloud.signal()
+            }
+        } }
+    }
+
     fun finishTrip() {
         viewModelScope.launch { actionMutex.withLock {
             if (bought.value.isNotEmpty()) {

@@ -259,6 +259,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 onNotifications = { showNotifications = true },
                 canFinish = canFinish && finishEnabled,
                 onFinish = viewModel::finishTrip,
+                onClear = viewModel::clearList,
             )
             // A single viewport owns the list and its scroll state. Do not crossfade
             // two layouts reading the same mutable rows when the last item disappears.
