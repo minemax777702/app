@@ -462,7 +462,7 @@ interface RoomShoppingDao {
     @Query("DELETE FROM items WHERE deleted = 1 AND scopeId=:scopeId")
     suspend fun purgeBought(scopeId: String)
 
-    @Query("UPDATE items SET name = :name, createdAt = :now, updatedAt = :now, deleted = 0, authorId = :author, quantity = :quantity, weightGrams = NULL, purchaseEvent = '', plannedStoreId = '', plannedStoreAt = 0 WHERE id = :id AND scopeId=:scopeId")
+    @Query("UPDATE items SET name = :name, createdAt = :now, updatedAt = :now, deleted = 0, authorId = :author, quantity = :quantity, weightGrams = NULL, purchaseEvent = '', plannedStoreId = '', plannedStoreAt = 0, plannedPriceKopecks = NULL, plannedPriceStoreId = '' WHERE id = :id AND scopeId=:scopeId")
     suspend fun revive(id: String, name: String, now: Long, author: String, quantity: Int, scopeId: String)
 
     @Query("UPDATE items SET plannedStoreId = :storeId, plannedStoreAt = :at WHERE id = :id AND scopeId=:scopeId")

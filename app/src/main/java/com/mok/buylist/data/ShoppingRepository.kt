@@ -681,6 +681,14 @@ class ShoppingRepository(
             }
             else -> return false
         }
+            val addedItem = dao.findByKey(key)
+            if (addedItem != null) {
+                val store = plannedStoreId?.takeIf { it.isNotBlank() }
+                    ?: defaultPurchaseStore(addedItem)?.takeIf { it.isNotBlank() }?.let { activePurchaseStore(it, now)?.id }
+                val price = store?.let { latestStorePrice(key, it) }
+                if (price != null && store != null) dao.updateItem(addedItem.copy(
+                    plannedPriceKopecks = price, plannedPriceStoreId = store))
+            }
         return true
     }
 
@@ -769,6 +777,14 @@ class ShoppingRepository(
                     if (plannedStoreId != null) dao.setPlannedStore(existing.id, plannedStoreId, now)
                 }
                 else -> return@withTransaction false
+            }
+            val addedItem = dao.findByKey(key)
+            if (addedItem != null) {
+                val store = plannedStoreId?.takeIf { it.isNotBlank() }
+                    ?: defaultPurchaseStore(addedItem)?.takeIf { it.isNotBlank() }?.let { activePurchaseStore(it, now)?.id }
+                val price = store?.let { latestStorePrice(key, it) }
+                if (price != null && store != null) dao.updateItem(addedItem.copy(
+                    plannedPriceKopecks = price, plannedPriceStoreId = store))
             }
             true
         }
@@ -908,6 +924,7 @@ class ShoppingRepository(
                 else -> ""
             }
             val effectivePrice = priceOverride ?: latestStorePrice(productKey, storeId)
+                ?: item.plannedPriceKopecks?.takeIf { item.plannedPriceStoreId == storeId }
             val offer = product.takeIf { storeId == lentaStoreId() && (storeName == null || effectivePrice != null) }
             attachBoughtProductToStore(storeId, productKey, now)
             val boughtItem = if (weightGrams != null) item.copy(weightGrams = weightGrams, quantity = 1) else item
@@ -1998,7 +2015,7 @@ class ShoppingRepository(
             customProductBarcodes = if (includeCatalog) dao.getCustomProductBarcodes() else emptyList(),
             storeProducts = if (includeCatalog) dao.getStoreProducts() else emptyList(),
             users = dao.getUsers().map { SyncUser(it.id, it.name, it.updatedAt) },
-            items = dao.getAllItems().map { SyncItem(it.name, it.createdAt, it.updatedAt, it.deleted, it.authorId, it.quantity, it.purchaseEvent, it.productId, it.weightGrams, it.customProductId, it.plannedStoreId, it.plannedStoreAt) },
+            items = dao.getAllItems().map { SyncItem(it.name, it.createdAt, it.updatedAt, it.deleted, it.authorId, it.quantity, it.purchaseEvent, it.productId, it.weightGrams, it.customProductId, it.plannedStoreId, it.plannedStoreAt, it.plannedPriceKopecks, it.plannedPriceStoreId) },
             archives = dao.getArchives().map { list ->
                 SyncArchive(
                     uid = list.uid,
@@ -2242,6 +2259,8 @@ class ShoppingRepository(
                 customProductId = item.customProductId,
                 plannedStoreId = item.plannedStoreId,
                 plannedStoreAt = item.plannedStoreAt,
+                plannedPriceKopecks = item.plannedPriceKopecks,
+                plannedPriceStoreId = item.plannedPriceStoreId,
             )
             when {
                 old == null -> dao.insertItem(row)

@@ -214,6 +214,7 @@ class ShoppingViewModel internal constructor(application: Application, private v
             val preferred = displayShopPrice(key, index.prices(key, selected), selected)
             val price = if (item.deleted) event?.unitPrice else
                 preferred?.priceKopecks
+                    ?: item.plannedPriceKopecks?.takeIf { selected == null || selected == item.plannedPriceStoreId }
                     ?: customByKey[aliases[key] ?: key]?.estimatedPriceKopecks
                         ?.takeIf { preferred == null && planned[item.id] == null }
             PricedLine(if (item.deleted) event?.quantity ?: item.quantity else item.quantity,

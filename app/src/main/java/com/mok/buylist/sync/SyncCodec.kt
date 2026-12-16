@@ -101,14 +101,14 @@ internal class ByteReader(private val data: ByteArray) {
 
 /** Двоичный формат сообщений. Сообщение сжимается deflate: названия в архиве и истории часто повторяются. */
 object SyncCodec {
-    private const val VERSION = 15
+    private const val VERSION = 16
     internal const val MAX_UNPACKED_BYTES = 16 * 1024 * 1024
 
     fun encode(snapshot: Snapshot): ByteArray = deflate(write(snapshot))
 
     fun decode(bytes: ByteArray): Snapshot = read(inflate(bytes))
 
-    internal fun encodeCurrent(snapshot: Snapshot): ByteArray = deflate(write(snapshot, VERSION))
+    internal fun encodeCurrent(snapshot: Snapshot): ByteArray = deflate(write(snapshot, if (snapshot.items.any { it.plannedPriceKopecks != null }) VERSION else 15))
 
     internal fun decodeCurrent(bytes: ByteArray): Snapshot = decodeCurrentMeasured(bytes, MAX_UNPACKED_BYTES).first
 
@@ -116,11 +116,11 @@ object SyncCodec {
     internal fun decodeCurrentMeasured(bytes: ByteArray, limit: Int): Pair<Snapshot, Int> {
         require(limit in 0..MAX_UNPACKED_BYTES)
         val data = inflate(bytes, limit)
-        if (data.firstOrNull()?.toInt() != VERSION) throw SyncFormatException("копия сделана другой версией приложения")
+        if (data.firstOrNull()?.toInt() !in 15..VERSION) throw SyncFormatException("копия сделана другой версией приложения")
         return read(data) to data.size
     }
 
-    private fun write(s: Snapshot, version: Int = if (s.receipts.isEmpty() && s.receiptLinks.isEmpty() && s.items.none { it.plannedStoreAt > 0 }) 14 else VERSION): ByteArray {
+    private fun write(s: Snapshot, version: Int = if (s.receipts.isEmpty() && s.receiptLinks.isEmpty() && s.items.none { it.plannedStoreAt > 0 || it.plannedPriceKopecks != null }) 14 else VERSION): ByteArray {
         val w = ByteWriter()
         w.byte(version)
         w.int(s.users.size)
@@ -180,13 +180,14 @@ object SyncCodec {
             for (row in s.receiptLinks) { w.string(row.receiptKey); w.int(row.lineIndex); w.string(row.eventIds); w.long(row.updatedAt) }
             // v15 readers published before this extension stop at receipt links.
             // A tagged optional trailer avoids changing the list/backup wire version.
-            val plans = s.items.filter { it.plannedStoreAt > 0 }
+            val plans = s.items.filter { it.plannedStoreAt > 0 || (version >= 16 && it.plannedPriceKopecks != null) }
             if (plans.isNotEmpty()) {
                 w.string("planned-store-v1")
                 w.int(plans.size)
                 for (item in plans) {
                     w.string(item.key); w.long(item.createdAt)
                     w.string(item.plannedStoreId); w.long(item.plannedStoreAt)
+                    if (version >= 16) { w.long(item.plannedPriceKopecks ?: -1); w.string(item.plannedPriceStoreId) }
                 }
             }
         }
@@ -270,18 +271,27 @@ object SyncCodec {
             val extension = ByteReader(tail)
             if (extension.string() != "planned-store-v1") throw SyncFormatException("неизвестное расширение списка")
             val plans = mutableMapOf<Pair<String, Long>, Pair<String, Long>>()
+            val prices = mutableMapOf<Pair<String, Long>, Pair<Long?, String>>()
             repeat(extension.count()) {
                 val key = extension.string() to extension.long()
                 val store = extension.string()
                 val at = extension.long()
-                if (store.length > 200 || at <= 0 || plans.put(key, store to at) != null)
+                if (version >= 16) {
+                    val price = extension.long().takeIf { it >= 0 }
+                    val priceStore = extension.string()
+                    if (priceStore.length > 200 || (price != null && priceStore.isBlank())) throw SyncFormatException("неверная цена списка")
+                    prices[key] = price to priceStore
+                }
+                if (store.length > 200 || at < 0 || (version < 16 && at == 0L) || plans.put(key, store to at) != null)
                     throw SyncFormatException("неверный магазин списка")
             }
             if (extension.rest().isNotEmpty() || !items.map { it.key to it.createdAt }.containsAll(plans.keys))
                 throw SyncFormatException("повреждённое расширение списка")
             items.map { item ->
                 plans[item.key to item.createdAt]?.let { (store, at) ->
-                    item.copy(plannedStoreId = store, plannedStoreAt = at)
+                    item.copy(plannedStoreId = store, plannedStoreAt = at,
+                        plannedPriceKopecks = prices[item.key to item.createdAt]?.first,
+                        plannedPriceStoreId = prices[item.key to item.createdAt]?.second.orEmpty())
                 } ?: item
             }
         }

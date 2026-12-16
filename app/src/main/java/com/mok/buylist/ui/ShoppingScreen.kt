@@ -181,7 +181,16 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 val store = plannedStores[row.item.id]?.let {
                     catalogRedirects["store:$it"]?.removePrefix("store:") ?: it
                 }
-                row.item.id to priceIndex.prices(key, store)
+                val prices = priceIndex.prices(key, store)
+                val saved = row.item.plannedPriceKopecks
+                val savedStore = row.item.plannedPriceStoreId
+                val fallback = if (saved != null && savedStore.isNotBlank() && (store == null || store == savedStore) &&
+                    prices.none { it.storeId == savedStore && it.priceKopecks != null }) {
+                    prices.filterNot { it.storeId == savedStore } + ProductShopPrice(savedStore,
+                        stores.firstOrNull { it.id == savedStore }?.name ?: if (savedStore == com.mok.buylist.data.lentaStoreId()) "Лента" else "Магазин",
+                        saved, source = ProductShopPriceSource.SAVED)
+                } else prices
+                row.item.id to fallback
             }.toMap()
     }
 

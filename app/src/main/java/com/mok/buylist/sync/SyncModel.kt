@@ -34,6 +34,8 @@ data class SyncItem(
     val customProductId: String = "",
     val plannedStoreId: String = "",
     val plannedStoreAt: Long = 0,
+    val plannedPriceKopecks: Long? = null,
+    val plannedPriceStoreId: String = "",
 ) {
     val key: String get() {
         val event = decodePurchaseEvent(purchaseEvent)

@@ -60,6 +60,8 @@ data class ShoppingItem(
     @ColumnInfo(defaultValue = "''") val plannedStoreId: String = "",
     @ColumnInfo(defaultValue = "0") val plannedStoreAt: Long = 0,
     @androidx.room.ColumnInfo(defaultValue = "''") val scopeId: String = "",
+    val plannedPriceKopecks: Long? = null,
+    @ColumnInfo(defaultValue = "''") val plannedPriceStoreId: String = "",
 )
 
 /** Новый случайный идентификатор записи архива: 32 шестнадцатеричных символа. */
