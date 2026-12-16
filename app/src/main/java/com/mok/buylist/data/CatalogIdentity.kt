@@ -139,20 +139,33 @@ internal fun receiptAwareCatalogIdentities(
         val target = receiptCatalogMatch(line, candidates).options.singleOrNull()?.key ?: continue
         if (target != key) result[key] = base[target] ?: target
     }
-    // A unique weighted product with the complete same name in both chains
-    // can share its card immediately. Keep raw article IDs for independent
-    // refresh until an administrator confirms a durable merge.
-    val officialMagnit = magnit.filter { it.isWeighted && result[customKey(it.id)] == customKey(it.id) }
-    val officialLenta = lenta.filter { it.isWeighted == true }
-    for (product in officialMagnit) {
+    // Cross-chain identity requires unique complete names and compatible units.
+    // For packaged goods require an explicit pack size; never infer it from price.
+    val barcodeIndex = CatalogBarcodeIndex(custom, lenta, customBarcodes, lentaBarcodes)
+    fun packagedName(name: String): String? {
+        val normalized = receiptCatalogName(name, false)
+            .replace(Regex("""(?<![\p{L}\p{N}])без\s+змж(?![\p{L}\p{N}])"""), " ")
+            .replace(Regex("""\s+"""), " ").trim()
+        return normalized.takeIf {
+            Regex("""(?<![\p{L}\p{N}])\d+(?:\.\d+)?(?:g|ml)(?![\p{L}\p{N}])""").containsMatchIn(it)
+        }
+    }
+    fun matches(first: LentaProduct, second: CustomProduct): Boolean {
+        if (first.isWeighted != second.isWeighted) return false
+        if (second.isWeighted) return receiptCatalogNamesMatch(first.name, second.name, true)
+        val name = packagedName(first.name) ?: return false
+        return name == packagedName(second.name)
+    }
+    for (product in magnit) {
         val key = customKey(product.id)
-        val matchingLenta = officialLenta.filter { receiptCatalogNamesMatch(it.name, product.name, true) }
-        val target = matchingLenta.singleOrNull() ?: continue
-        if (officialMagnit.count { receiptCatalogNamesMatch(it.name, target.name, true) } != 1) continue
-        if (product.barcode.isNotBlank() || customBarcodes.any { it.productId == product.id && !it.deleted }) continue
+        if (result[key] != key || key in redirects || key in redirects.values) continue
+        val target = lenta.filter { matches(it, product) }.singleOrNull() ?: continue
+        if (magnit.count { matches(target, it) } != 1) continue
         val targetKey = "lenta:${target.id}"
+        if (targetKey in redirects || targetKey in redirects.values) continue
         if (magnitArticleForProduct(targetKey, redirects) != null) continue
-        // Map the whole existing group (including receipt aliases), not just its root.
+        // Do not override confirmed barcode claims or ambiguous components.
+        if (barcodeIndex.codes(key).isNotEmpty() || barcodeIndex.codes(targetKey).isNotEmpty()) continue
         result.entries.filter { it.value == key }.map { it.key }.forEach { result[it] = targetKey }
     }
     return result

@@ -165,4 +165,16 @@ class CatalogIdentityTest {
             emptyMap(), links, listOf(shop))
         assertEquals(customKey(magnit.id), ambiguous[customKey(magnit.id)])
     }
+    @Test fun crossChainPackagedSourCreamMatchesOnlySamePackAndFat() {
+        val shop = ShoppingStore(stableStoreId("Магнит"), "Магнит", updatedAt = 1)
+        val magnit = CustomProduct(magnitCatalogId("123"), "Сметана Простоквашино 15% 300г", updatedAt = 1)
+        val lenta = LentaProduct(7, "Сметана ПРОСТОКВАШИНО 15%, без змж, 300г", "", "", "", "", "", "", isWeighted = false)
+        val links = listOf(StoreProduct(shop.id, customKey(magnit.id)))
+        fun identity(products: List<LentaProduct>) = receiptAwareCatalogIdentities(products, listOf(magnit),
+            emptyList(), emptyList(), emptyMap(), links, listOf(shop))[customKey(magnit.id)]
+        assertEquals("lenta:7", identity(listOf(lenta)))
+        assertEquals(customKey(magnit.id), identity(listOf(lenta.copy(name = lenta.name.replace("300г", "400г")))))
+        assertEquals(customKey(magnit.id), identity(listOf(lenta.copy(name = lenta.name.replace("15%", "20%")))))
+        assertEquals(customKey(magnit.id), identity(listOf(lenta, lenta.copy(id = 8))))
+    }
 }
