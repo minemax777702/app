@@ -150,17 +150,27 @@ internal fun receiptAwareCatalogIdentities(
             Regex("""(?<![\p{L}\p{N}])\d+(?:\.\d+)?(?:g|ml)(?![\p{L}\p{N}])""").containsMatchIn(it)
         }
     }
-    fun matches(first: LentaProduct, second: CustomProduct): Boolean {
-        if (first.isWeighted != second.isWeighted) return false
-        if (second.isWeighted) return receiptCatalogNamesMatch(first.name, second.name, true)
-        val name = packagedName(first.name) ?: return false
-        return name == packagedName(second.name)
+    fun signature(name: String, weighted: Boolean?): String? {
+        if (weighted == true) return "weight:" + receiptCatalogName(name, true).split(" ").sorted().joinToString(" ")
+        val normalized = packagedName(name) ?: return null
+        // Explicit manufacturer alias for the Alekseevskaya ham article.
+        // Do not remove arbitrary brand tokens from other products.
+        val canonical = normalized.replace(
+            Regex("""^ветчина\s+йола\s+алексеевская(?=\s|$)"""), "ветчина алексеевская")
+        return "pack:" + canonical
     }
+    val lentaBySignature = lenta.mapNotNull { product ->
+        signature(product.name, product.isWeighted)?.let { it to product }
+    }.groupBy({ it.first }, { it.second })
+    val magnitBySignature = magnit.mapNotNull { product ->
+        signature(product.name, product.isWeighted)?.let { it to product }
+    }.groupBy({ it.first }, { it.second })
     for (product in magnit) {
         val key = customKey(product.id)
         if (result[key] != key || key in redirects || key in redirects.values) continue
-        val target = lenta.filter { matches(it, product) }.singleOrNull() ?: continue
-        if (magnit.count { matches(target, it) } != 1) continue
+        val signature = signature(product.name, product.isWeighted) ?: continue
+        val target = lentaBySignature[signature]?.singleOrNull() ?: continue
+        if (magnitBySignature[signature]?.size != 1) continue
         val targetKey = "lenta:${target.id}"
         if (targetKey in redirects || targetKey in redirects.values) continue
         if (magnitArticleForProduct(targetKey, redirects) != null) continue

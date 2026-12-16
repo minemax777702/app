@@ -190,4 +190,16 @@ class CatalogIdentityTest {
         val sameIds = receiptAwareCatalogIdentities(listOf(lenta), listOf(same), emptyList(), emptyList(), emptyMap(), links, listOf(shop))
         assertEquals("lenta:7", sameIds[customKey(same.id)])
     }
+    @Test fun crossChainHamManufacturerAliasRequiresSamePack() {
+        val shop = ShoppingStore(stableStoreId("Магнит"), "Магнит", updatedAt = 1)
+        val magnit = CustomProduct(magnitCatalogId("123"), "Ветчина Алексеевская 400г", updatedAt = 1)
+        val lenta = LentaProduct(7, "Ветчина ЙОЛА Алексеевская, 400г", "", "", "", "", "", "", isWeighted = false)
+        val links = listOf(StoreProduct(shop.id, customKey(magnit.id)))
+        fun identity(products: List<LentaProduct>) = receiptAwareCatalogIdentities(products, listOf(magnit),
+            emptyList(), emptyList(), emptyMap(), links, listOf(shop))[customKey(magnit.id)]
+        assertEquals("lenta:7", identity(listOf(lenta)))
+        assertEquals(customKey(magnit.id), identity(listOf(lenta.copy(name = lenta.name.replace("400г", "500г")))))
+        assertEquals(customKey(magnit.id), identity(listOf(lenta.copy(name = lenta.name.replace("ЙОЛА", "Другой бренд")))))
+        assertEquals(customKey(magnit.id), identity(listOf(lenta, lenta.copy(id = 8))))
+    }
 }
