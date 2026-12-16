@@ -202,4 +202,16 @@ class CatalogIdentityTest {
         assertEquals(customKey(magnit.id), identity(listOf(lenta.copy(name = lenta.name.replace("ЙОЛА", "Другой бренд")))))
         assertEquals(customKey(magnit.id), identity(listOf(lenta, lenta.copy(id = 8))))
     }
+    @Test fun crossChainSnickersSuperRequiresSamePackAndVariant() {
+        val shop = ShoppingStore(stableStoreId("Магнит"), "Магнит", updatedAt = 1)
+        val magnit = CustomProduct(magnitCatalogId("123"), "Шоколадный батончик с карамелью арахисом и нугой Snickers Super 80г в ассортименте", updatedAt = 1)
+        val lenta = LentaProduct(7, "Шоколадные батончики SNICKERS Super, 80г", "", "", "", "", "", "", isWeighted = false)
+        val links = listOf(StoreProduct(shop.id, customKey(magnit.id)))
+        fun identity(products: List<LentaProduct>) = receiptAwareCatalogIdentities(products, listOf(magnit),
+            emptyList(), emptyList(), emptyMap(), links, listOf(shop))[customKey(magnit.id)]
+        assertEquals("lenta:7", identity(listOf(lenta)))
+        assertEquals(customKey(magnit.id), identity(listOf(lenta.copy(name = lenta.name.replace("80г", "90г")))))
+        assertEquals(customKey(magnit.id), identity(listOf(lenta.copy(name = lenta.name.replace("Super", "White")))))
+        assertEquals(customKey(magnit.id), identity(listOf(lenta, lenta.copy(id = 8))))
+    }
 }

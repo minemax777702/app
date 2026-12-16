@@ -185,7 +185,7 @@ class ShoppingViewModel internal constructor(application: Application, private v
     ) { project, links, shops -> project(links, shops) }
         .flowOn(Dispatchers.Default)
         .distinctUntilChanged()
-        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
+        .shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
     internal val catalogIdentities = catalogIdentityInputs.map { it.second }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
@@ -738,8 +738,10 @@ class ShoppingViewModel internal constructor(application: Application, private v
                 val custom = customProducts.value
                 val links = storeProducts.value
                 val shops = stores.value
-                val aliases = com.mok.buylist.data.receiptAwareCatalogIdentities(catalog, custom,
-                    lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value, links, shops)
+                val cached = catalogIdentityInputs.replayCache.lastOrNull()?.second
+                val aliases = if (cached != null && key in cached) cached else
+                    com.mok.buylist.data.receiptAwareCatalogIdentities(catalog, custom,
+                        lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value, links, shops)
                 productShopPrices(key, shops, links, expensePurchases(archive.value, bought.value),
                     aliases, catalog, address, magnitOffers.value, custom)
                     .filter { price -> price.storeId == com.mok.buylist.data.lentaStoreId() ||

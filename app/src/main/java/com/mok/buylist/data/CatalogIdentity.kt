@@ -157,7 +157,8 @@ internal fun receiptAwareCatalogIdentities(
         // Do not remove arbitrary brand tokens from other products.
         val canonical = normalized.replace(
             Regex("""^ветчина\s+йола\s+алексеевская(?=\s|$)"""), "ветчина алексеевская")
-        return "pack:" + canonical
+        val snickers = Regex("""^шоколадн(?:ый|ые) батончик(?:и)?(?: с карамелью арахисом и нугой)? snickers super (\d+(?:\.\d+)?g)(?: в ассортименте)?$""").matchEntire(canonical)
+        return "pack:" + (snickers?.let { "snickers super " + it.groupValues[1] } ?: canonical)
     }
     val lentaBySignature = lenta.mapNotNull { product ->
         signature(product.name, product.isWeighted)?.let { it to product }

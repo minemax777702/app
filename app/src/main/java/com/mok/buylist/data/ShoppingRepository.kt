@@ -631,15 +631,25 @@ class ShoppingRepository(
     }
 
     /** Find an active item by shared product identity, regardless of its source catalog. */
+    @Volatile private var activeIdentityCache: Pair<List<Any>, Map<String, String>>? = null
+
     private suspend fun findActiveIdentity(key: String): ShoppingItem? {
         val active = dao.getItems()
         if (active.isEmpty()) return null
         active.firstOrNull { it.nameKey == key }?.let { return it }
         val links = dao.getStoreProducts()
-        val identities = receiptAwareCatalogIdentities(
-            dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
-            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), currentCatalogRedirects(),
-            links, standardStoreDirectory(dao.getStores(), links))
+        val products = dao.getLentaProducts().map { it.toProduct() }
+        val custom = dao.getCustomProducts()
+        val lentaCodes = dao.getProductBarcodes()
+        val customCodes = dao.getCustomProductBarcodes()
+        val redirects = currentCatalogRedirects()
+        val shops = standardStoreDirectory(dao.getStores(), links)
+        val inputs = listOf(products, custom, lentaCodes, customCodes, redirects, links, shops)
+        val cached = activeIdentityCache
+        val identities = if (cached?.first == inputs) cached.second else {
+            receiptAwareCatalogIdentities(products, custom, lentaCodes, customCodes, redirects, links, shops)
+                .also { activeIdentityCache = inputs to it }
+        }
         val wanted = identities[key] ?: key
         return active.firstOrNull { item ->
             val itemKey = when {
