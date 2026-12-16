@@ -58,12 +58,21 @@ object SyncMerge {
             it.at > (tombAt[TombKind.ITEM to it.key] ?: Long.MIN_VALUE) }
             .groupBy { it.key to it.createdAt }
             .mapValues { (_, rows) -> rows.maxWith(compareBy<SyncItem> { it.plannedStoreAt }.thenBy { it.plannedStoreId }) }
+        val priceCandidates = itemCandidates.filter { it.plannedPriceKopecks != null &&
+            it.plannedPriceStoreId.isNotBlank() &&
+            it.at > (tombAt[TombKind.ITEM to it.key] ?: Long.MIN_VALUE) }
+            .groupBy { it.key to it.createdAt }
         val items = pick(
             itemCandidates, TombKind.ITEM, { it.key }, { it.at },
             compareBy<SyncItem> { it.at }.thenBy { it.bought }.thenBy { it.author }.thenBy { it.name }.thenBy { it.createdAt }.thenBy { it.quantity }.thenBy { it.purchaseEvent }.thenBy { it.weightGrams ?: -1 },
         ).map { item ->
             val plan = plans[item.key to item.createdAt]
-            item.copy(plannedStoreId = plan?.plannedStoreId.orEmpty(), plannedStoreAt = plan?.plannedStoreAt ?: 0L)
+            val price = priceCandidates[item.key to item.createdAt].orEmpty()
+                .filter { plan?.plannedStoreId.isNullOrBlank() || it.plannedPriceStoreId == plan?.plannedStoreId }
+                .maxWithOrNull(compareBy<SyncItem> { it.at }.thenBy { it.plannedPriceStoreId }
+                    .thenBy { it.plannedPriceKopecks ?: -1L })
+            item.copy(plannedStoreId = plan?.plannedStoreId.orEmpty(), plannedStoreAt = plan?.plannedStoreAt ?: 0L,
+                plannedPriceKopecks = price?.plannedPriceKopecks, plannedPriceStoreId = price?.plannedPriceStoreId.orEmpty())
         }
 
         val products = pick(

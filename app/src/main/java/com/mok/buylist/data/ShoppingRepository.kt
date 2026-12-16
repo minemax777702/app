@@ -1829,10 +1829,10 @@ class ShoppingRepository(
                 val product = products[item.productId]?.toProduct()?.takeIf {
                     address.isNotBlank() && it.address == address && it.channel == "locc"
                 }
-                val store = item.plannedStoreId
+                val store = item.plannedStoreId.ifBlank { item.plannedPriceStoreId }
                 val price = store.takeIf { it.isNotBlank() }?.let {
                     val key = if (item.customProductId.isNotBlank()) customKey(item.customProductId) else "lenta:${item.productId}"
-                    latestStorePrice(key, it)
+                    latestStorePrice(key, it) ?: item.plannedPriceKopecks?.takeIf { _ -> item.plannedPriceStoreId == it }
                 }
                 purchaseEvent(item, product.takeIf { store.isBlank() || store == lentaStoreId() },
                     com.mok.buylist.sync.MutationClock.next(), "", price, storeId = store)
@@ -2004,8 +2004,29 @@ class ShoppingRepository(
         purchaseHistoryInventory(dao.getArchives(), dao.getReceipts(), dao.getReceiptLinks())
     }
 
+    private suspend fun refreshSharedListPrices() {
+        for (item in dao.getItems()) {
+            val key = when {
+                item.customProductId.isNotBlank() -> customKey(item.customProductId)
+                item.productId > 0 -> "lenta:${item.productId}"
+                else -> continue
+            }
+            val store = item.plannedStoreId.takeIf { it.isNotBlank() }
+                ?: item.plannedPriceStoreId.takeIf { it.isNotBlank() }
+                ?: defaultPurchaseStore(item)?.takeIf { it.isNotBlank() }?.let {
+                    activePurchaseStore(it, com.mok.buylist.sync.MutationClock.next())?.id
+                } ?: continue
+            val price = latestStorePrice(key, store) ?: continue
+            if (item.plannedPriceKopecks == price && item.plannedPriceStoreId == store) continue
+            com.mok.buylist.sync.MutationClock.observe(item.updatedAt)
+            dao.updateItem(item.copy(plannedPriceKopecks = price, plannedPriceStoreId = store,
+                updatedAt = com.mok.buylist.sync.MutationClock.next()))
+        }
+    }
+
     private suspend fun buildSnapshot(importLegacyReceipts: Boolean = true, includeCatalog: Boolean = true): Snapshot {
         if (importLegacyReceipts) migrateLegacyReceipts()
+        if (importLegacyReceipts) refreshSharedListPrices()
         return Snapshot(
             receipts = dao.getReceipts(), receiptLinks = dao.getReceiptLinks(),
             products = if (includeCatalog) dao.getLentaProducts() else emptyList(),
