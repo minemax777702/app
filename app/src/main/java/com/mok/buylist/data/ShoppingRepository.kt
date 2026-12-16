@@ -1723,6 +1723,22 @@ class ShoppingRepository(
             dao.getProductBarcodes(), dao.getCustomProductBarcodes(), redirects,
             links, standardStoreDirectory(dao.getStores(), links))
         val catalogNames = catalogDisplayNames(products.values.map { it.toProduct() }, custom.values.toList(), identities, redirects)
+        archiveFinishedTrip()
+        val active = dao.getItems().mapTo(hashSetOf()) { identities[it.nameKey] ?: it.nameKey }
+        suspend fun insertKnown(key: String, name: String, productId: Long, customId: String,
+            weighted: Boolean, count: Int, grams: Int?): Boolean {
+            val identity = identities[key] ?: key
+            if (identity in active) return false
+            if (dao.findByKey(key)?.deleted == true) archiveFinishedTrip(allowRemaining = true)
+            if (dao.findByKey(key) != null) return false
+            val now = com.mok.buylist.sync.MutationClock.next()
+            dao.insertItem(ShoppingItem(name = name, nameKey = key, productId = productId,
+                customProductId = customId, createdAt = now, authorId = profile.id,
+                quantity = if (weighted) 1 else count,
+                weightGrams = if (weighted) grams?.takeIf { it in 1..999000 } ?: 1000 else null))
+            active.add(identity)
+            return true
+        }
         var added = 0
         names.forEachIndexed { index, name ->
             val event = decodePurchaseEvent(events.getOrElse(index) { "" })
@@ -1736,8 +1752,8 @@ class ShoppingRepository(
             val savedCustom = target?.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")?.let(custom::get)?.takeUnless { it.deleted }
             val savedLenta = id?.let(products::get)
             val success = when {
-                savedCustom != null -> addCustomToListInTransaction(savedCustom, count)
-                savedLenta != null -> addProductInternal(savedLenta.toProduct(), count, null, false)
+                savedCustom != null -> insertKnown(customKey(savedCustom.id), savedCustom.name, 0, savedCustom.id, savedCustom.isWeighted, count, event?.weightGrams)
+                savedLenta != null -> insertKnown("lenta:${savedLenta.id}", savedLenta.name, savedLenta.id, "", savedLenta.isWeighted == true, count, event?.weightGrams)
                 id != null -> {
                     val restored = LentaProduct(id, name, "", "", "", "", "", "", channel = "locc")
                     catalog.save(restored)
@@ -1760,7 +1776,7 @@ class ShoppingRepository(
             }
             if (success) {
                 added++
-                if (event?.weightGrams != null) {
+                if (event?.weightGrams != null && savedCustom == null && savedLenta == null) {
                     val item = dao.getItems().firstOrNull {
                         (savedCustom != null && it.customProductId == savedCustom.id) ||
                             (id != null && it.productId == id) ||
