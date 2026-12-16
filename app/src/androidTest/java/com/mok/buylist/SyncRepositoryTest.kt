@@ -996,6 +996,8 @@ class SyncRepositoryTest {
             assertEquals("List contains retired catalog rows", rejected?.message)
             val next = manifest.withListData(captured.snapshot)
             assertTrue(next.snapshot().customProducts.isEmpty())
+            assertTrue(next.rows.isEmpty())
+            assertTrue(manifest.changesTo(next).isEmpty())
             // A second offline edit after capture must not be acknowledged.
             repo.applySharedCatalog(Snapshot(customProducts = listOf(newCard.copy(name = "Изменена", updatedAt = 300))))
             outbox.acknowledge(1, captured.watermark)
