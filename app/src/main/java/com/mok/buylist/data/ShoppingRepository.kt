@@ -713,7 +713,9 @@ class ShoppingRepository(
 
     }
 
-    suspend fun addProduct(product: LentaProduct, quantity: Int = 1, plannedStoreId: String? = null): Boolean {
+    suspend fun addProduct(product: LentaProduct, quantity: Int = 1, plannedStoreId: String? = null): Boolean = addProductInternal(product, quantity, plannedStoreId, true)
+
+    private suspend fun addProductInternal(product: LentaProduct, quantity: Int, plannedStoreId: String?, refreshShoppingWidget: Boolean): Boolean {
         if (product.id <= 0) return false
         val name = normalizeName(product.name)
         if (name.isEmpty()) return false
@@ -744,7 +746,7 @@ class ShoppingRepository(
             }
             true
         }
-        if (added) refreshWidget()
+        if (added && refreshShoppingWidget) refreshWidget()
         return added
     }
 
@@ -1670,7 +1672,7 @@ class ShoppingRepository(
      */
     suspend fun repeatItems(
         names: List<String>, quantities: List<Int>, events: List<String> = emptyList(),
-    ): RepeatItemsResult {
+    ): RepeatItemsResult = db.withTransaction {
         val products = dao.getLentaProducts().associateBy { it.id }
         val custom = dao.getCustomProducts().associateBy { it.id }
         val links = dao.getStoreProducts()
@@ -1692,12 +1694,12 @@ class ShoppingRepository(
             val savedCustom = target?.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")?.let(custom::get)?.takeUnless { it.deleted }
             val savedLenta = id?.let(products::get)
             val success = when {
-                savedCustom != null -> addCustomToList(savedCustom, count)
-                savedLenta != null -> addProduct(savedLenta.toProduct(), count)
+                savedCustom != null -> addCustomToListInTransaction(savedCustom, count)
+                savedLenta != null -> addProductInternal(savedLenta.toProduct(), count, null, false)
                 id != null -> {
                     val restored = LentaProduct(id, name, "", "", "", "", "", "", channel = "locc")
                     catalog.save(restored)
-                    addProduct(restored, count)
+                    addProductInternal(restored, count, null, false)
                 }
                 else -> {
                     // Older backups may have no product ID, or the personal
@@ -1722,12 +1724,16 @@ class ShoppingRepository(
                             (id != null && it.productId == id) ||
                             (id == null && nameKeyOf(it.name) == nameKeyOf(name))
                     }
-                    item?.let { setWeight(it.id, event.weightGrams) }
+                    item?.let {
+                        require(event.weightGrams in 1..999000)
+                        com.mok.buylist.sync.MutationClock.observe(it.updatedAt)
+                        dao.setWeight(it.id, event.weightGrams, com.mok.buylist.sync.MutationClock.next(), profile.id)
+                    }
                 }
             }
         }
-        return RepeatItemsResult(added, names.size - added)
-    }
+        RepeatItemsResult(added, names.size - added)
+    }.also { refreshWidget() }
 
     /** Вызывать внутри транзакции. @return true, если список перенесён в архив. */
     private suspend fun archiveFinishedTrip(allowRemaining: Boolean = false): Boolean {
