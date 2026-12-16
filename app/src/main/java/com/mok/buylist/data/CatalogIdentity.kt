@@ -150,28 +150,63 @@ internal fun receiptAwareCatalogIdentities(
             Regex("""(?<![\p{L}\p{N}])\d+(?:\.\d+)?(?:g|ml)(?![\p{L}\p{N}])""").containsMatchIn(it)
         }
     }
+    // Compare normalized product attributes, not individual brand or article names.
     fun signature(name: String, weighted: Boolean?): String? {
         if (weighted == true) return "weight:" + receiptCatalogName(name, true).split(" ").sorted().joinToString(" ")
         val normalized = packagedName(name) ?: return null
-        // Explicit manufacturer alias for the Alekseevskaya ham article.
-        // Do not remove arbitrary brand tokens from other products.
-        val canonical = normalized.replace(
-            Regex("""^ветчина\s+йола\s+алексеевская(?=\s|$)"""), "ветчина алексеевская")
-        val snickers = Regex("""^шоколадн(?:ый|ые) батончик(?:и)?(?: с карамелью арахисом и нугой)? snickers super (\d+(?:\.\d+)?g)(?: в ассортименте)?$""").matchEntire(canonical)
-        return "pack:" + (snickers?.let { "snickers super " + it.groupValues[1] } ?: canonical)
+        val tokens = normalized.replace(Regex("""\bв ассортименте$"""), "").trim()
+            .split(Regex("""\s+""")).map { token ->
+                when {
+                    token.endsWith("ые") && token.length > 5 -> token.dropLast(2) + "ый"
+                    token.endsWith("чики") -> token.dropLast(1)
+                    else -> token
+                }
+            }
+        return "pack:" + tokens.joinToString(" ")
     }
-    val lentaBySignature = lenta.mapNotNull { product ->
+    fun compatible(first: String, second: String): Boolean {
+        if (first == second) return true
+        if (!first.startsWith("pack:") || !second.startsWith("pack:")) return false
+        val left = first.removePrefix("pack:").split(" ")
+        val right = second.removePrefix("pack:").split(" ")
+        val short = if (left.size <= right.size) left else right
+        val long = if (left.size <= right.size) right else left
+        if (short.size == long.size) return false
+        // Explicit quantities, percentages and other numeric attributes must agree.
+        if (short.filter { it.any(Char::isDigit) } != long.filter { it.any(Char::isDigit) }) return false
+        // A composition clause may supplement an otherwise identical article.
+        // Require two identifying tokens after the clause, in addition to the pack.
+        for (start in long.indices) {
+            if (long[start] != "с") continue
+            for (end in start + 2..long.size - 3) {
+                if (long.subList(start, end).none { it == "и" }) continue
+                if (long.take(start) + long.drop(end) == short) return true
+            }
+        }
+        // A single extra manufacturer-like token between the category and a
+        // named adjectival article is permitted only with unique mutual matches.
+        return short.size == 3 && long.size == 4 &&
+            short[0] == long[0] && short[1] == long[2] && short[2] == long[3] &&
+            short[1].endsWith("ская") && long[1].all { it.isLetter() } &&
+            !long[1].endsWith("ая") && !long[1].endsWith("ый")
+    }
+    val lentaSignatures = lenta.mapNotNull { product ->
         signature(product.name, product.isWeighted)?.let { it to product }
-    }.groupBy({ it.first }, { it.second })
-    val magnitBySignature = magnit.mapNotNull { product ->
+    }
+    val magnitSignatures = magnit.mapNotNull { product ->
         signature(product.name, product.isWeighted)?.let { it to product }
-    }.groupBy({ it.first }, { it.second })
-    for (product in magnit) {
+    }
+    fun bucket(value: String): String = if (value.startsWith("pack:"))
+        value.split(" ").filter { it.any(Char::isDigit) }.joinToString(" ") else value
+    val lentaByBucket = lentaSignatures.groupBy { bucket(it.first) }
+    val magnitByBucket = magnitSignatures.groupBy { bucket(it.first) }
+    for ((signature, product) in magnitSignatures) {
         val key = customKey(product.id)
         if (result[key] != key || key in redirects || key in redirects.values) continue
-        val signature = signature(product.name, product.isWeighted) ?: continue
-        val target = lentaBySignature[signature]?.singleOrNull() ?: continue
-        if (magnitBySignature[signature]?.size != 1) continue
+        val match = lentaByBucket[bucket(signature)].orEmpty()
+            .filter { compatible(signature, it.first) }.singleOrNull() ?: continue
+        val target = match.second
+        if (magnitByBucket[bucket(signature)].orEmpty().count { compatible(match.first, it.first) } != 1) continue
         val targetKey = "lenta:${target.id}"
         if (targetKey in redirects || targetKey in redirects.values) continue
         if (magnitArticleForProduct(targetKey, redirects) != null) continue
