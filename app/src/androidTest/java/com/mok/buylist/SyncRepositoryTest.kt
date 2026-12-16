@@ -986,12 +986,16 @@ class SyncRepositoryTest {
         repo.applySharedCatalog(Snapshot(customProducts = listOf(newCard)))
         repo.applyRemote(remote)
         val captured = outbox.capture { repo.exportSyncSnapshot() }
-        val manifest = com.mok.buylist.sync.ListWireManifest.fromSnapshot(remote)
+        val retiredManifest = com.mok.buylist.sync.ListWireManifest.fromSnapshot(remote)
+        val manifest = com.mok.buylist.sync.ListWireManifest.fromSnapshot(Snapshot())
         try {
             val hub = com.mok.buylist.data.AccountCatalogStore(context)
             hub.capture(account, listOf(captured.snapshot, remote))
+            val rejected = runCatching { retiredManifest.withListData(captured.snapshot) }.exceptionOrNull()
+            assertTrue(rejected is IllegalStateException)
+            assertEquals("List contains retired catalog rows", rejected?.message)
             val next = manifest.withListData(captured.snapshot)
-            assertEquals(remote.customProducts, next.snapshot().customProducts)
+            assertTrue(next.snapshot().customProducts.isEmpty())
             // A second offline edit after capture must not be acknowledged.
             repo.applySharedCatalog(Snapshot(customProducts = listOf(newCard.copy(name = "Изменена", updatedAt = 300))))
             outbox.acknowledge(1, captured.watermark)
