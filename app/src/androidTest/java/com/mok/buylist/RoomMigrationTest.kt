@@ -348,7 +348,7 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(34, db.version)
+                assertEquals(35, db.version)
                 db.query("SELECT dirty FROM architecture_projection_state WHERE id=1").use {
                     assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0))
                 }
@@ -385,7 +385,7 @@ class RoomMigrationTest {
                 val migrated = AppDatabase.create(context, name)
                 try {
                     val db = migrated.openHelper.writableDatabase
-                    assertEquals("Migration from v$version", 34, db.version)
+                    assertEquals("Migration from v$version", 35, db.version)
                     db.query("SELECT name,createdAt FROM items WHERE id='item-fixture'").use {
                         assertTrue("Item from v$version", it.moveToFirst())
                         assertEquals("Молоко", it.getString(0))
@@ -406,6 +406,45 @@ class RoomMigrationTest {
         }
     }
 
+    @Test fun exportedV34PreservesListAndAddsNullableSharedPrice() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "migration-test-v34-shared-price.db"
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name)
+        file.parentFile?.mkdirs()
+        try {
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+                createHistoricalSchema(db, 34)
+                db.execSQL("INSERT INTO items (id,name,nameKey,createdAt,plannedStoreId,plannedStoreAt,scopeId) VALUES ('price-fixture','Молоко','молоко',100,'store-fixture',101,'list-fixture')")
+                db.version = 34
+            }
+            val migrated = AppDatabase.create(context, name)
+            try {
+                val db = migrated.openHelper.writableDatabase
+                assertEquals(35, db.version)
+                db.query("SELECT name,plannedStoreId,plannedStoreAt,scopeId,plannedPriceKopecks,plannedPriceStoreId FROM items WHERE id='price-fixture'").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("Молоко", it.getString(0))
+                    assertEquals("store-fixture", it.getString(1))
+                    assertEquals(101L, it.getLong(2))
+                    assertEquals("list-fixture", it.getString(3))
+                    assertTrue(it.isNull(4))
+                    assertEquals("", it.getString(5))
+                }
+                db.execSQL("UPDATE items SET plannedPriceKopecks=8499, plannedPriceStoreId='store-fixture' WHERE id='price-fixture'")
+                db.query("SELECT plannedPriceKopecks,plannedPriceStoreId FROM items WHERE id='price-fixture'").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(8499L, it.getLong(0))
+                    assertEquals("store-fixture", it.getString(1))
+                }
+                db.query("PRAGMA integrity_check").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("ok", it.getString(0))
+                }
+            } finally { migrated.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test fun cleanInstallHasCurrentSchema() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "migration-test-clean.db"
@@ -414,7 +453,7 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(34, db.version)
+                assertEquals(35, db.version)
                 for (table in listOf("catalog_identity_map", "trip_projection", "purchase_projection", "fiscal_line_projection", "architecture_projection_issues", "normalization_jobs", "list_outbox_changes", "list_outbox_scope", "catalog_references", "history_revisions", "normalization_evidence")) {
                     db.query("SELECT count(*) FROM $table").use {
                         assertTrue(it.moveToFirst())
@@ -516,7 +555,7 @@ class RoomMigrationTest {
             val migrated = AppDatabase.create(context, name)
             try {
                 val db = migrated.openHelper.writableDatabase
-                assertEquals(34, db.version)
+                assertEquals(35, db.version)
                 db.query("SELECT plannedStoreId,plannedStoreAt FROM items WHERE id='item-fixture'").use {
                     assertTrue(it.moveToFirst())
                     assertEquals(if (version >= 27) "store-fixture" else "", it.getString(0))
