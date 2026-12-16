@@ -185,7 +185,7 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
                 if (old.address == enriched.address && old.storeId == enriched.storeId && old.channel == enriched.channel)
                     mergeLentaDetails(old, enriched, updatePrice = false)
                 else enriched.copy(isWeighted = true, price = "")
-            } else if (old != null && old.address == enriched.address && old.storeId == enriched.storeId && old.channel == enriched.channel) {
+            } else if (old != null) {
                 mergeLentaDetails(old, enriched, updatePrice = true)
             } else enriched
             val saved = resolved.copy(ean = catalogBarcode(resolved.ean) ?: catalogBarcode(old?.ean).orEmpty(), stock = null)
@@ -286,6 +286,7 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
                 ?: error("Товар удалён из базы")
             val manual = hasManualPrice(id)
             val priceAvailable = parsePriceKopecks(fresh.price) != null
+            if (!priceAvailable) android.util.Log.w("LentaPrice", "Article $id: no usable price; weighted=${fresh.isWeighted}, stock=${fresh.stock}, outlet=${fresh.storeId}")
             // A manual override controls presentation only; keep observing the actual storefront.
             val saved = mergeLentaDetails(existing, fresh, updatePrice = priceAvailable)
             lentaOutletObservation(existing)?.let { dao.insertOutletPrice(it) }
@@ -431,7 +432,7 @@ internal fun mergeLentaDetails(existing: LentaProduct, fresh: LentaProduct, upda
         ean = catalogBarcode(fresh.ean) ?: catalogBarcode(existing.ean).orEmpty(),
         isWeighted = fresh.isWeighted ?: existing.isWeighted,
     )
-    if (fresh.isWeighted != null && fresh.isWeighted != existing.isWeighted) {
+    if (fresh.isWeighted != null && existing.isWeighted != null && fresh.isWeighted != existing.isWeighted) {
         // Нельзя сохранять старую цену с новой единицей измерения.
         return metadata.copy(price = fresh.price, priceType = fresh.priceType,
             address = fresh.address, storeId = fresh.storeId, channel = fresh.channel, fetchedAt = fresh.fetchedAt)

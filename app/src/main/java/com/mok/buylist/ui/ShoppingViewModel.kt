@@ -192,6 +192,11 @@ class ShoppingViewModel internal constructor(application: Application, private v
     private val priceInputs = combine(catalogIdentityInputs, lenta.address, magnitOffers) { input, address, offers ->
         Triple(input.first, address, input.second) to offers
     }
+    private val addPriceIndex = combine(priceInputs, storeProducts, stores, customProducts,
+        combine(archive, bought) { history, purchased -> expensePurchases(history, purchased) }) { input, links, shops, custom, purchases ->
+        val (catalog, offers) = input
+        ProductShopPriceIndex(shops, links, purchases, catalog.third, catalog.first, catalog.second, offers, custom)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     // Re-evaluate undo availability on journal, item, tombstone or catalog identity changes.
     internal val availableUndoIds: StateFlow<Set<String>> =
         combine(actions, repository.observeAllItems(), repository.observeUndoTombstones(), priceInputs) { entries, _, _, _ ->
@@ -569,10 +574,10 @@ class ShoppingViewModel internal constructor(application: Application, private v
                     repository.addProduct(product, plannedStoreId = storeId.orEmpty(),
                         selectedPriceKopecks = price, refreshShoppingWidget = false)
                 }
+                onResult(added)
                 if (added) repository.actionItemByKey("lenta:${product.id}")?.let {
                     journal.record("Добавлен товар", it.name, after = it)
                 }
-                onResult(added)
                 if (added) {
                     app.cloud.signal()
                     viewModelScope.launch { repository.refreshWidget() }
@@ -733,6 +738,10 @@ class ShoppingViewModel internal constructor(application: Application, private v
             val address = lenta.address.value
             val outlet = app.catalogSearchSettings.forAccount(workspace?.userId).value.magnitStoreCode
             val prices = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                val ready = addPriceIndex.value
+                if (ready != null && external == null) return@withContext ready.prices(key, null)
+                    .filter { price -> price.storeId == com.mok.buylist.data.lentaStoreId() ||
+                        stores.value.any { it.id == price.storeId && !it.deleted } }
                 val catalog = (listOfNotNull(external) + lenta.products.value)
                     .groupBy { it.id }.values.map { rows -> rows.maxBy { it.fetchedAt } }
                 val custom = customProducts.value
@@ -775,13 +784,13 @@ class ShoppingViewModel internal constructor(application: Application, private v
         viewModelScope.launch {
             val added = actionMutex.withLock {
                 repository.addCustomToList(product, plannedStoreId = storeId.orEmpty(),
-                    selectedPriceKopecks = price, priceResolved = price != null || storeId.isNullOrBlank(),
+                    selectedPriceKopecks = price, priceResolved = true,
                     refreshShoppingWidget = false)
             }
+            onResult(added)
             if (added) repository.actionItemByKey("custom:${product.id}")?.let {
                 journal.record("Добавлен товар", it.name, after = it)
             }
-            onResult(added)
             if (!added) return@launch
             app.cloud.signal()
             viewModelScope.launch { repository.refreshWidget() }
