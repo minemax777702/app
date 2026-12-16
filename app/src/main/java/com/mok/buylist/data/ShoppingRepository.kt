@@ -779,12 +779,12 @@ class ShoppingRepository(
                 else -> return@withTransaction false
             }
             val addedItem = dao.findByKey(key)
-            if (addedItem != null) {
-                val store = plannedStoreId?.takeIf { it.isNotBlank() }
-                    ?: defaultPurchaseStore(addedItem)?.takeIf { it.isNotBlank() }?.let { activePurchaseStore(it, now)?.id }
-                val price = store?.let { latestStorePrice(key, it) }
-                if (price != null && store != null) dao.updateItem(addedItem.copy(
-                    plannedPriceKopecks = price, plannedPriceStoreId = store))
+            if (addedItem != null && (plannedStoreId.isNullOrBlank() || plannedStoreId == lentaStoreId())) {
+                val address = selectedLentaAddress()
+                val saved = dao.findLentaProduct(product.id)?.toProduct()
+                val quote = latestLentaQuote(listOfNotNull(saved, product), address, weighted)
+                if (quote != null) dao.updateItem(addedItem.copy(
+                    plannedPriceKopecks = quote.priceKopecks, plannedPriceStoreId = lentaStoreId()))
             }
             true
         }
@@ -2005,21 +2005,16 @@ class ShoppingRepository(
     }
 
     private suspend fun refreshSharedListPrices() {
-        for (item in dao.getItems()) {
-            val key = when {
-                item.customProductId.isNotBlank() -> customKey(item.customProductId)
-                item.productId > 0 -> "lenta:${item.productId}"
-                else -> continue
-            }
-            val store = item.plannedStoreId.takeIf { it.isNotBlank() }
-                ?: item.plannedPriceStoreId.takeIf { it.isNotBlank() }
-                ?: defaultPurchaseStore(item)?.takeIf { it.isNotBlank() }?.let {
-                    activePurchaseStore(it, com.mok.buylist.sync.MutationClock.next())?.id
-                } ?: continue
-            val price = latestStorePrice(key, store) ?: continue
-            if (item.plannedPriceKopecks == price && item.plannedPriceStoreId == store) continue
+        val missing = dao.getItems().filter { it.plannedPriceKopecks == null }
+        if (missing.isEmpty()) return
+        val address = selectedLentaAddress()
+        val lenta = dao.getLentaProducts().associateBy { it.id }
+        for (item in missing) {
+            if (item.productId <= 0 || (item.plannedStoreId.isNotBlank() && item.plannedStoreId != lentaStoreId())) continue
+            val product = lenta[item.productId]?.toProduct() ?: continue
+            val price = latestLentaQuote(listOf(product), address, product.isWeighted)?.priceKopecks ?: continue
             com.mok.buylist.sync.MutationClock.observe(item.updatedAt)
-            dao.updateItem(item.copy(plannedPriceKopecks = price, plannedPriceStoreId = store,
+            dao.updateItem(item.copy(plannedPriceKopecks = price, plannedPriceStoreId = lentaStoreId(),
                 updatedAt = com.mok.buylist.sync.MutationClock.next()))
         }
     }

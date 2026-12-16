@@ -559,13 +559,17 @@ class ShoppingViewModel internal constructor(application: Application, private v
 
     fun addProduct(product: com.mok.buylist.data.LentaProduct, onResult: (Boolean) -> Unit) {
         chooseProductStore("lenta:${product.id}", product.name, product) { storeId ->
-            viewModelScope.launch { actionMutex.withLock {
-                val added = repository.addProduct(product, plannedStoreId = storeId.orEmpty())
+            viewModelScope.launch {
+                val added = actionMutex.withLock {
+                    if (product.address == lenta.address.value && product.channel == "locc" &&
+                        com.mok.buylist.data.parsePriceKopecks(product.price) != null) lenta.savePrepared(product)
+                    repository.addProduct(product, plannedStoreId = storeId.orEmpty())
+                }
                 if (added) repository.actionItemByKey("lenta:${product.id}")?.let {
                     journal.record("Добавлен товар", it.name, after = it)
                 }
                 onResult(added)
-                if (added && storeId == com.mok.buylist.data.lentaStoreId() &&
+                if (added && (storeId.isNullOrBlank() || storeId == com.mok.buylist.data.lentaStoreId()) &&
                     lenta.address.value.isNotBlank()) {
                     val saved = lenta.savedProduct(product.id)
                     if (saved == null || saved.address != lenta.address.value ||
@@ -579,7 +583,7 @@ class ShoppingViewModel internal constructor(application: Application, private v
                         catch (_: Exception) { /* Keep the item when the storefront is unavailable. */ }
                     }
                 }
-            } }
+            }
         }
     }
 
