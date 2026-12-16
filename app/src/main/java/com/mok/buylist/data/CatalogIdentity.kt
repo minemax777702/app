@@ -164,8 +164,13 @@ internal fun receiptAwareCatalogIdentities(
         val targetKey = "lenta:${target.id}"
         if (targetKey in redirects || targetKey in redirects.values) continue
         if (magnitArticleForProduct(targetKey, redirects) != null) continue
-        // Do not override confirmed barcode claims or ambiguous components.
-        if (barcodeIndex.codes(key).isNotEmpty() || barcodeIndex.codes(targetKey).isNotEmpty()) continue
+        // Different GTINs may identify the same packaged product. Keep both
+        // provider claims, but never absorb a code owned by a third identity.
+        val allowed = setOf(key, targetKey)
+        val codes = barcodeIndex.codes(key) + barcodeIndex.codes(targetKey)
+        if (codes.any { code -> barcodeIndex.exact(code).any { owner ->
+                (result[owner] ?: owner) !in allowed
+            } }) continue
         result.entries.filter { it.value == key }.map { it.key }.forEach { result[it] = targetKey }
     }
     return result

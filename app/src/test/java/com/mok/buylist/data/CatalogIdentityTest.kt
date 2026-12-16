@@ -177,4 +177,17 @@ class CatalogIdentityTest {
         assertEquals(customKey(magnit.id), identity(listOf(lenta.copy(name = lenta.name.replace("15%", "20%")))))
         assertEquals(customKey(magnit.id), identity(listOf(lenta, lenta.copy(id = 8))))
     }
+    @Test fun matchingPackagedProductsRetainDifferentBarcodesAndResolveBothToOneCard() {
+        val shop = ShoppingStore(stableStoreId("Магнит"), "Магнит", updatedAt = 1)
+        val magnit = CustomProduct(magnitCatalogId("123"), "Сметана Простоквашино 15% 300г", b, 1)
+        val lenta = LentaProduct(7, "Сметана Простоквашино 15%, без змж, 300г", "", "", "", "", a, "", isWeighted = false)
+        val links = listOf(StoreProduct(shop.id, customKey(magnit.id)))
+        val ids = receiptAwareCatalogIdentities(listOf(lenta), listOf(magnit), emptyList(), emptyList(), emptyMap(), links, listOf(shop))
+        val index = CatalogBarcodeIndex(listOf(magnit), listOf(lenta), emptyList(), emptyList())
+        assertEquals("lenta:7", uniqueBarcodeProductKey(index.exact(a), ids))
+        assertEquals("lenta:7", uniqueBarcodeProductKey(index.exact(b), ids))
+        val same = magnit.copy(barcode = a)
+        val sameIds = receiptAwareCatalogIdentities(listOf(lenta), listOf(same), emptyList(), emptyList(), emptyMap(), links, listOf(shop))
+        assertEquals("lenta:7", sameIds[customKey(same.id)])
+    }
 }
