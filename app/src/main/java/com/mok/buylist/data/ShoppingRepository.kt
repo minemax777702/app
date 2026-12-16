@@ -79,17 +79,43 @@ class ShoppingRepository(
             .groupBy { Triple(it.outletId, it.productKey, it.weighted) }
             .mapValues { (_, offers) -> offers.maxBy { it.observedAt } }
         for (product in dao.getLentaProducts()) {
-            if (address.isBlank() || product.address != address || product.channel != "locc" || product.storeId <= 0) continue
-            val offer = latest[Triple(product.storeId.toString(), "lenta:" + product.id,
-                product.isWeighted ?: continue)] ?: continue
-            if (offer.weighted == product.isWeighted && offer.observedAt > product.fetchedAt) {
-                dao.upsertLentaProduct(product.copy(priceKopecks = offer.priceKopecks, priceType = offer.priceType, fetchedAt = offer.observedAt))
+            if (address.isBlank()) continue
+            val weighted = product.isWeighted ?: continue
+            val offer = if (product.address == address && product.channel == "locc" && product.storeId > 0) {
+                latest[Triple(product.storeId.toString(), "lenta:" + product.id, weighted)]
+            } else {
+                remote.filter { it.provider == "lenta" && it.productKey == "lenta:" + product.id && it.weighted == weighted }
+                    .groupBy { it.outletId }.values.singleOrNull()?.maxByOrNull { it.observedAt }
+            } ?: continue
+            if (offer.outletId.toLongOrNull() == null) continue
+            if (product.address != address || product.storeId.toString() != offer.outletId || offer.observedAt > product.fetchedAt) {
+                dao.upsertLentaProduct(product.copy(priceKopecks = offer.priceKopecks, priceType = offer.priceType,
+                    fetchedAt = offer.observedAt, address = address, storeId = offer.outletId.toLong(), channel = "locc"))
             }
         }
     }
-    internal suspend fun outletScopes(address: String, magnitOutlet: String): Set<Pair<String, String>> =
-        dao.getLentaProducts().filter { address.isNotBlank() && it.address == address && it.channel == "locc" && it.storeId > 0L }
-            .mapTo(hashSetOf()) { "lenta" to it.storeId.toString() } + ("magnit" to magnitOutlet)
+    internal suspend fun outletScopes(address: String, magnitOutlet: String): Set<Pair<String, String>> {
+        val products = dao.getLentaProducts()
+        val scopes = products.filter { address.isNotBlank() && it.address == address && it.channel == "locc" && it.storeId > 0L }
+            .mapTo(hashSetOf()) { "lenta" to it.storeId.toString() }
+        if (address.isNotBlank() && scopes.isEmpty()) {
+            val product = products.firstOrNull()
+            if (product != null) {
+                try {
+                    val resolved = catalog.details(product.toProduct().copy(address = address, storeId = 0))
+                    if (resolved.storeId > 0 && selectedLentaAddress() == address) {
+                        scopes.add("lenta" to resolved.storeId.toString())
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Retry on the next synchronization; do not use another outlet.
+                }
+            }
+        }
+        if (magnitOutlet.isNotBlank()) scopes.add("magnit" to magnitOutlet)
+        return scopes
+    }
     fun observeItems(): Flow<List<ShoppingItem>> = dao.observeItems()
     fun observeCustomProducts(): Flow<List<CustomProduct>> = dao.observeCustomProducts()
     fun observeStores(): Flow<List<ShoppingStore>> = combine(dao.observeStores(), dao.observeStoreProducts(), ::standardStoreDirectory)
@@ -803,7 +829,7 @@ class ShoppingRepository(
                 address.isNotBlank() && it.address == address && it.channel == "locc"
             }
             // UI supplies the selected store's price, including an explicit unknown price.
-            val effectivePrice = priceOverride ?: if (storeName == null) latestStorePrice("lenta:${product.id}", storeId) else null
+            val effectivePrice = priceOverride ?: latestStorePrice("lenta:${product.id}", storeId)
             val offer = current.takeIf { storeId == lentaStoreId() && (storeName == null || effectivePrice != null) }
             attachBoughtProductToStore(storeId, "lenta:${product.id}", now)
             val planned = findActiveIdentity("lenta:${product.id}")
