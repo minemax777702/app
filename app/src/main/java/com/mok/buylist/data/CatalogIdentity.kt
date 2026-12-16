@@ -154,7 +154,7 @@ internal fun receiptAwareCatalogIdentities(
     fun signature(name: String, weighted: Boolean?): String? {
         if (weighted == true) return "weight:" + receiptCatalogName(name, true).split(" ").sorted().joinToString(" ")
         val normalized = packagedName(name) ?: return null
-        val tokens = normalized.replace(Regex("""\bв ассортименте$"""), "").trim()
+        val tokens = normalized.removeSuffix(" в ассортименте").trim()
             .split(Regex("""\s+""")).map { token ->
                 when {
                     token.endsWith("ые") && token.length > 5 -> token.dropLast(2) + "ый"
