@@ -1788,6 +1788,11 @@ internal class SupabaseCloud(private val context: Context, parentScope: Coroutin
         // Every list reads the same durable observations. Apply local Lenta
         // display quotes once, without another copy or history compaction.
         repository.applyOutletPrices(confirmed, latest, address)
+        var filled = false
+        for (cache in active) {
+            if (authenticated(uid) && cache.job.isActive && cache.repository.refreshSharedListPrices()) filled = true
+        }
+        if (filled) signal()
         if (pending.size >= 200 && confirmed.isNotEmpty() && confirmed.size == pending.size) signal()
     }
 

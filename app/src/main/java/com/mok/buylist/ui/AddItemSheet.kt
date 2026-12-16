@@ -115,7 +115,9 @@ internal fun AddItemSheet(
     DisposableEffect(Unit) { onDispose { onQueryChange("") } }
 
     suspend fun saveLenta(product: LentaProduct, scannedBarcode: String?) {
-        lenta.save(product, scannedBarcode)
+        val saved = lenta.savedProduct(product.id)
+        if (saved == null || product.fetchedAt > saved.fetchedAt || !scannedBarcode.isNullOrBlank())
+            lenta.savePrepared(product, scannedBarcode)
     }
 
     ProductPickerSheet(onDismiss = onDismiss, title = stringResource(R.string.add_title)) { dismissKeyboard ->
