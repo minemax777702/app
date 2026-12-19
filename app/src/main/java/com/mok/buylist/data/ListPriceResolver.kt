@@ -29,12 +29,18 @@ internal class ListPriceResolver(
         if (store != lentaStoreId() && shop == null) return null
         val products = catalog.productsByKey[key].orEmpty()
         val custom = catalog.customByKey[key].orEmpty()
-        val units = (products.mapNotNull { it.isWeighted } + custom.map { it.isWeighted } +
-            listOfNotNull(expectedWeighted)).distinct()
-        if (units.size > 1) return null
-        val weighted = units.singleOrNull()
+        var weighted = expectedWeighted
+        for (product in products) {
+            val value = product.isWeighted ?: continue
+            if (weighted != null && weighted != value) return null
+            weighted = value
+        }
+        for (product in custom) {
+            if (weighted != null && weighted != product.isWeighted) return null
+            weighted = product.isWeighted
+        }
         val links = catalog.memberships[key to store].orEmpty()
-        val saved = savedStoreQuote(links.filter { it.priceKopecks != null }
+        val saved = savedStoreQuote(links.asSequence().filter { it.priceKopecks != null }
             .maxWithOrNull(compareBy<StoreProduct> { it.updatedAt }.thenBy { it.productKey }))
         val magnit = shop?.nameKey == nameKeyOf(MAGNIT_STORE_NAME)
         val branch = when {
