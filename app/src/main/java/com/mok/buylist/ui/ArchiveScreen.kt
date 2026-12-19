@@ -106,14 +106,14 @@ fun ArchiveScreen(
     var details by remember { mutableStateOf<Pair<ArchivedList, Int>?>(null) }
     var selectedProduct by rememberSaveable { mutableStateOf<String?>(null) }
     var skippedForRepeat by rememberSaveable(expandedId) { mutableStateOf(arrayListOf<Int>()) }
-    val allArchive by viewModel.archive.collectAsStateWithLifecycle()
+    val allArchive = if (editUid != null || receiptUid != null)
+        viewModel.archive.collectAsStateWithLifecycle().value else archive
     val stores by viewModel.stores.collectAsStateWithLifecycle()
-    val bought by viewModel.bought.collectAsStateWithLifecycle()
     val needsNames = expandedId != null || editUid != null || details != null
-    val products by viewModel.lenta.products.collectAsStateWithLifecycle()
-    val customProducts by viewModel.customProducts.collectAsStateWithLifecycle()
-    val redirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
-    val identities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
+    val products = if (needsNames) viewModel.lenta.products.collectAsStateWithLifecycle().value else emptyList()
+    val customProducts = if (needsNames) viewModel.customProducts.collectAsStateWithLifecycle().value else emptyList()
+    val redirects = if (needsNames) viewModel.catalogRedirects.collectAsStateWithLifecycle().value else emptyMap()
+    val identities = if (needsNames) viewModel.catalogIdentities.collectAsStateWithLifecycle().value else emptyMap()
     val namesCalculation = catalogComputation(emptyMap<String, String>(), products, customProducts,
         identities, redirects, needsNames, resetKey = viewModel) {
         if (!needsNames) emptyMap() else com.mok.buylist.data.catalogDisplayNames(products, customProducts, identities, redirects)
@@ -148,7 +148,7 @@ fun ArchiveScreen(
         return
     }
     if (selectedProduct != null) {
-        ProductDetailsScreen(selectedProduct!!, catalogComputation(emptyList<ExpensePurchase>(), allArchive, bought) { expensePurchases(allArchive, bought) }.value,
+        ProductDetailsScreen(selectedProduct!!, viewModel.purchaseHistory.collectAsStateWithLifecycle(initialValue = emptyList()).value,
             users, viewModel, onBack = { selectedProduct = null }, navigation = navigation)
         return
     }
@@ -438,7 +438,9 @@ private fun ArchiveProductDetails(list: ArchivedList, index: Int, userNames: Map
     val p = LocalPalette.current
     val event = remember(list, index) { decodePurchaseEvent(list.events[index]) }
     val products by LocalContext.current.lentaCatalog.products.collectAsStateWithLifecycle()
-    val image = products.firstOrNull { it.id == event?.productId }?.image.orEmpty()
+    val image = remember(products, event?.productId) {
+        products.firstOrNull { it.id == event?.productId }?.image.orEmpty()
+    }
     val price = event?.unitPrice
     val total = price?.let { if (event.weightGrams != null) com.mok.buylist.data.priceForWeight(it, event.weightGrams)
         else runCatching { Math.multiplyExact(it, event.quantity.toLong()) }.getOrNull() }
