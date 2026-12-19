@@ -117,9 +117,13 @@ class ShoppingViewModel internal constructor(application: Application, private v
         }.stateIn(viewModelScope, SharingStarted.Eagerly, (journal.entries.value + account.entries.value).sortedByDescending { it.at })
     } ?: journal.entries
     private val plannedPrefs = application.getSharedPreferences("planned_shopping_stores" + workspaceNamespace, android.content.Context.MODE_PRIVATE)
-    internal val plannedStores = repository.observeAllItems().map { items ->
-        items.filter { it.plannedStoreId.isNotBlank() }.associate { it.id to it.plannedStoreId }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    private val sharedListItems = repository.observeAllItems()
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+    internal val plannedStores = sharedListItems.map { items ->
+        items.asSequence().filter { it.plannedStoreId.isNotBlank() }.associate { it.id to it.plannedStoreId }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     internal data class ProductStoreRequest(val name: String, val prices: List<ProductShopPrice>, val add: (String?) -> Unit)
     internal val customStoreRequest = MutableStateFlow<ProductStoreRequest?>(null)
 
@@ -209,7 +213,7 @@ class ShoppingViewModel internal constructor(application: Application, private v
     private val priceInputs = combine(catalogIdentityInputs, lenta.address, magnitOffers) { input, address, offers ->
         Triple(input.first, address, input.second) to offers
     }
-    private val purchaseHistory = combine(archive, bought) { history, purchased ->
+    internal val purchaseHistory = combine(archive, bought) { history, purchased ->
         expensePurchases(history, purchased)
     }.flowOn(Dispatchers.Default).shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
 
@@ -222,13 +226,13 @@ class ShoppingViewModel internal constructor(application: Application, private v
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     // Re-evaluate undo availability on journal, item, tombstone or catalog identity changes.
     internal val availableUndoIds: StateFlow<Set<String>> =
-        combine(actions, repository.observeAllItems(), repository.observeUndoTombstones(), priceInputs) { entries, _, _, _ ->
+        combine(actions, sharedListItems, repository.observeUndoTombstones(), priceInputs) { entries, _, _, _ ->
             undoableRecentActions(entries).filter { action ->
                 repository.canUndoListAction(action.before, action.after, action.removedAt)
             }.mapTo(HashSet<String>()) { it.id }.toSet()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptySet())
 
-    internal val totals: StateFlow<ShoppingTotals> = combine(repository.observeAllItems(), shoppingPrices.filterNotNull()) { items, index ->
+    internal val totals: StateFlow<ShoppingTotals> = combine(sharedListItems, shoppingPrices.filterNotNull()) { items, index ->
         val aliases = index.aliases
         val customByKey = index.customByKey
         val lines = items.map { item ->
