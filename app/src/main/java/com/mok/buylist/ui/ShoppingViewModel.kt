@@ -197,11 +197,35 @@ class ShoppingViewModel internal constructor(application: Application, private v
 
     internal val catalogRedirects = repository.observeCatalogRedirects()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    private class IdentityMemo {
+        private var previous: List<Any?>? = null
+        private var aliases = emptyMap<String, String>()
+
+        fun resolve(inputs: List<Any?>, build: () -> Map<String, String>): Map<String, String> {
+            if (previous != inputs) {
+                aliases = build()
+                previous = inputs
+            }
+            return aliases
+        }
+    }
+
+    // Only the single upstream collector of shareIn accesses this cache.
+    private val identityMemo = IdentityMemo()
     private val catalogIdentityInputs = combine(
         combine(lenta.products, customProducts, customBarcodes, lenta.barcodeRows, catalogRedirects) { products, custom, customCodes, lentaCodes, redirects ->
-            { links: List<com.mok.buylist.data.StoreProduct>, shops: List<ShoppingStore> ->
-                products to com.mok.buylist.data.receiptAwareCatalogIdentities(products, custom, lentaCodes, customCodes, redirects, links, shops)
+            val signature = products.map { listOf(it.id, it.name, it.ean, it.isWeighted, it.pack) }
+            val ownSignature = custom.map {
+                listOf(it.id, it.name, it.barcode, it.isWeighted, it.deleted, it.estimatedPriceKopecks != null)
             }
+            val project = { links: List<com.mok.buylist.data.StoreProduct>, shops: List<ShoppingStore> ->
+                val memberships = links.map { listOf(it.storeId, it.productKey, it.deleted, it.priceKopecks != null) }
+                val inputs = listOf(signature, ownSignature, lentaCodes, customCodes, redirects, memberships, shops)
+                products to identityMemo.resolve(inputs) {
+                    com.mok.buylist.data.receiptAwareCatalogIdentities(products, custom, lentaCodes, customCodes, redirects, links, shops)
+                }
+            }
+            project
         }, storeProducts, stores
     ) { project, links, shops -> project(links, shops) }
         .flowOn(Dispatchers.Default)
