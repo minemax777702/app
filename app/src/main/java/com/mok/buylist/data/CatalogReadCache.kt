@@ -9,6 +9,12 @@ import com.mok.buylist.sync.TombKind
 internal class CatalogReadCache(private val db: AppDatabase, private val dao: ShoppingDao) {
     private val sources = listOf("lenta_products", "custom_products", "product_barcodes",
         "custom_product_barcodes", "stores", "store_products", "tombstones")
+    private val identityFields = mapOf(
+        "lenta_products" to listOf("id", "name", "ean", "isWeighted", "pack"),
+        "custom_products" to listOf("id", "name", "barcode", "isWeighted", "deleted"),
+        "store_products" to listOf("storeId", "productKey", "deleted")
+    )
+
     private data class Revision(val external: Long, val versions: Map<String, String>)
     private var cached: Pair<Revision, CatalogReadModel>? = null
 
@@ -28,7 +34,8 @@ internal class CatalogReadCache(private val db: AppDatabase, private val dao: Sh
                 TombKind.fromCode(row.kind)?.let { SyncTomb(it, row.target, row.deletedAt) }
             }),
             retained("store_products")?.links ?: dao.getStoreProducts(),
-            retained("stores")?.stores ?: dao.getStores()
+            retained("stores")?.stores ?: dao.getStores(),
+            retained("identity")?.aliases
         )
         cached = token to model
         model
@@ -41,9 +48,28 @@ internal class CatalogReadCache(private val db: AppDatabase, private val dao: Sh
             .use { it.moveToFirst() }
         if (!installed) {
             sql.execSQL("CREATE TEMP TABLE buylist_source_versions (source TEXT PRIMARY KEY, token TEXT NOT NULL)")
+            sql.execSQL("INSERT INTO buylist_source_versions VALUES('identity',hex(randomblob(16)))")
             for (table in sources) {
+                val columns = mutableSetOf<String>()
+                sql.query("PRAGMA table_info($table)").use {
+                    while (it.moveToNext()) columns.add(it.getString(1))
+                }
+                val fields = identityFields[table]
+                val price = when (table) {
+                    "custom_products" -> "estimatedPriceKopecks"
+                    "store_products" -> "priceKopecks"
+                    else -> null
+                }
+                val condition = if (fields == null || !columns.containsAll(fields) ||
+                    (price != null && price !in columns)) "1" else buildList<String> {
+                    for (field in fields) add("OLD.[$field] IS NOT NEW.[$field]")
+                    if (price != null) add("(OLD.[$price] IS NULL) != (NEW.[$price] IS NULL)")
+                }.joinToString(" OR ")
                 sql.execSQL("INSERT INTO buylist_source_versions VALUES('$table',hex(randomblob(16)))")
                 for (operation in listOf("INSERT", "DELETE", "UPDATE")) {
+                    val guard = if (operation == "UPDATE") " WHEN $condition" else ""
+                    sql.execSQL("CREATE TEMP TRIGGER buylist_identity_${table}_$operation AFTER $operation ON main.$table$guard " +
+                        "BEGIN UPDATE buylist_source_versions SET token=hex(randomblob(16)) WHERE source='identity'; END")
                     sql.execSQL("CREATE TEMP TRIGGER buylist_source_${table}_$operation AFTER $operation ON main.$table " +
                         "BEGIN UPDATE buylist_source_versions SET token=hex(randomblob(16)) WHERE source='$table'; END")
                 }
@@ -66,6 +92,7 @@ internal class CatalogReadModel(
     val redirects: Map<String, String>,
     val links: List<StoreProduct>,
     val stores: List<ShoppingStore>,
+    retainedAliases: Map<String, String>? = null,
 ) {
     val activeCustom by lazy { custom.filterNot { it.deleted } }
     val byNormalizedName by lazy { activeCustom.groupBy { nameKeyOf(it.name) } }
@@ -73,7 +100,7 @@ internal class CatalogReadModel(
         sharedCatalogIdentities(products, activeCustom, lentaCodes, customCodes, redirects)
     }
     val receiptCodes by lazy { CatalogBarcodeIndex(activeCustom, products, customCodes, lentaCodes) }
-    val aliases = receiptAwareCatalogIdentities(products, custom, lentaCodes, customCodes,
+    val aliases = retainedAliases ?: receiptAwareCatalogIdentities(products, custom, lentaCodes, customCodes,
         redirects, links, standardStoreDirectory(stores, links))
     fun canonical(key: String) = aliases[key] ?: key
     fun store(id: String) = redirects["store:$id"]?.removePrefix("store:") ?: id
