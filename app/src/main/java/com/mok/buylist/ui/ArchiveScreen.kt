@@ -109,13 +109,14 @@ fun ArchiveScreen(
     val allArchive by viewModel.archive.collectAsStateWithLifecycle()
     val stores by viewModel.stores.collectAsStateWithLifecycle()
     val bought by viewModel.bought.collectAsStateWithLifecycle()
+    val needsNames = expandedId != null || editUid != null || details != null
     val products by viewModel.lenta.products.collectAsStateWithLifecycle()
     val customProducts by viewModel.customProducts.collectAsStateWithLifecycle()
     val redirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     val identities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
     val namesCalculation = catalogComputation(emptyMap<String, String>(), products, customProducts,
-        identities, redirects, resetKey = viewModel) {
-        com.mok.buylist.data.catalogDisplayNames(products, customProducts, identities, redirects)
+        identities, redirects, needsNames, resetKey = viewModel) {
+        if (!needsNames) emptyMap() else com.mok.buylist.data.catalogDisplayNames(products, customProducts, identities, redirects)
     }
     val names by namesCalculation
     val expanded = remember(archive, expandedId) { archive.firstOrNull { it.id == expandedId } }
@@ -132,12 +133,16 @@ fun ArchiveScreen(
         })
         return
     }
-    val editArchive = allArchive.firstOrNull { it.uid == editUid } ?: archive.firstOrNull { it.uid == editUid }
+    val editArchive = remember(editUid, allArchive, archive) {
+        editUid?.let { uid -> allArchive.firstOrNull { it.uid == uid } ?: archive.firstOrNull { it.uid == uid } }
+    }
     if (editArchive != null) {
         ArchiveEditScreen(editArchive, viewModel, onBack = { editUid = null; expandedId = editArchive.id }, initialMissingBarcodes = editMissingBarcodes, catalogNames = names)
         return
     }
-    val receiptArchive = allArchive.firstOrNull { it.uid == receiptUid } ?: archive.firstOrNull { it.uid == receiptUid }
+    val receiptArchive = remember(receiptUid, allArchive, archive) {
+        receiptUid?.let { uid -> allArchive.firstOrNull { it.uid == uid } ?: archive.firstOrNull { it.uid == uid } }
+    }
     if (receiptArchive != null) {
         ReceiptReviewScreen(receiptArchive, viewModel, onBack = { receiptUid = null })
         return
@@ -148,7 +153,7 @@ fun ArchiveScreen(
         return
     }
     details?.let { (list, index) ->
-        ArchiveProductDetails(com.mok.buylist.data.archiveWithCatalogNames(list, names), index, userNames, meId, multiUser, stores,
+        ArchiveProductDetails(remember(list, names) { com.mok.buylist.data.archiveWithCatalogNames(list, names) }, index, userNames, meId, multiUser, stores,
             onProduct = { id -> selectedProduct = identities[id] ?: id },
             onDismiss = { details = null }, navigation = navigation)
         return
