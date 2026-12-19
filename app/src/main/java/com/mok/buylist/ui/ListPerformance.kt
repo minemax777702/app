@@ -12,8 +12,8 @@ internal object ListPerformance {
 
     suspend fun <T> measure(operation: String, action: suspend () -> T): T {
         val tracing = Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()
-        val cookie = sequence.incrementAndGet()
-        val name = "BuyList.$operation"
+        val cookie = if (tracing) sequence.incrementAndGet() else 0
+        val name = if (tracing) "BuyList.$operation" else ""
         if (Build.VERSION.SDK_INT >= 29 && tracing) Trace.beginAsyncSection(name, cookie)
         val start = System.nanoTime()
         try {
