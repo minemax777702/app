@@ -84,4 +84,19 @@ class ListPriceResolverTest {
         assertNull(resolver.resolve(key, "deleted"))
         assertNull(resolver.resolve(key, shop.id, expectedWeighted = true))
     }
+
+    @Test
+    fun receiptIndexesAreScopedToOneSnapshot() {
+        val first = model()
+        org.junit.Assert.assertSame(first.receiptCodes, first.receiptCodes)
+        org.junit.Assert.assertSame(first.receiptAliases, first.receiptAliases)
+        org.junit.Assert.assertSame(first.byNormalizedName, first.byNormalizedName)
+        val next = CatalogReadModel(emptyList(), listOf(item.copy(name = "Кефир"),
+            item.copy(id = "removed", deleted = true)), emptyList(), emptyList(),
+            emptyMap(), emptyList(), emptyList())
+        assertNull(next.byNormalizedName[nameKeyOf(item.name)])
+        assertEquals(item.id, next.byNormalizedName[nameKeyOf("Кефир")]?.single()?.id)
+        assertEquals(item, first.byNormalizedName[nameKeyOf(item.name)]?.single())
+        org.junit.Assert.assertNotSame(first.receiptCodes, next.receiptCodes)
+    }
 }
