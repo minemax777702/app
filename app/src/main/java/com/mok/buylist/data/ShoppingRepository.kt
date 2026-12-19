@@ -328,8 +328,7 @@ class ShoppingRepository(
         if (weighted != remote.isWeighted) return@withTransaction "Единица измерения товара изменилась"
         if (remote.priceKopecks == null) return@withTransaction "Цена Магнита недоступна"
         val stores = dao.getStores().filter { !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
-        val aliases = sharedCatalogIdentities(dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
-            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), redirects)
+        val aliases = catalogCache.read().aliases
         val canonical = aliases[key] ?: key
         val linkedStores = dao.getStoreProducts().filter { !it.deleted && (aliases[it.productKey] ?: it.productKey) == canonical }
             .mapTo(HashSet()) { it.storeId }
@@ -369,8 +368,7 @@ class ShoppingRepository(
                 productKey.removePrefix("lenta:").toLongOrNull()?.let { dao.findLentaProduct(it) } != null
             } else false
             if (!valid) return@withTransaction "Товар не найден"
-            val aliases = sharedCatalogIdentities(dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
-                dao.getProductBarcodes(), dao.getCustomProductBarcodes(), currentCatalogRedirects())
+            val aliases = catalogCache.read().aliases
             val canonical = aliases[productKey] ?: productKey
             val matching = dao.getStoreProducts().filter { it.storeId == storeId &&
                 (aliases[it.productKey] ?: it.productKey) == canonical }
@@ -398,9 +396,8 @@ class ShoppingRepository(
         val targetProduct = redirects[productKey] ?: productKey
         if (targetStore != lentaStoreId() && dao.getStores().none { it.id == targetStore && !it.deleted }) return
         if (targetProduct.startsWith("custom:") &&
-            dao.getCustomProducts().none { customKey(it.id) == targetProduct && !it.deleted }) return
-        val identities = sharedCatalogIdentities(dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
-            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), redirects)
+            dao.customById(targetProduct.removePrefix("custom:"))?.deleted != false) return
+        val identities = catalogCache.read().aliases
         val canonical = identities[targetProduct] ?: targetProduct
         val matching = dao.getStoreProducts().filter {
             it.storeId == targetStore && (identities[it.productKey] ?: it.productKey) == canonical
@@ -413,8 +410,7 @@ class ShoppingRepository(
 
     suspend fun removeStoreProduct(storeId: String, productKey: String): String? = db.withTransaction {
         if (storeId == lentaStoreId() && productKey.startsWith("lenta:")) return@withTransaction "Для товара каталога сбросьте ручную цену"
-        val aliases = sharedCatalogIdentities(dao.getLentaProducts().map { it.toProduct() }, dao.getCustomProducts(),
-            dao.getProductBarcodes(), dao.getCustomProductBarcodes(), currentCatalogRedirects())
+        val aliases = catalogCache.read().aliases
         val canonical = aliases[productKey] ?: productKey
         if (storeId == lentaStoreId() && canonical.startsWith("lenta:"))
             return@withTransaction "Для товара каталога сбросьте ручную цену"
@@ -1018,7 +1014,7 @@ class ShoppingRepository(
             if (dao.findByKey(targetKey) != null)
                 return@withTransaction "Этот вариант уже куплен в текущем походе"
             val custom = if (targetKey.startsWith("custom:"))
-                dao.getCustomProducts().firstOrNull { customKey(it.id) == targetKey && !it.deleted } else null
+                dao.customById(targetKey.removePrefix("custom:"))?.takeUnless { it.deleted } else null
             val lenta = targetKey.removePrefix("lenta:").toLongOrNull()?.takeIf { targetKey.startsWith("lenta:") }
                 ?.let { dao.findLentaProduct(it) }
             val name = custom?.name ?: lenta?.name ?: return@withTransaction "Вариант больше недоступен"
