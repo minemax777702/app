@@ -736,7 +736,11 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
             archive = archive,
             bought = bought,
             prices = shopPricesByKey[selected.item.id].orEmpty(),
-            lentaCodes = lentaBarcodes.filter { it.productId == selected.item.productId && !it.deleted }.map { it.code },
+            lentaCodes = remember(lentaBarcodes, selected.item.productId) {
+                lentaBarcodes.mapNotNull { barcode ->
+                    barcode.code.takeIf { !barcode.deleted && barcode.productId == selected.item.productId }
+                }
+            },
             onReplace = if (!selected.item.deleted && alternatives != null) ({
                 replacementItem = selected.item
                 detailsRow = null
