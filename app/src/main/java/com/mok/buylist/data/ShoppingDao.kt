@@ -305,6 +305,15 @@ interface RoomShoppingDao {
     @Query("SELECT * FROM lenta_products")
     suspend fun getLentaProducts(): List<StoredLentaProduct>
 
+    @Query("SELECT * FROM lenta_products WHERE id IN (:ids)")
+    suspend fun lentaByIds(ids: List<Long>): List<StoredLentaProduct>
+
+    @Query("SELECT DISTINCT storeId FROM lenta_products WHERE address = :address AND channel = 'locc' AND storeId > 0")
+    suspend fun lentaOutletIds(address: String): List<Long>
+
+    @Query("SELECT * FROM lenta_products ORDER BY id LIMIT 1")
+    suspend fun firstLentaForOutlet(): StoredLentaProduct?
+
     @Query("SELECT * FROM lenta_products WHERE id = :id LIMIT 1")
     suspend fun findLentaProduct(id: Long): StoredLentaProduct?
 
@@ -695,6 +704,9 @@ class ShoppingDao internal constructor(private val raw: RoomShoppingDao, private
 
     fun observeLentaProducts(): Flow<List<StoredLentaProduct>> = raw.observeLentaProducts()
 
+    suspend fun lentaByIds(ids: List<Long>) = raw.lentaByIds(ids)
+    suspend fun lentaOutletIds(address: String) = raw.lentaOutletIds(address)
+    suspend fun firstLentaForOutlet() = raw.firstLentaForOutlet()
     suspend fun getLentaProducts(): List<StoredLentaProduct> = raw.getLentaProducts()
 
     suspend fun findLentaProduct(id: Long): StoredLentaProduct? = raw.findLentaProduct(id)
