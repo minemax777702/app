@@ -1229,7 +1229,7 @@ class ShoppingRepository(
     }
 
     internal suspend fun receiptProviderChainForProduct(expected: CustomProduct): String? = db.withTransaction {
-        val product = dao.getCustomProducts().singleOrNull { it.id == expected.id && !it.deleted }
+        val product = dao.customById(expected.id)?.takeUnless { it.deleted }
             ?: return@withTransaction null
         val redirects = currentCatalogRedirects()
         if (product != expected || customKey(product.id) in redirects || customKey(product.id) in redirects.values)
@@ -1345,7 +1345,6 @@ class ShoppingRepository(
         val normalized = receiptCatalogName(name, weighted)
         val id = UUID.nameUUIDFromBytes(("store-item:v1:" + storeId + ":" + weighted + ":" +
             normalized + ":" + code).toByteArray(Charsets.UTF_8)).toString()
-        val own = dao.getCustomProducts()
         val redirects = currentCatalogRedirects()
         val target = redirects[customKey(id)]
         if (target != null) {
@@ -1354,7 +1353,7 @@ class ShoppingRepository(
             return if (target.startsWith("lenta:")) target.removePrefix("lenta:").toLong() to ""
                 else null to target.removePrefix("custom:")
         }
-        val existing = own.firstOrNull { it.id == id }
+        val existing = dao.customById(id)
         if (existing != null && !existing.deleted) return null to id
         val now = com.mok.buylist.sync.MutationClock.next()
         dao.upsertCustomProduct(CustomProduct(id = id, name = name, barcode = code,
@@ -1366,7 +1365,7 @@ class ShoppingRepository(
     /** The fiscal spelling remains in StoredReceipt; purchases use the selected card. */
     private suspend fun receiptPurchaseCatalogName(productId: Long?, customId: String, fallback: String): String {
         val title = if (productId != null) dao.findLentaProduct(productId)?.name
-            else dao.getCustomProducts().firstOrNull { it.id == customId && !it.deleted }?.name
+            else dao.customById(customId)?.takeUnless { it.deleted }?.name
         return normalizeName(title.orEmpty()).ifBlank { normalizeName(fallback) }
     }
 
