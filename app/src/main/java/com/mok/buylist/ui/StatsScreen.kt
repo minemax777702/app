@@ -90,6 +90,7 @@ fun StatsScreen(
     }
     val catalog = LocalContext.current.lentaCatalog
     val lentaProducts by catalog.products.collectAsStateWithLifecycle()
+    val images = remember(lentaProducts) { lentaProducts.associate { "lenta:${it.id}" to it.image } }
     val barcodeRows by catalog.barcodeRows.collectAsStateWithLifecycle()
     val customProducts by viewModel.customProducts.collectAsStateWithLifecycle()
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
@@ -159,7 +160,7 @@ fun StatsScreen(
     if (showHistory) {
         BackHandler { showHistory = false }
         ProductHistoryScreen(historyPurchases, onProductClick = ::openProductOrFamily, onBack = { showHistory = false },
-            navigation = navigation, images = lentaProducts.associate { "lenta:${it.id}" to it.image }, redirects = catalogRedirects, familyIndex = familyIndex)
+            navigation = navigation, images = images, redirects = catalogRedirects, familyIndex = familyIndex)
         return
     }
 

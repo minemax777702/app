@@ -111,18 +111,18 @@ fun ArchiveScreen(
     val bought by viewModel.bought.collectAsStateWithLifecycle()
     val products by viewModel.lenta.products.collectAsStateWithLifecycle()
     val customProducts by viewModel.customProducts.collectAsStateWithLifecycle()
-    val codes by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
-    val customCodes by viewModel.customBarcodes.collectAsStateWithLifecycle()
-    val links by viewModel.storeProducts.collectAsStateWithLifecycle()
     val redirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     val identities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
-    val names = remember(products, customProducts, identities, redirects) {
+    val namesCalculation = catalogComputation(emptyMap<String, String>(), products, customProducts,
+        identities, redirects, resetKey = viewModel) {
         com.mok.buylist.data.catalogDisplayNames(products, customProducts, identities, redirects)
     }
-    val displayArchiveCalculation = catalogComputation(emptyList<com.mok.buylist.data.ArchivedList>(), archive, names) {
-        archive.map { com.mok.buylist.data.archiveWithCatalogNames(it, names) }
+    val names by namesCalculation
+    val expanded = remember(archive, expandedId) { archive.firstOrNull { it.id == expandedId } }
+    val expandedList by catalogComputation(null as ArchivedList?, expanded, names, resetKey = expandedId,
+        ready = namesCalculation.isReady) {
+        expanded?.let { com.mok.buylist.data.archiveWithCatalogNames(it, names) }
     }
-    val displayArchive by displayArchiveCalculation
     val now = remember { System.currentTimeMillis() }
     val userNames = remember(users) { users.associate { it.id to it.name } }
     val multiUser = users.size > 1
@@ -155,7 +155,7 @@ fun ArchiveScreen(
     }
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(p.background)) {
-        val count = tripCountLabel(archive.distinctBy { it.uid }.size)
+        val count = tripCountLabel(remember(archive) { archive.distinctBy { it.uid }.size })
         if (initiallyExpandedId != null) {
             SubScreenHeader(stringResource(R.string.archive_title), onBack)
         } else {
@@ -171,9 +171,7 @@ fun ArchiveScreen(
         receiptImportWarning?.let {
             Text("Архив создан, но чек не прикреплён: $it", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = p.error, style = UiTextStyles.caption)
         }
-        if (!displayArchiveCalculation.isReady) {
-            FreshCutLoading("Загружаем архив…", Modifier.weight(1f))
-        } else if (displayArchive.isEmpty()) {
+        if (archive.isEmpty()) {
             EmptyArchive(Modifier.weight(1f))
         } else {
             LazyColumn(
@@ -187,7 +185,9 @@ fun ArchiveScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                itemsIndexed(displayArchive, key = { _, list -> list.id }) { index, list ->
+                itemsIndexed(archive, key = { _, list -> list.id }) { index, original ->
+                    val list = expandedList?.takeIf { original.id == expandedId && it.id == original.id &&
+                        it.purchaseEvents == original.purchaseEvents && it.uid == original.uid } ?: original
                     ArchiveCard(
                         list = list,
                         now = now,
@@ -197,10 +197,14 @@ fun ArchiveScreen(
                         skipped = if (expandedId == list.id) skippedForRepeat.toSet() else emptySet(),
                         onSelectionChange = { skippedForRepeat = ArrayList(it) },
                         onRepeat = {
-                            val indices = list.names.indices.filter { it !in skippedForRepeat }
+                            val namesToRepeat = list.names
+                            val counts = list.counts
+                            val events = list.events
+                            val excluded = skippedForRepeat.toHashSet()
+                            val indices = namesToRepeat.indices.filterNot { it in excluded }
                             if (indices.isNotEmpty()) {
-                                onRepeat(indices.map { list.names[it] },
-                                    indices.map { list.counts[it] }, indices.map { list.events[it] })
+                                onRepeat(indices.map { namesToRepeat[it] },
+                                    indices.map { counts[it] }, indices.map { events[it] })
                             }
                         },
                         onDelete = { pendingDelete = list },
@@ -294,9 +298,11 @@ private fun ArchiveCard(
     modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
-    val names = list.names
+    val names = remember(list) { list.names }
     val chosen = names.indices.count { it !in skipped }
-    val storeNames = list.events.mapNotNull { purchaseStoreName(decodePurchaseEvent(it), stores) }.distinct()
+    val storeNames = remember(list, stores) {
+        list.events.mapNotNull { purchaseStoreName(decodePurchaseEvent(it), stores) }.distinct()
+    }
     val youLabel = stringResource(R.string.archive_buyer_you)
     fun buyerLabel(id: String): String = when {
         id.isEmpty() -> ""
@@ -317,7 +323,7 @@ private fun ArchiveCard(
         formatArchiveDate(list.completedAt, now, ZoneId.systemDefault(), today, yesterday, locale)
     }
     val arrow = animateFloatAsState(if (expanded) 180f else 0f, Motion.smooth(), label = "archive-arrow")
-    val spent = com.mok.buylist.data.archivedPurchaseTotal(list)
+    val spent = remember(list) { com.mok.buylist.data.archivedPurchaseTotal(list) }
     val amount = if (spent.known > 0) formatAmount(spent) else "—"
     Column(modifier.fillMaxWidth().animateContentSize(Motion.smooth())) {
         if (!featured && !expanded) {

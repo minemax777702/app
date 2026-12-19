@@ -2,6 +2,7 @@ package com.mok.buylist
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mok.buylist.data.AppDatabase
@@ -76,6 +77,67 @@ class SyncRepositoryTest {
     )
 
     private fun tick() = Thread.sleep(5)
+
+    @Test
+    fun catalogSnapshotTracksCommitsAndRollbacks() = runBlocking {
+        val dao = dbA.shoppingDao()
+        val cache = com.mok.buylist.data.CatalogReadCache(dbA, dao)
+        val before = cache.read()
+        assertTrue(before === cache.read())
+        val product = com.mok.buylist.data.CustomProduct("one", "Хлеб", updatedAt = 10L)
+        val failed = runCatching {
+            dbA.withTransaction {
+                dao.upsertCustomProduct(product)
+                assertEquals("Хлеб", cache.read().custom.single().name)
+                error("Откат тестовой записи")
+            }
+        }
+        assertEquals("Откат тестовой записи", failed.exceptionOrNull()?.message)
+        assertTrue(cache.read().custom.isEmpty())
+        dao.upsertCustomProduct(product.copy(name = "Молоко"))
+        val after = cache.read()
+        assertEquals("Молоко", after.custom.single().name)
+        dao.insertItem(com.mok.buylist.data.ShoppingItem(name = "Молоко"))
+        assertTrue(after === cache.read())
+    }
+
+    @Test
+    fun repeatBatchRetainsStoreWeightAndPriceAcrossPhones() = runBlocking {
+        val dao = dbA.shoppingDao()
+        val shop = java.util.UUID.randomUUID().toString()
+        dao.upsertStore(com.mok.buylist.data.ShoppingStore(shop, "Рынок", updatedAt = 10L))
+        val goods = (1..50).map {
+            com.mok.buylist.data.CustomProduct(java.util.UUID.randomUUID().toString(),
+                "Товар $it", updatedAt = 10L, isWeighted = it == 1)
+        }
+        val events = goods.mapIndexed { i, product ->
+            dao.upsertCustomProduct(product)
+            val key = "custom:${product.id}"
+            dao.upsertStoreProduct(com.mok.buylist.data.StoreProduct(shop, key, 1000L + i, 10L))
+            val item = com.mok.buylist.data.ShoppingItem(name = product.name, nameKey = key,
+                customProductId = product.id, quantity = if (i == 0) 1 else 2,
+                weightGrams = if (i == 0) 350 else null)
+            com.mok.buylist.data.purchaseEvent(item, null, 20L, profileA.id, 500L, storeId = shop)
+        }
+        val names = goods.map { it.name }
+        val counts = List(names.size) { 2 }
+        val start = System.nanoTime()
+        val result = a.repeatItems(names, counts, events, refreshShoppingWidget = false)
+        android.util.Log.i("BuyListTiming", "repeat50 ${(System.nanoTime() - start) / 1_000_000L}ms")
+        assertEquals(50, result.added)
+        assertEquals(50, a.repeatItems(names, counts, events, refreshShoppingWidget = false).skipped)
+        sync()
+        val rows = b.getItems().associateBy { it.customProductId }
+        assertEquals(50, rows.size)
+        goods.forEachIndexed { i, product ->
+            val item = rows.getValue(product.id)
+            assertEquals(shop, item.plannedStoreId)
+            assertEquals(shop, item.plannedPriceStoreId)
+            assertEquals(1000L + i, item.plannedPriceKopecks)
+            assertEquals(if (i == 0) 1 else 2, item.quantity)
+            assertEquals(if (i == 0) 350 else null, item.weightGrams)
+        }
+    }
 
     private suspend fun state(repo: ShoppingRepository): Snapshot = SyncMerge.merge(repo.exportSnapshot(), Snapshot())
 

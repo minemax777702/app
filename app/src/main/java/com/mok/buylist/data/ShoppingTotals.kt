@@ -208,10 +208,12 @@ internal fun calculateShoppingTotals(lines: List<PricedLine>): ShoppingTotals {
  * Remaining planned products are an inventory snapshot, not money spent.
  */
 internal fun archivedPurchaseTotal(archive: ArchivedList): PartialAmount {
-    val lines = archive.names.indices.map { index ->
-        val event = decodePurchaseEvent(archive.events[index])
+    val events = archive.events
+    val counts = archive.counts
+    val lines = events.mapIndexed { index, encoded ->
+        val event = decodePurchaseEvent(encoded)
         PricedLine(
-            quantity = event?.quantity ?: archive.counts[index],
+            quantity = event?.quantity ?: counts[index],
             bought = true,
             unitPriceKopecks = event?.unitPrice,
             weightGrams = event?.weightGrams,

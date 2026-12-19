@@ -122,16 +122,23 @@ internal fun receiptAwareCatalogIdentities(
     val magnit = custom.filter { !it.deleted &&
         magnitArticleForProduct(customKey(it.id), redirects) != null &&
         (base[customKey(it.id)] ?: customKey(it.id)) in magnitKeys }
+    val redirectedTargets = redirects.values.toHashSet()
+    val linksByKey = links.groupBy { it.productKey }
+    val codesById = customBarcodes.groupBy { it.productId }
+    val lentaCandidates by lazy(LazyThreadSafetyMode.NONE) {
+        lenta.map { ReceiptCatalogOption("lenta:${it.id}", it.name, it.isWeighted, null, official = true, pack = it.pack) }
+    }
+    val magnitCandidates by lazy(LazyThreadSafetyMode.NONE) {
+        magnit.map { ReceiptCatalogOption(customKey(it.id), it.name, it.isWeighted, null, official = true) }
+    }
     for (product in custom) {
         val key = customKey(product.id)
-        if (base[key] != key || key in redirects || key in redirects.values) continue
-        val chain = receiptProviderChain(product, links, stores, customBarcodes) ?: continue
+        if (base[key] != key || key in redirects || key in redirectedTargets) continue
+        val chain = receiptProviderChain(product, linksByKey[key].orEmpty(), stores, codesById[product.id].orEmpty()) ?: continue
         if (receiptCatalogName(product.name, product.isWeighted).isBlank()) continue
         val candidates = when (chain) {
-            "lenta" -> lenta.map { ReceiptCatalogOption("lenta:${it.id}", it.name, it.isWeighted,
-                null, official = true, pack = it.pack) }
-            "magnit" -> magnit.map { ReceiptCatalogOption(customKey(it.id), it.name, it.isWeighted,
-                null, official = true) }
+            "lenta" -> lentaCandidates
+            "magnit" -> magnitCandidates
             else -> emptyList()
         }
         val line = ReceiptLine(product.name, if (product.isWeighted) 11 else 0,
@@ -202,13 +209,13 @@ internal fun receiptAwareCatalogIdentities(
     val magnitByBucket = magnitSignatures.groupBy { bucket(it.first) }
     for ((signature, product) in magnitSignatures) {
         val key = customKey(product.id)
-        if (result[key] != key || key in redirects || key in redirects.values) continue
+        if (result[key] != key || key in redirects || key in redirectedTargets) continue
         val match = lentaByBucket[bucket(signature)].orEmpty()
             .filter { compatible(signature, it.first) }.singleOrNull() ?: continue
         val target = match.second
         if (magnitByBucket[bucket(signature)].orEmpty().count { compatible(match.first, it.first) } != 1) continue
         val targetKey = "lenta:${target.id}"
-        if (targetKey in redirects || targetKey in redirects.values) continue
+        if (targetKey in redirects || targetKey in redirectedTargets) continue
         if (magnitArticleForProduct(targetKey, redirects) != null) continue
         // Different GTINs may identify the same packaged product. Keep both
         // provider claims, but never absorb a code owned by a third identity.
@@ -237,8 +244,9 @@ internal fun catalogDisplayNames(
 }
 
 internal fun archiveWithCatalogNames(archive: ArchivedList, names: Map<String, String>): ArchivedList {
+    val events = archive.events
     val titles = archive.names.mapIndexed { index, original ->
-        val event = decodePurchaseEvent(archive.events[index])
+        val event = decodePurchaseEvent(events[index])
         val key = event?.customProductId?.takeIf { it.isNotBlank() }?.let(::customKey)
             ?: event?.productId?.let { "lenta:$it" }
         names[key] ?: original

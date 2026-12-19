@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.shareIn
@@ -92,6 +93,22 @@ class ShoppingViewModel internal constructor(application: Application, private v
     internal val lenta = workspace?.catalog ?: app.localCatalog
     private val journal = ActionJournal.get(application, workspaceNamespace)
     private val actionMutex = kotlinx.coroutines.sync.Mutex()
+    private var widgetJob: Job? = null
+
+    private fun scheduleWidget() {
+        widgetJob?.cancel()
+        widgetJob = viewModelScope.launch {
+            delay(150)
+            try {
+                repository.refreshWidget()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.w("ShoppingWidget", "Не удалось обновить виджет", error)
+            }
+        }
+    }
+
     private val receiptLookupMutex = kotlinx.coroutines.sync.Mutex()
     private val accountJournal = workspace?.userId?.let { ActionJournal.get(application, "account-$it") }
     internal val actions = accountJournal?.let { account ->
@@ -192,10 +209,16 @@ class ShoppingViewModel internal constructor(application: Application, private v
     private val priceInputs = combine(catalogIdentityInputs, lenta.address, magnitOffers) { input, address, offers ->
         Triple(input.first, address, input.second) to offers
     }
-    private val addPriceIndex = combine(priceInputs, storeProducts, stores, customProducts,
-        combine(archive, bought) { history, purchased -> expensePurchases(history, purchased) }) { input, links, shops, custom, purchases ->
+    private val purchaseHistory = combine(archive, bought) { history, purchased ->
+        expensePurchases(history, purchased)
+    }.flowOn(Dispatchers.Default).shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+
+    internal val shoppingPrices = combine(priceInputs, storeProducts, stores, customProducts,
+        purchaseHistory) { input, links, shops, custom, purchases ->
         val (catalog, offers) = input
-        ProductShopPriceIndex(shops, links, purchases, catalog.third, catalog.first, catalog.second, offers, custom)
+        ShoppingPriceSnapshot(
+            ProductShopPriceIndex(shops, links, purchases, catalog.third, catalog.first, catalog.second, offers, custom),
+            catalog.third, custom, shops, catalog.second)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     // Re-evaluate undo availability on journal, item, tombstone or catalog identity changes.
     internal val availableUndoIds: StateFlow<Set<String>> =
@@ -205,23 +228,19 @@ class ShoppingViewModel internal constructor(application: Application, private v
             }.mapTo(HashSet<String>()) { it.id }.toSet()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptySet())
 
-    internal val totals: StateFlow<ShoppingTotals> = combine(repository.observeAllItems(), combine(priceInputs, plannedStores, stores) { input, planned, shops -> Triple(input, planned, shops) }, storeProducts, archive, customProducts) { items, inputAndPlan, links, history, custom ->
-        val (input, planned, shops) = inputAndPlan
-        val (catalogInput, offers) = input
-        val (products, address, aliases) = catalogInput
-        val purchases = expensePurchases(history, items.filter { it.deleted })
-        val index = ProductShopPriceIndex(shops, links, purchases, aliases, products, address, offers, custom)
-        val customByKey = custom.associateBy { "custom:${it.id}" }
+    internal val totals: StateFlow<ShoppingTotals> = combine(repository.observeAllItems(), shoppingPrices.filterNotNull()) { items, index ->
+        val aliases = index.aliases
+        val customByKey = index.customByKey
         val lines = items.map { item ->
             val event = if (item.deleted) decodePurchaseEvent(item.purchaseEvent) else null
             val key = if (item.customProductId.isNotBlank()) "custom:${item.customProductId}" else "lenta:${item.productId}"
-            val selected = planned[item.id]?.let { aliases["store:$it"]?.removePrefix("store:") ?: it }
-            val preferred = displayShopPrice(key, index.prices(key, selected), selected)
+            val selected = item.plannedStoreId.takeIf { it.isNotBlank() }?.let {
+                aliases["store:$it"]?.removePrefix("store:") ?: it
+            }
+            val preferred = if (item.deleted) null else displayShopPrice(key, index.forItem(item, key, selected), selected)
             val price = if (item.deleted) event?.unitPrice else
-                preferred?.priceKopecks
-                    ?: item.plannedPriceKopecks?.takeIf { selected == null || selected == item.plannedPriceStoreId }
-                    ?: customByKey[aliases[key] ?: key]?.estimatedPriceKopecks
-                        ?.takeIf { preferred == null && planned[item.id] == null }
+                preferred?.priceKopecks ?: customByKey[aliases[key] ?: key]?.estimatedPriceKopecks
+                    ?.takeIf { preferred == null && selected == null }
             PricedLine(if (item.deleted) event?.quantity ?: item.quantity else item.quantity,
                 item.deleted, price, if (item.deleted) event?.weightGrams else item.weightGrams)
         }
@@ -287,8 +306,7 @@ class ShoppingViewModel internal constructor(application: Application, private v
         if (magnitPriceRefresh.value?.second == "Загрузка" || batchPriceRefresh.value?.running == true) return
         val redirects = catalogRedirects.value
         val target = redirects[productKey] ?: productKey
-        val identities = com.mok.buylist.data.receiptAwareCatalogIdentities(lenta.products.value, customProducts.value,
-            lenta.barcodeRows.value, customBarcodes.value, redirects, storeProducts.value, stores.value)
+        val identities = catalogIdentityInputs.replayCache.lastOrNull()?.second ?: catalogIdentities.value
         val shared = identities[target] ?: target
         val candidates = (listOf(target) + identities.filterValues { it == shared }.keys)
             .map { redirects[it] ?: it }.distinct().filter {
@@ -567,12 +585,14 @@ class ShoppingViewModel internal constructor(application: Application, private v
     fun addProduct(product: com.mok.buylist.data.LentaProduct, onResult: (Boolean) -> Unit) {
         chooseProductStore("lenta:${product.id}", product.name, product) { storeId, price ->
             viewModelScope.launch {
-                val added = actionMutex.withLock {
-                    val saved = lenta.savedProduct(product.id)
-                    if (saved == null || (product.address == lenta.address.value && product.channel == "locc" &&
-                        product.fetchedAt > saved.fetchedAt)) lenta.savePrepared(product)
-                    repository.addProduct(product, plannedStoreId = storeId.orEmpty(),
-                        selectedPriceKopecks = price, refreshShoppingWidget = false)
+                val added = ListPerformance.measure("addLenta") {
+                    actionMutex.withLock {
+                        val saved = lenta.savedProduct(product.id)
+                        if (saved == null || (product.address == lenta.address.value && product.channel == "locc" &&
+                            product.fetchedAt > saved.fetchedAt)) lenta.savePrepared(product)
+                        repository.addProduct(product, plannedStoreId = storeId.orEmpty(),
+                            selectedPriceKopecks = price, refreshShoppingWidget = false)
+                    }
                 }
                 onResult(added)
                 if (added) repository.actionItemByKey("lenta:${product.id}")?.let {
@@ -580,7 +600,7 @@ class ShoppingViewModel internal constructor(application: Application, private v
                 }
                 if (added) {
                     app.cloud.signal()
-                    viewModelScope.launch { repository.refreshWidget() }
+                    scheduleWidget()
                 }
                 if (added && (storeId.isNullOrBlank() || storeId == com.mok.buylist.data.lentaStoreId()) &&
                     lenta.address.value.isNotBlank()) {
@@ -653,21 +673,25 @@ class ShoppingViewModel internal constructor(application: Application, private v
         onResult: (com.mok.buylist.data.MagnitSavedProduct?, Boolean, String?) -> Unit) {
         viewModelScope.launch {
             val result = try {
-                actionMutex.withLock {
-                    val saved = repository.saveMagnitProduct(product)
-                        ?: return@withLock Triple(null, false, "Не удалось сохранить товар Магнита")
-                    app.cloud.signal()
-                    val added = if (!addToList) true else {
-                        val ok = saved.custom?.let { repository.addCustomToList(it, plannedStoreId = saved.storeId) }
-                            ?: saved.lenta?.let { repository.addProduct(it, plannedStoreId = saved.storeId) } ?: false
-                        if (ok) repository.actionItemByKey(saved.key)?.let {
-                            journal.record("Добавлен товар", it.name, after = it)
+                ListPerformance.measure("addMagnit") {
+                    actionMutex.withLock {
+                        val saved = repository.saveMagnitProduct(product)
+                            ?: return@withLock Triple(null, false, "Не удалось сохранить товар Магнита")
+                        app.cloud.signal()
+                        val added = if (!addToList) true else {
+                            val ok = saved.custom?.let { repository.addCustomToList(it, plannedStoreId = saved.storeId,
+                                refreshShoppingWidget = false) }
+                                ?: saved.lenta?.let { repository.addProduct(it, plannedStoreId = saved.storeId,
+                                    refreshShoppingWidget = false) } ?: false
+                            if (ok) repository.actionItemByKey(saved.key)?.let {
+                                journal.record("Добавлен товар", it.name, after = it)
+                            }
+                            ok
                         }
-                        ok
+                        val issue = if (added) null else if (repository.containsActiveProduct(saved.key))
+                            "Товар уже в списке" else "Товар сохранён в каталог, но не добавлен в список"
+                        Triple(saved, added, issue)
                     }
-                    val issue = if (added) null else if (repository.containsActiveProduct(saved.key))
-                        "Товар уже в списке" else "Товар сохранён в каталог, но не добавлен в список"
-                    Triple(saved, added, issue)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
@@ -675,6 +699,10 @@ class ShoppingViewModel internal constructor(application: Application, private v
                 Triple(null, false, "Ошибка сохранения товара Магнита")
             }
             onResult(result.first, result.second, result.third)
+            if (addToList && result.second) {
+                app.cloud.signal()
+                scheduleWidget()
+            }
             val custom = result.first?.custom
             if (custom != null && product.image.isNotBlank()) {
                 CustomProductPreviews.setFromMagnit(app, custom.id, product.image, workspaceNamespace)
@@ -721,15 +749,26 @@ class ShoppingViewModel internal constructor(application: Application, private v
 
     fun addManualProduct(name: String, barcode: String, estimatedPriceKopecks: Long?, isWeighted: Boolean,
         onResult: (Boolean) -> Unit) {
-        viewModelScope.launch { actionMutex.withLock {
-            val existing = repository.getItems().map { it.id }.toSet()
-            val added = repository.addManualProduct(name, barcode, estimatedPriceKopecks, isWeighted)
-            if (added) {
-                val item = repository.getItems().filter { it.id !in existing }.singleOrNull()
-                journal.record("Создан товар", name, after = item)
+        viewModelScope.launch {
+            val added = ListPerformance.measure("addManual") {
+                actionMutex.withLock {
+                    val existing = repository.getItems().mapTo(hashSetOf()) { it.id }
+                    val success = repository.addManualProduct(name, barcode, estimatedPriceKopecks, isWeighted,
+                        refreshShoppingWidget = false)
+                    if (success) {
+                        repository.getItems().singleOrNull { it.id !in existing }?.let {
+                            journal.record("Создан товар", name, after = it)
+                        }
+                    }
+                    success
+                }
             }
             onResult(added)
-        } }
+            if (added) {
+                app.cloud.signal()
+                scheduleWidget()
+            }
+        }
     }
 
     private fun chooseProductStore(key: String, name: String, external: com.mok.buylist.data.LentaProduct? = null,
@@ -737,24 +776,28 @@ class ShoppingViewModel internal constructor(application: Application, private v
         viewModelScope.launch {
             val address = lenta.address.value
             val outlet = app.catalogSearchSettings.forAccount(workspace?.userId).value.magnitStoreCode
-            val prices = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                val ready = addPriceIndex.value
-                if (ready != null && external == null) return@withContext ready.prices(key, null)
-                    .filter { price -> price.storeId == com.mok.buylist.data.lentaStoreId() ||
-                        stores.value.any { it.id == price.storeId && !it.deleted } }
-                val catalog = (listOfNotNull(external) + lenta.products.value)
-                    .groupBy { it.id }.values.map { rows -> rows.maxBy { it.fetchedAt } }
-                val custom = customProducts.value
-                val links = storeProducts.value
-                val shops = stores.value
-                val cached = catalogIdentityInputs.replayCache.lastOrNull()?.second
-                val aliases = if (cached != null && key in cached) cached else
-                    com.mok.buylist.data.receiptAwareCatalogIdentities(catalog, custom,
-                        lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value, links, shops)
-                productShopPrices(key, shops, links, expensePurchases(archive.value, bought.value),
-                    aliases, catalog, address, magnitOffers.value, custom)
-                    .filter { price -> price.storeId == com.mok.buylist.data.lentaStoreId() ||
-                        shops.any { it.id == price.storeId && !it.deleted } }
+            val prices = ListPerformance.measure("chooseStore") {
+                kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    val ready = shoppingPrices.value
+                    val known = external == null || lenta.products.value.any { it == external }
+                    if (ready != null && ready.address == address && known && key in ready.aliases)
+                        return@withContext ready.prices(key, null)
+                        .filter { price -> price.storeId == com.mok.buylist.data.lentaStoreId() ||
+                            stores.value.any { it.id == price.storeId && !it.deleted } }
+                    val catalog = (listOfNotNull(external) + lenta.products.value)
+                        .groupBy { it.id }.values.map { rows -> rows.maxBy { it.fetchedAt } }
+                    val custom = customProducts.value
+                    val links = storeProducts.value
+                    val shops = stores.value
+                    val cached = catalogIdentityInputs.replayCache.lastOrNull()?.second
+                    val aliases = if (cached != null && key in cached) cached else
+                        com.mok.buylist.data.receiptAwareCatalogIdentities(catalog, custom,
+                            lenta.barcodeRows.value, customBarcodes.value, catalogRedirects.value, links, shops)
+                    productShopPrices(key, shops, links, expensePurchases(archive.value, bought.value),
+                        aliases, catalog, address, magnitOffers.value, custom)
+                        .filter { price -> price.storeId == com.mok.buylist.data.lentaStoreId() ||
+                            shops.any { it.id == price.storeId && !it.deleted } }
+                }
             }
             val select: (String?) -> Unit = { storeId ->
                 val sameContext = address == lenta.address.value &&
@@ -782,10 +825,12 @@ class ShoppingViewModel internal constructor(application: Application, private v
 
     private fun addCustomWithStore(product: CustomProduct, storeId: String?, price: Long?, onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
-            val added = actionMutex.withLock {
-                repository.addCustomToList(product, plannedStoreId = storeId.orEmpty(),
-                    selectedPriceKopecks = price, priceResolved = true,
-                    refreshShoppingWidget = false)
+            val added = ListPerformance.measure("addCustom") {
+                actionMutex.withLock {
+                    repository.addCustomToList(product, plannedStoreId = storeId.orEmpty(),
+                        selectedPriceKopecks = price, priceResolved = true,
+                        refreshShoppingWidget = false)
+                }
             }
             onResult(added)
             if (added) repository.actionItemByKey("custom:${product.id}")?.let {
@@ -793,7 +838,7 @@ class ShoppingViewModel internal constructor(application: Application, private v
             }
             if (!added) return@launch
             app.cloud.signal()
-            viewModelScope.launch { repository.refreshWidget() }
+            scheduleWidget()
             val receiptChain = repository.receiptProviderChainForProduct(product)
             if (receiptChain != null) {
                 try { syncReceiptProviderProduct(product) }
@@ -843,7 +888,7 @@ class ShoppingViewModel internal constructor(application: Application, private v
     fun buy(item: ShoppingItem, priceOverride: Long? = null, storeName: String? = null, weightGrams: Int? = null) {
         viewModelScope.launch { actionMutex.withLock {
             val before = repository.actionItem(item.id)?.takeUnless { it.deleted } ?: return@withLock
-            val changed = repository.buy(item.id, priceOverride, storeName = storeName, weightGrams = weightGrams)
+            val changed = ListPerformance.measure("buy") { repository.buy(item.id, priceOverride, storeName = storeName, weightGrams = weightGrams) }
             if (!changed) {
                 journal.notice("Не удалось отметить покупку. Проверьте магазин и количество.")
                 return@withLock
@@ -856,7 +901,8 @@ class ShoppingViewModel internal constructor(application: Application, private v
     fun setQuantity(item: ShoppingItem, quantity: Int) {
         viewModelScope.launch { actionMutex.withLock {
             val before = repository.actionItem(item.id)?.takeUnless { it.deleted } ?: return@withLock
-            repository.setQuantity(item.id, quantity)
+            ListPerformance.measure("quantity") { repository.setQuantity(item.id, quantity, refreshShoppingWidget = false) }
+            scheduleWidget()
             val after = repository.actionItem(item.id)
             if (after != null && after.quantity != before.quantity)
                 journal.record("Количество изменено", "${before.name} · ${before.quantity} → ${after.quantity}", before, after)
@@ -884,7 +930,7 @@ class ShoppingViewModel internal constructor(application: Application, private v
     fun finishTrip() {
         viewModelScope.launch { actionMutex.withLock {
             if (bought.value.isNotEmpty()) {
-                repository.finishTrip()
+                ListPerformance.measure("finish") { repository.finishTrip() }
                 journal.record("Список завершён")
             }
         } }
@@ -1175,7 +1221,16 @@ class ShoppingViewModel internal constructor(application: Application, private v
         onDone: (com.mok.buylist.data.RepeatItemsResult) -> Unit,
     ) {
         viewModelScope.launch {
-            onDone(repository.repeatItems(names, quantities, events))
+            val result = ListPerformance.measure("repeatArchive") {
+                actionMutex.withLock {
+                    repository.repeatItems(names, quantities, events, refreshShoppingWidget = false)
+                }
+            }
+            onDone(result)
+            if (result.added > 0) {
+                app.cloud.signal()
+                scheduleWidget()
+            }
         }
     }
 }

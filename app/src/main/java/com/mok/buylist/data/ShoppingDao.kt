@@ -356,6 +356,24 @@ interface RoomShoppingDao {
     @Insert
     suspend fun insertItem(item: ShoppingItem)
 
+    @Insert
+    suspend fun insertItems(items: List<ShoppingItem>)
+
+    @Query("SELECT * FROM custom_products WHERE id = :id LIMIT 1")
+    suspend fun customById(id: String): CustomProduct?
+
+    @Query("SELECT * FROM store_products WHERE storeId=:store AND productKey=:key LIMIT 1")
+    suspend fun membershipByKey(store: String, key: String): StoreProduct?
+
+    @Query("SELECT * FROM lenta_products WHERE ean=:code OR id IN (SELECT productId FROM product_barcodes WHERE code=:code AND deleted=0)")
+    suspend fun lentaByBarcode(code: String): List<StoredLentaProduct>
+
+    @Query("""SELECT * FROM custom_products AS p WHERE p.deleted=0 AND
+        (p.id IN (SELECT productId FROM custom_product_barcodes WHERE code=:code AND deleted=0)
+        OR (p.barcode=:code AND NOT EXISTS (SELECT 1 FROM custom_product_barcodes AS b
+            WHERE b.productId=p.id AND b.code=:code AND b.deleted=1)))""")
+    suspend fun customByBarcode(code: String): List<CustomProduct>
+
     @Query("SELECT * FROM items WHERE id = :id AND scopeId=:scopeId")
     suspend fun findById(id: String, scopeId: String): ShoppingItem?
 
@@ -712,6 +730,12 @@ class ShoppingDao internal constructor(private val raw: RoomShoppingDao, private
     suspend fun findByKey(nameKey: String): ShoppingItem? = raw.findByKey(nameKey, scopeId)?.copy(scopeId = "")
 
     suspend fun insertItem(item: ShoppingItem): Unit = raw.insertItem(item.let { it.copy(scopeId = scopeId) })
+
+    suspend fun insertItems(items: List<ShoppingItem>) = raw.insertItems(items.map { it.copy(scopeId = scopeId) })
+    suspend fun customById(id: String) = raw.customById(id)
+    suspend fun membershipByKey(store: String, key: String) = raw.membershipByKey(store, key)
+    suspend fun lentaByBarcode(code: String) = raw.lentaByBarcode(code)
+    suspend fun customByBarcode(code: String) = raw.customByBarcode(code)
 
     suspend fun findById(id: String): ShoppingItem? = raw.findById(id, scopeId)?.copy(scopeId = "")
 

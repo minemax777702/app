@@ -10,6 +10,8 @@ room_count="$(grep -Ec '^[[:space:]]*@Test([[:space:]]|$)' "$room_source")"
 [[ "$room_count" =~ ^[1-9][0-9]*$ ]]
 
 repository_tests=(
+    'com.mok.buylist.SyncRepositoryTest#catalogSnapshotTracksCommitsAndRollbacks'
+    'com.mok.buylist.SyncRepositoryTest#repeatBatchRetainsStoreWeightAndPriceAcrossPhones'
     'com.mok.buylist.SyncRepositoryTest#plannedShopSyncAndArchiveCorrectionDoNotRestoreDeletedShop'
     'com.mok.buylist.SyncRepositoryTest#magnitImportRestoresSelectedStoreAndSyncsPriceWithoutBarcode'
     'com.mok.buylist.SyncRepositoryTest#standardDirectoryPrefersExistingStoreAndKeepsLinkedPrice'

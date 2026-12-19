@@ -155,23 +155,14 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
     val lentaBarcodes by viewModel.lenta.barcodeRows.collectAsStateWithLifecycle()
     val catalogRedirects by viewModel.catalogRedirects.collectAsStateWithLifecycle()
     val sharedIdentities by viewModel.catalogIdentities.collectAsStateWithLifecycle()
-    val magnitOffers by viewModel.magnitOffers.collectAsStateWithLifecycle()
-    // Quantity, undo and planned-store changes do not rebuild the complete
-    // historical purchase and catalog indexes. Scope the retained results to
-    // this ViewModel so another workspace never sees its previous prices.
-    val purchaseCalculation = catalogComputation(emptyList<ExpensePurchase>(), archive, bought, resetKey = viewModel) {
-        expensePurchases(archive, bought)
+    val snapshot by viewModel.shoppingPrices.collectAsStateWithLifecycle()
+    val priceIndex = snapshot ?: remember(viewModel) {
+        ShoppingPriceSnapshot(ProductShopPriceIndex(emptyList(), emptyList(), emptyList()),
+            emptyMap(), emptyList(), emptyList(), "")
     }
-    val purchases by purchaseCalculation
-    val priceCalculation = catalogComputation(ProductShopPriceIndex(emptyList(), emptyList(), emptyList()),
-        stores, storeLinks, purchases, sharedIdentities, lentaProducts, lentaAddress, magnitOffers, customProducts,
-        resetKey = viewModel, ready = purchaseCalculation.isReady) {
-        ProductShopPriceIndex(stores, storeLinks, purchases, sharedIdentities,
-            lentaProducts, lentaAddress, magnitOffers, customProducts)
-    }
-    val priceIndex by priceCalculation
+    val customById = remember(customProducts) { customProducts.associateBy { it.id } }
     val shopPricesByKey by catalogComputation(emptyMap<String, List<ProductShopPrice>>(),
-        rows, priceIndex, plannedStores, catalogRedirects, resetKey = viewModel, ready = priceCalculation.isReady) {
+        rows, priceIndex, plannedStores, catalogRedirects, resetKey = viewModel, ready = snapshot != null) {
             rows.orEmpty().mapNotNull { row ->
                 val key = when {
                     row.item.customProductId.isNotBlank() -> "custom:${row.item.customProductId}"
@@ -181,16 +172,7 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 val store = plannedStores[row.item.id]?.let {
                     catalogRedirects["store:$it"]?.removePrefix("store:") ?: it
                 }
-                val prices = priceIndex.prices(key, store)
-                val saved = row.item.plannedPriceKopecks
-                val savedStore = row.item.plannedPriceStoreId
-                val fallback = if (saved != null && savedStore.isNotBlank() && (store == null || store == savedStore) &&
-                    prices.none { it.storeId == savedStore && it.priceKopecks != null }) {
-                    prices.filterNot { it.storeId == savedStore } + ProductShopPrice(savedStore,
-                        stores.firstOrNull { it.id == savedStore }?.name ?: if (savedStore == com.mok.buylist.data.lentaStoreId()) "Лента" else "Магазин",
-                        saved, source = ProductShopPriceSource.SAVED)
-                } else prices
-                row.item.id to fallback
+                row.item.id to priceIndex.forItem(row.item, key, store)
             }.toMap()
     }
 
@@ -309,12 +291,12 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                                 product = lentaById[row.item.productId],
                                 shopPrices = shopPricesByKey[row.item.id].orEmpty(),
                                 plannedStoreId = plannedStores[row.item.id]?.let { catalogRedirects["store:$it"]?.removePrefix("store:") ?: it },
-                                ownEstimate = customProducts.firstOrNull { it.id == row.item.customProductId }?.estimatedPriceKopecks,
+                            ownEstimate = customById[row.item.customProductId]?.estimatedPriceKopecks,
                                 address = lentaAddress,
                                 onQuantity = { viewModel.setQuantity(row.item, it) },
                                 canEditWeight = canEditPurchaseWeight(
                                     lentaById[row.item.productId]?.isWeighted
-                                        ?: customProducts.firstOrNull { it.id == row.item.customProductId }?.isWeighted,
+                                ?: customById[row.item.customProductId]?.isWeighted,
                                     lentaById[row.item.productId]?.pack.orEmpty(), row.item.name),
                                 onWeight = { weightItem = row.item },
                                 onBuy = {
@@ -360,10 +342,13 @@ fun ShoppingScreen(viewModel: ShoppingViewModel = viewModel(), initialDestinatio
                 onOpenStats = { navigate(FreshCutDestination.STATS, fromArchive = true) },
                 onRepeat = { names, quantities, events ->
                     viewModel.repeatArchived(names, quantities, events) { result ->
-                        showArchive = false
+                        if (result.added > 0) showArchive = false
                         activity?.notifyUser(
-                            if (result.skipped == 0) "Добавлено товаров: ${result.added}"
-                            else "Добавлено: ${result.added}, пропущено: ${result.skipped}"
+                            when {
+                                result.added == 0 -> "Новых товаров нет. Список не изменился"
+                                result.skipped == 0 -> "Добавлено товаров: ${result.added}"
+                                else -> "Добавлено: ${result.added}, пропущено: ${result.skipped}"
+                            }
                         )
                     }
                 },
