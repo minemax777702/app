@@ -87,8 +87,10 @@ class ShoppingRepository(
             .mapValues { (_, offers) -> offers.maxBy { it.observedAt } }
         if (latest.isEmpty() || address.isBlank()) return@withTransaction
         val remoteByProduct = remote.filter { it.provider == "lenta" }.groupBy { it.productKey }
-        for (product in dao.getLentaProducts()) {
-            if (address.isBlank()) continue
+        val ids = latest.keys.mapNotNullTo(linkedSetOf<Long>()) { key ->
+            key.second.takeIf { it.startsWith("lenta:") }?.removePrefix("lenta:")?.toLongOrNull()
+        }
+        for (batch in ids.chunked(500)) for (product in dao.lentaByIds(batch)) {
             val weighted = product.isWeighted ?: continue
             val offer = if (product.address == address && product.channel == "locc" && product.storeId > 0) {
                 latest[Triple(product.storeId.toString(), "lenta:" + product.id, weighted)]
@@ -105,11 +107,10 @@ class ShoppingRepository(
         }
     }
     internal suspend fun outletScopes(address: String, magnitOutlet: String): Set<Pair<String, String>> {
-        val products = dao.getLentaProducts()
-        val scopes = products.filter { address.isNotBlank() && it.address == address && it.channel == "locc" && it.storeId > 0L }
-            .mapTo(hashSetOf()) { "lenta" to it.storeId.toString() }
+        val scopes = hashSetOf<Pair<String, String>>()
+        if (address.isNotBlank()) dao.lentaOutletIds(address).mapTo(scopes) { "lenta" to it.toString() }
         if (address.isNotBlank() && scopes.isEmpty()) {
-            val product = products.firstOrNull()
+            val product = dao.firstLentaForOutlet()
             if (product != null) {
                 try {
                     val resolved = catalog.details(product.toProduct().copy(address = address, storeId = 0))
