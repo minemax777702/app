@@ -571,7 +571,7 @@ class ShoppingRepository(
             if (matchedLenta.size == 1 && estimatedPriceKopecks == null && !isWeighted)
                 return addProduct(matchedLenta.single().toProduct(), refreshShoppingWidget = refreshShoppingWidget)
         }
-        val existing = dao.getCustomProducts().filter { !it.deleted && nameKeyOf(it.name) == nameKeyOf(name) }
+        val existing = catalogCache.read().byNormalizedName[nameKeyOf(name)].orEmpty()
         if (existing.size == 1) {
             val saved = existing.single()
             if (code.isNotEmpty() && saved.barcode.isNotEmpty() && saved.barcode != code) return false
@@ -1254,16 +1254,15 @@ class ShoppingRepository(
         }
 
     private suspend fun receiptCatalogOptionsForStores(storeIds: Set<String>, address: String): List<ReceiptCatalogOption> {
-        val own = dao.getCustomProducts().filterNot { it.deleted }
-        val lenta = dao.getLentaProducts().map { it.toProduct() }
-        val ownCodes = dao.getCustomProductBarcodes()
-        val lentaCodes = dao.getProductBarcodes()
-        val redirects = currentCatalogRedirects()
-        val identities = sharedCatalogIdentities(lenta, own, lentaCodes, ownCodes, redirects)
-        val barcodeIndex = CatalogBarcodeIndex(own, lenta, ownCodes, lentaCodes)
-        val links = dao.getStoreProducts().filter { it.storeId in storeIds && !it.deleted }
+        val snapshot = catalogCache.read()
+        val own = snapshot.activeCustom
+        val lenta = snapshot.products
+        val redirects = snapshot.redirects
+        val identities = snapshot.receiptAliases
+        val barcodeIndex = snapshot.receiptCodes
+        val links = snapshot.links.filter { it.storeId in storeIds && !it.deleted }
             .groupBy { identities[it.productKey] ?: it.productKey }
-        val magnitSelected = dao.getStores().any { it.id in storeIds && !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
+        val magnitSelected = snapshot.stores.any { it.id in storeIds && !it.deleted && it.nameKey == nameKeyOf(MAGNIT_STORE_NAME) }
         val outlet = selectedMagnitOutlet()
         val live = if (magnitSelected) latestOutletObservations(dao.getOutletPrices("magnit", outlet), "magnit", outlet)
             .groupBy { identities[it.productKey] ?: it.productKey } else emptyMap()
