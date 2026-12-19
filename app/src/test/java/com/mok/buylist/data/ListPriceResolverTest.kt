@@ -54,4 +54,34 @@ class ListPriceResolverTest {
             purchaseEvents = encodePurchaseEvent(event) + "\n")
         assertEquals(PartialAmount(7000L, 1, 1), archivedPurchaseTotal(trip))
     }
+
+    @Test
+    fun missingQuotesAreCachedOnlyWithinOneTransaction() = runBlocking {
+        var outletReads = 0
+        var historyReads = 0
+        fun resolver() = ListPriceResolver(model(), "", offer.outletId, {
+            outletReads++
+            if (outletReads == 1) emptyList() else listOf(offer)
+        }, {
+            historyReads++
+            emptyList()
+        })
+        val first = resolver()
+        repeat(500) { assertNull(first.resolve(key, shop.id)) }
+        assertEquals(1, outletReads)
+        assertEquals(1, historyReads)
+        assertEquals(7499L, resolver().resolve(key, shop.id))
+        assertEquals(2, outletReads)
+        assertEquals(1, historyReads)
+    }
+
+    @Test
+    fun invalidRequestsDoNotLoadPricesOrHistory() = runBlocking {
+        val resolver = ListPriceResolver(model(8999L), "", offer.outletId,
+            { error("Неожиданный запрос цен") }, { error("Неожиданный запрос истории") })
+        assertNull(resolver.resolve("", shop.id))
+        assertNull(resolver.resolve(key, ""))
+        assertNull(resolver.resolve(key, "deleted"))
+        assertNull(resolver.resolve(key, shop.id, expectedWeighted = true))
+    }
 }
