@@ -59,6 +59,12 @@ internal class CatalogReadModel(
     val links: List<StoreProduct>,
     val stores: List<ShoppingStore>,
 ) {
+    val activeCustom by lazy { custom.filterNot { it.deleted } }
+    val byNormalizedName by lazy { activeCustom.groupBy { nameKeyOf(it.name) } }
+    val receiptAliases by lazy {
+        sharedCatalogIdentities(products, activeCustom, lentaCodes, customCodes, redirects)
+    }
+    val receiptCodes by lazy { CatalogBarcodeIndex(activeCustom, products, customCodes, lentaCodes) }
     val aliases = receiptAwareCatalogIdentities(products, custom, lentaCodes, customCodes,
         redirects, links, standardStoreDirectory(stores, links))
     fun canonical(key: String) = aliases[key] ?: key
