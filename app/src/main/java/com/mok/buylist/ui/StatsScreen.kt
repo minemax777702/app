@@ -139,17 +139,17 @@ fun StatsScreen(
     }
     val historyPurchases by historyCalculation
     if (selectedProduct != null) {
-        ProductDetailsScreen(selectedProduct!!, remember(purchases, userId) {
+        ProductDetailsScreen(selectedProduct!!, catalogComputation(emptyList<ExpensePurchase>(), purchases, userId, resetKey = userId, ready = purchasesCalculation.isReady) {
             if (userId == null) purchases else purchases.filter { it.buyer == userId }
-        }, users, viewModel, onBack = { selectedProduct = null }, navigation = navigation)
+        }.value, users, viewModel, onBack = { selectedProduct = null }, navigation = navigation)
         return
     }
     val openedFamily = selectedFamily?.let(familyIndex::family)
     if (openedFamily != null) {
         val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
-        FamilyHistoryScreen(openedFamily, remember(familyIndex, openedFamily.key, historyPurchases) {
+        FamilyHistoryScreen(openedFamily, catalogComputation(emptyList<ExpensePurchase>(), familyIndex, openedFamily.key, historyPurchases, resetKey = openedFamily.key, ready = historyCalculation.isReady) {
             familyIndex.purchasesForFamily(openedFamily.key, historyPurchases)
-        },
+        }.value,
             onVariant = { selectedProduct = it }, onBuy = { row ->
                 row.custom?.let { product -> viewModel.addCustomProduct(product) { added ->
                     activity?.notifyUser(if (added) "Добавлено в список" else "Уже в списке")
