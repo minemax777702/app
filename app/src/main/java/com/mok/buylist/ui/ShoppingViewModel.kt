@@ -199,13 +199,37 @@ class ShoppingViewModel internal constructor(application: Application, private v
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     private class IdentityMemo {
         private var previous: List<Any?>? = null
+
+        private fun same(a: List<Any?>, b: List<Any?>): Boolean {
+            if (a[4] != b[4] || a[2] != b[2] || a[3] != b[3] || a[6] != b[6]) return false
+            return equalRows<com.mok.buylist.data.LentaProduct>(a[0], b[0]) { x, y ->
+                x.id == y.id && x.name == y.name && x.ean == y.ean && x.isWeighted == y.isWeighted && x.pack == y.pack
+            } && equalRows<com.mok.buylist.data.CustomProduct>(a[1], b[1]) { x, y ->
+                x.id == y.id && x.name == y.name && x.barcode == y.barcode && x.isWeighted == y.isWeighted &&
+                    x.deleted == y.deleted && (x.estimatedPriceKopecks == null) == (y.estimatedPriceKopecks == null)
+            } && equalRows<com.mok.buylist.data.StoreProduct>(a[5], b[5]) { x, y ->
+                x.storeId == y.storeId && x.productKey == y.productKey && x.deleted == y.deleted &&
+                    (x.priceKopecks == null) == (y.priceKopecks == null)
+            }
+        }
+
+        private inline fun <reified T> equalRows(left: Any?, right: Any?, matches: (T, T) -> Boolean): Boolean {
+            if (left === right) return true
+            val a = left as List<*>
+            val b = right as List<*>
+            if (a.size != b.size) return false
+            for (i in a.indices) {
+                if (a[i] !== b[i] && !matches(a[i] as T, b[i] as T)) return false
+            }
+            return true
+        }
         private var aliases = emptyMap<String, String>()
 
         fun resolve(inputs: List<Any?>, build: () -> Map<String, String>): Map<String, String> {
-            if (previous != inputs) {
+            if (previous?.let { same(it, inputs) } != true) {
                 aliases = build()
-                previous = inputs
             }
+            previous = inputs
             return aliases
         }
     }
@@ -214,13 +238,8 @@ class ShoppingViewModel internal constructor(application: Application, private v
     private val identityMemo = IdentityMemo()
     private val catalogIdentityInputs = combine(
         combine(lenta.products, customProducts, customBarcodes, lenta.barcodeRows, catalogRedirects) { products, custom, customCodes, lentaCodes, redirects ->
-            val signature = products.map { listOf(it.id, it.name, it.ean, it.isWeighted, it.pack) }
-            val ownSignature = custom.map {
-                listOf(it.id, it.name, it.barcode, it.isWeighted, it.deleted, it.estimatedPriceKopecks != null)
-            }
             val project = { links: List<com.mok.buylist.data.StoreProduct>, shops: List<ShoppingStore> ->
-                val memberships = links.map { listOf(it.storeId, it.productKey, it.deleted, it.priceKopecks != null) }
-                val inputs = listOf(signature, ownSignature, lentaCodes, customCodes, redirects, memberships, shops)
+                val inputs = listOf(products, custom, lentaCodes, customCodes, redirects, links, shops)
                 products to identityMemo.resolve(inputs) {
                     com.mok.buylist.data.receiptAwareCatalogIdentities(products, custom, lentaCodes, customCodes, redirects, links, shops)
                 }
