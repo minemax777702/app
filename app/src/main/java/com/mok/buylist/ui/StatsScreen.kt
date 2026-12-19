@@ -85,7 +85,7 @@ fun StatsScreen(
     val familyIndex = rememberShoppingFamilies(viewModel)
     var selectedFamily by rememberSaveable { mutableStateOf<String?>(null) }
     val buyers by catalogComputation(emptyList<AppUser>(), archive, bought, users) {
-        val ids = bought.filter { it.deleted }.map { it.authorId }.toSet()
+        val ids = bought.asSequence().filter { it.deleted }.map { it.authorId }.toSet()
         (buyersIn(archive, users) + users.filter { it.id in ids }).distinctBy { it.id }
     }
     val catalog = LocalContext.current.lentaCatalog
@@ -129,11 +129,12 @@ fun StatsScreen(
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
 
-    val historyCalculation = catalogComputation(emptyList<ExpensePurchase>(), purchases, userId, period, today, resetKey = userId, ready = purchasesCalculation.isReady) {
-        val start = periodStart(period, today)
+    val historyCalculation = catalogComputation(emptyList<ExpensePurchase>(), purchases, userId, period, today, zone, resetKey = userId, ready = purchasesCalculation.isReady) {
+        val start = periodStart(requestedPeriod, today)
         purchases.filter { row ->
+            if (userId != null && row.buyer != userId) return@filter false
             val day = expenseDate(row, zone)
-            (userId == null || row.buyer == userId) && !day.isAfter(today) && (start == null || !day.isBefore(start))
+            !day.isAfter(today) && (start == null || !day.isBefore(start))
         }
     }
     val historyPurchases by historyCalculation
