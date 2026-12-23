@@ -345,10 +345,20 @@ internal class LentaMcpClient(
     }
 
     fun call(name: String, args: JSONObject): JSONObject {
-        val current = activeSession()
+        val current = try {
+            activeSession()
+        } catch (error: Exception) {
+            throw java.io.IOException("MCP initialize: ${error.message ?: error.javaClass.simpleName}", error)
+        }
         fun execute(active: Session): JSONObject {
             val message = request("tools/call", JSONObject().put("name", name).put("arguments", args))
-            val result = rpcResult(checkNotNull(exchange(message, active).payload))
+            val result = try {
+                rpcResult(checkNotNull(exchange(message, active).payload))
+            } catch (error: HttpFailure) {
+                throw error
+            } catch (error: Exception) {
+                throw java.io.IOException("MCP $name: ${error.message ?: error.javaClass.simpleName}", error)
+            }
             if (result.optBoolean("isError")) {
                 val detail = result.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
                 throw java.io.IOException("Ошибка сервиса MCP: " + detail.take(300))

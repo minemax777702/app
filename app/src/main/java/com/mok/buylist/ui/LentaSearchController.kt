@@ -227,6 +227,6 @@ internal fun lentaSearchFailureMessage(error: Exception): String {
         error.message == "Магазин в ответе изменился" -> "Лента вернула другой магазин. Проверьте адрес магазина."
         error.message == "Ошибка сервиса" || error.message == "Не удалось получить товары" ->
             "Сервис Ленты вернул ошибку поиска товаров."
-        else -> "Не удалось выполнить запрос к Ленте. Повторите поиск."
+        else -> "${error.javaClass.simpleName}: ${error.message.orEmpty().ifBlank { "Причина не указана" }.take(350)}"
     }
 }

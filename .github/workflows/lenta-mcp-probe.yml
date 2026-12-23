@@ -1,0 +1,60 @@
+name: Диагностика MCP Ленты
+on:
+  workflow_dispatch:
+  push:
+    branches: [beta]
+    paths:
+      - '.github/workflows/lenta-mcp-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Проверка протокола и поиска
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error
+          url = 'https://mcp.lenta.com/mcp'
+          headers = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream'}
+          def call(method, params, id=None):
+              req = {'jsonrpc': '2.0', 'method': method, 'params': params}
+              if id is not None:
+                  req['id'] = id
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url, data=json.dumps(req).encode(), headers=headers), timeout=20) as res:
+                      print(method, 'HTTP', res.status, 'Content-Type:', res.headers.get('Content-Type'), flush=True)
+                      if res.headers.get('Mcp-Session-Id'):
+                          headers['Mcp-Session-Id'] = res.headers['Mcp-Session-Id']
+                      if id is None:
+                          return {}
+                      if 'text/event-stream' in res.headers.get('Content-Type', ''):
+                          event = []
+                          for line in res:
+                              line = line.decode().rstrip('\r\n')
+                              if line.startswith('data:'):
+                                  event.append(line[5:].lstrip())
+                              elif not line and event:
+                                  reply = json.loads('\n'.join(event))
+                                  event = []
+                                  if reply.get('id') == id:
+                                      return reply
+                          raise RuntimeError('No matching SSE response')
+                      return json.load(res)
+              except urllib.error.HTTPError as error:
+                  print(method, 'HTTP', error.code, error.read(2048).decode(errors='replace'), flush=True)
+                  raise
+          init = call('initialize', {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name':'BuyList probe','version':'1.0'}}, 1)
+          print('Initialize:', json.dumps(init, ensure_ascii=False))
+          headers['MCP-Protocol-Version'] = init['result']['protocolVersion']
+          call('notifications/initialized', {})
+          tools = call('tools/list', {}, 2)
+          search = next(t for t in tools['result']['tools'] if t['name'] == 'storefront_products_search')
+          print('Search schema:', json.dumps(search.get('inputSchema'), ensure_ascii=False))
+          result = call('tools/call', {'name': 'storefront_products_search', 'arguments': {'query':'хлеб','page':1,'channel':'locc','storeId':50}}, 3)
+          print('Search response:', json.dumps(result, ensure_ascii=False)[:5000])
+          if 'error' in result or result.get('result', {}).get('isError'):
+              raise RuntimeError('Search failed')
+          PY
