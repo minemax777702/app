@@ -31,6 +31,7 @@ internal data class LentaSearchState(
     val paused: Boolean = false,
     val requestQuery: String = "",
     val requestAddress: String = "",
+    val failureMessage: String? = null,
 )
 
 internal class LentaSearchController(
@@ -200,9 +201,32 @@ internal class LentaSearchController(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            state.value = state.value.copy(loading = false, failed = true, hasMore = true)
+            val message = lentaSearchFailureMessage(e)
+            runCatching { android.util.Log.w("LentaSearch", "Page $nextPage: ${e.javaClass.simpleName}: $message") }
+            state.value = state.value.copy(loading = false, failed = true, hasMore = true, failureMessage = message)
         }
+    }
+}
+
+internal fun lentaSearchFailureMessage(error: Exception): String {
+    val httpStatus = Regex("^HTTP ([1-5][0-9]{2})$").matchEntire(error.message.orEmpty())
+        ?.groupValues?.get(1)?.toIntOrNull()
+    return when {
+        error is java.net.UnknownHostException -> "Не удалось определить адрес сервера Ленты (DNS)."
+        error is java.net.SocketTimeoutException || error.message == "Время ожидания ответа истекло" ->
+            "Сервер Ленты не ответил вовремя. Повторите поиск."
+        error is javax.net.ssl.SSLException -> "Ошибка защищённого соединения с сервером Ленты (TLS)."
+        error is java.net.ConnectException -> "Не удалось подключиться к серверу Ленты."
+        httpStatus == 429 -> "Лента ограничила количество запросов (HTTP 429). Повторите позже."
+        httpStatus != null && httpStatus >= 500 -> "Ошибка сервера Ленты (HTTP $httpStatus). Повторите позже."
+        httpStatus != null -> "Лента отклонила запрос (HTTP $httpStatus)."
+        error is org.json.JSONException -> "Сервер Ленты вернул ответ неожиданного формата."
+        error.message == "В ответе MCP нет JSON-RPC сообщения" -> "Сервер Ленты не вернул ответ MCP."
+        error.message == "Магазин в ответе изменился" -> "Лента вернула другой магазин. Проверьте адрес магазина."
+        error.message == "Ошибка сервиса" || error.message == "Не удалось получить товары" ->
+            "Сервис Ленты вернул ошибку поиска товаров."
+        else -> "Не удалось выполнить запрос к Ленте. Повторите поиск."
     }
 }

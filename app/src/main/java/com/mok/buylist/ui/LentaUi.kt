@@ -193,7 +193,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                 }
                 if (useLenta && state.failed && !lentaSearching) item(key = "search-error") {
                     FreshCutStatusCard("Не удалось загрузить товары Ленты",
-                        "Проверьте подключение к интернету и повторите поиск.", "Повторить", controller::searchOnline, warning = true)
+                        state.failureMessage ?: "Повторите поиск.", "Повторить", controller::searchOnline, warning = true)
                 }
                 if (useMagnit && magnit.failed && !magnitSearching) item(key = "magnit-error") {
                     FreshCutStatusCard("Не удалось загрузить товары Магнита",
