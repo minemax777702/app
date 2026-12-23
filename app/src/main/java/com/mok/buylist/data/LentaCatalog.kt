@@ -305,35 +305,115 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
         }
     }
 
-    private fun call(name: String, args: JSONObject): JSONObject {
-        val request = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/call")
-            .put("params", JSONObject().put("name", name).put("arguments", args))
-        val c = URL("https://mcp.lenta.com/mcp").openConnection() as HttpURLConnection
+    private val mcp = LentaMcpClient()
+
+    private fun call(name: String, args: JSONObject): JSONObject = mcp.call(name, args)
+}
+
+internal class LentaMcpClient(
+    private val endpoint: URL = URL("https://mcp.lenta.com/mcp"),
+) {
+    private data class Session(val version: String, val id: String?)
+    private data class Reply(val payload: JSONObject?, val sessionId: String?)
+    private class HttpFailure(val status: Int) : java.io.IOException("HTTP $status")
+
+    private val sessionLock = Any()
+    private val requestIds = java.util.concurrent.atomic.AtomicLong()
+    private var session: Session? = null
+
+    private fun request(method: String, params: JSONObject, notification: Boolean = false): JSONObject =
+        JSONObject().put("jsonrpc", "2.0").put("method", method).put("params", params).apply {
+            if (!notification) put("id", requestIds.incrementAndGet())
+        }
+
+    private fun activeSession(): Session = synchronized(sessionLock) {
+        session ?: run {
+            val initialization = request("initialize", JSONObject()
+                .put("protocolVersion", "2025-03-26")
+                .put("capabilities", JSONObject())
+                .put("clientInfo", JSONObject().put("name", "BuyList").put("version", "1.0")))
+            val reply = exchange(initialization, null)
+            val version = rpcResult(checkNotNull(reply.payload)).getString("protocolVersion")
+            check(version in setOf("2025-03-26", "2025-06-18", "2025-11-25")) {
+                "Неподдерживаемая версия MCP: $version"
+            }
+            val established = Session(version, reply.sessionId)
+            exchange(request("notifications/initialized", JSONObject(), notification = true), established)
+            session = established
+            established
+        }
+    }
+
+    fun call(name: String, args: JSONObject): JSONObject {
+        val current = activeSession()
+        fun execute(active: Session): JSONObject {
+            val message = request("tools/call", JSONObject().put("name", name).put("arguments", args))
+            val result = rpcResult(checkNotNull(exchange(message, active).payload))
+            if (result.optBoolean("isError")) {
+                val detail = result.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
+                throw java.io.IOException("Ошибка сервиса MCP: " + detail.take(300))
+            }
+            val body = result.optJSONObject("structuredContent")?.takeIf { it.has("ok") && it.has("data") }
+                ?: JSONObject(result.getJSONArray("content").getJSONObject(0).getString("text"))
+            if (!body.optBoolean("ok")) {
+                throw java.io.IOException("Не удалось получить товары: " + body.optString("error").take(300))
+            }
+            return body.getJSONObject("data")
+        }
+        return try {
+            execute(current)
+        } catch (error: HttpFailure) {
+            if (error.status != 404 || current.id == null) throw error
+            synchronized(sessionLock) {
+                if (session === current) session = null
+            }
+            execute(activeSession())
+        }
+    }
+
+    private fun rpcResult(response: JSONObject): JSONObject {
+        response.optJSONObject("error")?.let {
+            throw java.io.IOException("MCP ${it.optInt("code")}: ${it.optString("message").take(300)}")
+        }
+        return response.getJSONObject("result")
+    }
+
+    private fun exchange(message: JSONObject, active: Session?): Reply {
+        val connection = endpoint.openConnection() as HttpURLConnection
         val startedAt = System.nanoTime()
         fun checkDeadline() {
             if (System.nanoTime() - startedAt >= java.util.concurrent.TimeUnit.SECONDS.toNanos(45))
                 throw java.net.SocketTimeoutException("Время ожидания ответа Ленты истекло")
         }
         try {
-            c.requestMethod = "POST"; c.connectTimeout = 12000; c.readTimeout = 20000; c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
-            c.setRequestProperty("Accept", "application/json, text/event-stream")
-            c.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
-            if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
-            val payload = c.inputStream.use { input ->
-                readMcpResponse(c.contentType, input, checkDeadline = ::checkDeadline) { candidate ->
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 12000
+            connection.readTimeout = 20000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Accept", "application/json, text/event-stream")
+            active?.let {
+                connection.setRequestProperty("MCP-Protocol-Version", it.version)
+                it.id?.let { id -> connection.setRequestProperty("Mcp-Session-Id", id) }
+            }
+            connection.outputStream.use { it.write(message.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            if (status !in 200..299) throw HttpFailure(status)
+            val sessionId = connection.getHeaderField("Mcp-Session-Id")
+            if (!message.has("id")) return Reply(null, sessionId)
+            val id = message.getLong("id")
+            val payload = connection.inputStream.use { input ->
+                readMcpResponse(connection.contentType, input, checkDeadline = ::checkDeadline) { candidate ->
                     val rpc = runCatching { JSONObject(candidate) }.getOrNull()
-                    rpc?.optInt("id") == 1 && (rpc.has("result") || rpc.has("error"))
+                    rpc?.optLong("id", -1L) == id && (rpc.has("result") || rpc.has("error"))
                 }
             }
             val response = JSONObject(payload)
-            response.optJSONObject("error")?.let { error(it.optString("message")) }
-            val result = response.getJSONObject("result")
-            if (result.optBoolean("isError")) error("Ошибка сервиса")
-            val body = JSONObject(result.getJSONArray("content").getJSONObject(0).getString("text"))
-            if (!body.optBoolean("ok")) error("Не удалось получить товары")
-            return body.getJSONObject("data")
-        } finally { c.disconnect() }
+            check(response.optLong("id", -1L) == id) { "Несовпадающий идентификатор ответа MCP" }
+            return Reply(response, sessionId)
+        } finally {
+            connection.disconnect()
+        }
     }
 }
 
