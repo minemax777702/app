@@ -76,13 +76,20 @@ internal fun CatalogStoreSettingsEditor(onDismiss: () -> Unit, sheet: Boolean = 
     val saved by flow.collectAsStateWithLifecycle()
     var draft by remember(selection.account, saved) { mutableStateOf(saved) }
     var lentaAddress by rememberSaveable(selection.account, selection.address) { mutableStateOf(selection.address) }
+    var lentaStoreId by rememberSaveable(selection.account, selection.storeId) {
+        mutableStateOf(selection.storeId.takeIf { it > 0L }?.toString().orEmpty())
+    }
     val p = LocalPalette.current
-    val dirty = draft != saved || lentaAddress.trim() != selection.address
+    val parsedLentaStoreId = lentaStoreId.toLongOrNull()?.takeIf { it > 0L }
+    val valid = !draft.lentaEnabled || (lentaAddress.isNotBlank() && parsedLentaStoreId != null)
+    val dirty = draft != saved || lentaAddress.trim() != selection.address ||
+        parsedLentaStoreId != selection.storeId.takeIf { it > 0L }
     val save: () -> Unit = {
         val value = draft.copy(allStores = draft.allStores && draft.lentaEnabled && draft.magnitEnabled)
         app.catalogSearchSettings.save(selection.account, value)
-        if (lentaAddress.trim() != selection.address) {
-            app.lentaAddressSettings.save(selection.account, lentaAddress)
+        if (lentaAddress.isNotBlank() && parsedLentaStoreId != null &&
+            (lentaAddress.trim() != selection.address || parsedLentaStoreId != selection.storeId)) {
+            app.lentaAddressSettings.saveStore(selection.account, lentaAddress, parsedLentaStoreId)
             app.cloud.signal()
         }
         onDismiss()
@@ -102,7 +109,13 @@ internal fun CatalogStoreSettingsEditor(onDismiss: () -> Unit, sheet: Boolean = 
                 CatalogSearchSwitch("Лента", "Поиск по названию и штрихкоду", draft.lentaEnabled) {
                     draft = draft.copy(lentaEnabled = it)
                 }
-                if (draft.lentaEnabled) SheetTextField(lentaAddress, { lentaAddress = it.take(500) }, "Город, улица и дом")
+                if (draft.lentaEnabled) {
+                    Text("Выбранный магазин", color = p.textSecondary, style = UiTextStyles.caption)
+                    SheetTextField(lentaAddress, { lentaAddress = it.take(500) }, "Город, улица и дом")
+                    SheetTextField(lentaStoreId, { lentaStoreId = it.filter { char -> char in '0'..'9' }.take(19) }, "ID магазина (storeId)")
+                    if (parsedLentaStoreId == null) Text("Укажите ID хаба Ленты, не код торгового комплекса.",
+                        color = p.textSecondary, style = UiTextStyles.bodySmall)
+                }
             }
             AppCard {
                 CatalogSearchSwitch("Магнит", "Поиск по названию", draft.magnitEnabled) {
@@ -121,10 +134,10 @@ internal fun CatalogStoreSettingsEditor(onDismiss: () -> Unit, sheet: Boolean = 
     }
     if (sheet) AppSheet(onDismissRequest = onDismiss, containerColor = p.sheet, hasUnsavedChanges = dirty,
         title = { SheetHeader("Настройки магазинов") }, text = fields,
-        confirmButton = { SheetSaveAction(valid = dirty, busy = false, onSave = save) })
+        confirmButton = { SheetSaveAction(valid = dirty && valid, busy = false, onSave = save) })
     else {
         fields()
-        SheetSaveAction(valid = dirty, busy = false, onSave = save)
+        SheetSaveAction(valid = dirty && valid, busy = false, onSave = save)
     }
 }
 

@@ -66,6 +66,7 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
     private val dao = db.shoppingDao(scopeId)
     private val refreshMutex = Mutex()
     val address = addressSettings.addressFor(accountId)
+    val storeId = addressSettings.storeIdFor(accountId)
     private val reads = readModel ?: LentaCatalogReadModel(db, scope)
     val ready = reads.ready
     val barcodeRows = reads.barcodeRows
@@ -226,11 +227,13 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
     suspend fun search(query: String, address: String, page: Int = 1, storeId: Long = 0): List<LentaProduct> = withContext(Dispatchers.IO) {
         require(page >= 1)
         val args = JSONObject().put("query", query).put("page", page).put("channel", "locc")
-        if (storeId > 0) args.put("storeId", storeId) else args.put("address", address)
+        val selected = storeId.takeIf { it > 0L } ?: addressSettings.storeIdForAddress(accountId, address)
+        require(selected > 0L) { "Укажите ID магазина Ленты в настройках" }
+        args.put("storeId", selected)
         val data = call("storefront_products_search", args)
         val items = data.getJSONArray("items")
-        val responseStoreId = data.optLong("storeId")
-        check(storeId == 0L || storeId == responseStoreId) { "Магазин в ответе изменился" }
+        val responseStoreId = data.optLong("storeId", selected)
+        check(selected == responseStoreId) { "Магазин в ответе изменился" }
         val parsed = (0 until items.length()).map { LentaProduct.parse(items.getJSONObject(it), address, responseStoreId, live = true, channel = "locc") }
         // В выдаче нет признака веса. Уточняем подозрительные позиции параллельно, не перегружая MCP.
         kotlinx.coroutines.coroutineScope {
@@ -252,10 +255,12 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
 
     suspend fun details(product: LentaProduct): LentaProduct = withContext(Dispatchers.IO) {
         val args = JSONObject().put("id", product.id).put("channel", "locc")
-        if (product.storeId != 0L) args.put("storeId", product.storeId) else args.put("address", product.address)
+        val selected = product.storeId.takeIf { it > 0L } ?: addressSettings.storeIdForAddress(accountId, product.address)
+        require(selected > 0L) { "Укажите ID магазина Ленты в настройках" }
+        args.put("storeId", selected)
         val data = call("storefront_product_details", args)
-        val resolvedStore = data.optLong("storeId", product.storeId)
-        check(product.storeId == 0L || resolvedStore == product.storeId) { "Магазин в ответе изменился" }
+        val resolvedStore = data.optLong("storeId", selected)
+        check(selected == resolvedStore) { "Магазин в ответе изменился" }
         val item = data.getJSONObject("item")
         LentaProduct.parse(item, product.address, resolvedStore, live = true, channel = "locc").also {
             check(it.id == product.id) { "Лента вернула другой товар" }
@@ -276,12 +281,14 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
         require(currentAddress.isNotBlank()) { "Укажите адрес магазина" }
         val product = dao.findLentaProduct(id)?.toProduct()
             ?: error("Товар не найден в базе")
-        val fresh = details(product.copy(address = currentAddress, storeId = 0))
+        val selectedStoreId = addressSettings.storeIdForAddress(accountId, currentAddress)
+        require(selectedStoreId > 0L) { "Укажите ID магазина Ленты в настройках" }
+        val fresh = details(product.copy(address = currentAddress, storeId = selectedStoreId))
         require(fresh.id == id && fresh.address == currentAddress && fresh.channel == "locc") {
             "Лента вернула данные другого товара"
         }
         db.withTransaction {
-            check(address.value == currentAddress) { "Адрес магазина изменился" }
+            check(address.value == currentAddress && storeId.value == selectedStoreId) { "Магазин изменился" }
             val existing = dao.findLentaProduct(id)?.toProduct()
                 ?: error("Товар удалён из базы")
             val manual = hasManualPrice(id)

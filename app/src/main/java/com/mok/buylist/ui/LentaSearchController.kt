@@ -224,6 +224,7 @@ internal fun lentaSearchFailureMessage(error: Exception): String {
         httpStatus != null -> "Лента отклонила запрос (HTTP $httpStatus)."
         error is org.json.JSONException -> "Сервер Ленты вернул ответ неожиданного формата."
         error.message == "В ответе MCP нет JSON-RPC сообщения" -> "Сервер Ленты не вернул ответ MCP."
+        error.message == "Укажите ID магазина Ленты в настройках" -> error.message.orEmpty()
         error.message == "Магазин в ответе изменился" -> "Лента вернула другой магазин. Проверьте адрес магазина."
         error.message == "Ошибка сервиса" || error.message == "Не удалось получить товары" ->
             "Сервис Ленты вернул ошибку поиска товаров."

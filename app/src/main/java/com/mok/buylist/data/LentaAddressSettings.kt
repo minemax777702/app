@@ -12,17 +12,47 @@ internal data class LentaAddressVersion(val address: String, val at: Long, val i
         compareValuesBy(this, other, { it.at }, { it.id })
 }
 
-internal data class LentaAddressSelection(val account: String?, val address: String)
+internal data class LentaAddressSelection(val account: String?, val address: String, val storeId: Long = 0L)
 
 /** Persisted account-scoped settings shared by every catalog of that account. */
 internal class LentaAddressSettings(context: Context) {
     private val prefs = context.getSharedPreferences("lenta_address_settings", Context.MODE_PRIVATE)
     private val legacy = context.getSharedPreferences("lenta_catalog", Context.MODE_PRIVATE)
     private val flows = mutableMapOf<String?, MutableStateFlow<String>>()
-    private val _current = MutableStateFlow(LentaAddressSelection(null, read(null)?.address.orEmpty()))
+    private val storeFlows = mutableMapOf<String?, MutableStateFlow<Long>>()
+    private val _current = MutableStateFlow(selection(null))
     val current = _current.asStateFlow()
 
     private fun prefix(account: String?) = account ?: "guest"
+
+    private fun selectedStoreId(account: String?, address: String): Long {
+        val key = prefix(account)
+        return if (prefs.getString("${key}_store_address", null) == address)
+            prefs.getLong("${key}_store_id", 0L).coerceAtLeast(0L) else 0L
+    }
+
+    private fun selection(account: String?): LentaAddressSelection {
+        val address = read(account)?.address.orEmpty()
+        return LentaAddressSelection(account, address, selectedStoreId(account, address))
+    }
+
+    @Synchronized fun storeIdFor(account: String?): StateFlow<Long> =
+        storeFlows.getOrPut(account) { MutableStateFlow(selection(account).storeId) }.asStateFlow()
+
+    @Synchronized fun storeIdForAddress(account: String?, address: String): Long =
+        if (selection(account).address == address) selectedStoreId(account, address) else 0L
+
+    @Synchronized fun saveStore(account: String?, raw: String, storeId: Long) {
+        require(storeId > 0L) { "Укажите ID магазина Ленты" }
+        val address = raw.trim().take(500)
+        require(address.isNotBlank()) { "Укажите адрес магазина Ленты" }
+        val key = prefix(account)
+        check(prefs.edit().putString("${key}_store_address", address)
+            .putLong("${key}_store_id", storeId).commit())
+        save(account, address)
+        storeFlows[account]?.value = storeId
+        if (_current.value.account == account) _current.value = selection(account)
+    }
 
     @Synchronized fun read(account: String?): LentaAddressVersion? {
         val key = prefix(account)
@@ -44,7 +74,8 @@ internal class LentaAddressSettings(context: Context) {
         check(prefs.edit().putString("${key}_address", value.address)
             .putLong("${key}_at",value.at).putString("${key}_id",value.id).commit())
         flows[account]?.value = value.address
-        if (_current.value.account == account) _current.value = LentaAddressSelection(account,value.address)
+        storeFlows[account]?.value = selectedStoreId(account, value.address)
+        if (_current.value.account == account) _current.value = selection(account)
     }
 
     @Synchronized fun selectAccount(account: String?) {
@@ -56,7 +87,7 @@ internal class LentaAddressSettings(context: Context) {
                 write(account,LentaAddressVersion(old.address,0L,UUID.randomUUID().toString()))
             check(prefs.edit().putString("legacy_owner",account).commit())
         }
-        _current.value = LentaAddressSelection(account,read(account)?.address.orEmpty())
+        _current.value = selection(account)
     }
 
     @Synchronized fun save(account: String?, raw: String) {

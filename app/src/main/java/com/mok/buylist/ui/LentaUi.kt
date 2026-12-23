@@ -68,6 +68,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     val app = context.applicationContext as ShoppingApp
     val catalog = context.lentaCatalog
     val address by catalog.address.collectAsStateWithLifecycle()
+    val lentaStoreId by catalog.storeId.collectAsStateWithLifecycle()
     val saved by catalog.products.collectAsStateWithLifecycle()
     val barcodeRows by catalog.barcodeRows.collectAsStateWithLifecycle()
     val ready by catalog.ready.collectAsStateWithLifecycle()
@@ -76,12 +77,13 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
     val useLenta = session?.let { it.options.usesLenta(it.source) } ?: true
     val requestedMagnit = session?.let { it.options.usesMagnit(it.source) } == true && onMagnit != null
     val useMagnit = requestedMagnit && !isBarcodeSearch(trimmed)
-    val networkAddress = if (useLenta) address else ""
+    val networkAddress = if (useLenta && lentaStoreId > 0L) address else ""
     val magnitStoreCode = session?.options?.magnitStoreCode ?: MAGNIT_STORE_CODE
-    val listState = key(trimmed, networkAddress, session?.source, magnitStoreCode) { rememberLazyListState() }
+    val listState = key(trimmed, networkAddress, lentaStoreId, session?.source, magnitStoreCode) { rememberLazyListState() }
     val dismissKeyboard = rememberDismissKeyboard()
     val scope = rememberCoroutineScope()
-    val controller = remember(catalog, scope) { LentaSearchController(catalog::search, scope, catalog::barcodeAliases) }
+    val controller = remember(catalog, scope, lentaStoreId) { LentaSearchController(catalog::search, scope, catalog::barcodeAliases) }
+    DisposableEffect(controller) { onDispose { controller.stop() } }
     val magnitController = remember(app, scope, magnitStoreCode) {
         MagnitSearchController({ text, offset -> app.magnitCatalog.search(text, offset, magnitStoreCode) }, scope)
     }
@@ -121,11 +123,11 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
         } else rows
         sortProductRows(ranked, sort)
     }
-    LaunchedEffect(trimmed, networkAddress, saved, barcodeRows, onlineOnly, ready, otherLocalMatches) {
+    LaunchedEffect(controller, trimmed, networkAddress, saved, barcodeRows, onlineOnly, ready, otherLocalMatches) {
         if (ready) controller.update(trimmed, networkAddress, saved, onlineOnly,
             fullSearch = sort != ProductSort.DEFAULT, otherLocalMatches = otherLocalMatches, autoSearch = autoSearchStores)
     }
-    LaunchedEffect(sort, ready, useLenta) {
+    LaunchedEffect(controller, sort, ready, useLenta) {
         if (ready && useLenta) controller.setFullSearch(sort != ProductSort.DEFAULT)
     }
     LaunchedEffect(trimmed, useMagnit, magnitController, ready, onlineOnly, otherLocalMatches, localSavedMatch, sort, customResults, autoSearchStores, groupByOrigin) {
@@ -188,8 +190,8 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                 Modifier.fillMaxWidth().weight(1f), state = listState, overscrollEffect = null,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (useLenta && address.isBlank() && trimmed.length >= 2 && ready) item(key = "search-address") {
-                    FreshCutStatusCard("Магазин не выбран", "Для поиска в Ленте укажите адрес магазина.", "Указать адрес", onSettings)
+                if (useLenta && (address.isBlank() || lentaStoreId <= 0L) && trimmed.length >= 2 && ready) item(key = "search-address") {
+                    FreshCutStatusCard("Магазин не выбран", "Для поиска в Ленте укажите адрес и ID магазина.", "Настройки магазинов", onSettings)
                 }
                 if (useLenta && state.failed && !lentaSearching) item(key = "search-error") {
                     FreshCutStatusCard("Не удалось загрузить товары Ленты",
