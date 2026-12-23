@@ -19,6 +19,51 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+internal data class LentaStore(
+    val code: String,
+    val city: String,
+    val address: String,
+    val type: String,
+) {
+    val fullAddress: String get() = listOf(city, address).filter { it.isNotBlank() }.joinToString(", ")
+    val typeLabel: String get() = when (type.lowercase()) {
+        "hypermarket", "hyper" -> "Гипермаркет"
+        "supermarket", "super" -> "Супермаркет"
+        "econom" -> "Лента Эконом"
+        "zoo" -> "Зоомагазин"
+        "alco" -> "Алкомаркет"
+        else -> "Лента"
+    }
+}
+
+internal data class LentaStorePage(val stores: List<LentaStore>, val hasMore: Boolean)
+
+internal fun resolveLentaStoreId(store: LentaStore, hubs: org.json.JSONArray): Long {
+    fun addressTokens(value: String): Set<String> = value.lowercase(java.util.Locale.ROOT)
+        .replace('ё', 'е').split(Regex("[^\\p{L}\\p{N}]+"))
+        .filter { it.isNotBlank() && it !in setOf("ул", "улица", "д", "дом", "г", "город") }.toSet()
+    val address = addressTokens(store.fullAddress)
+    val formats = when (store.type.lowercase()) {
+        "hypermarket", "hyper" -> setOf("hyper")
+        "supermarket", "super" -> setOf("super")
+        "econom", "zoo", "alco", "mm" -> setOf(store.type.lowercase())
+        else -> emptySet()
+    }
+    val matching = (0 until hubs.length()).mapNotNull { hubs.optJSONObject(it) }.filter { hub ->
+        address.isNotEmpty() && addressTokens(hub.optString("address")).containsAll(address) &&
+            (formats.isEmpty() || hub.optString("format").lowercase() in formats) &&
+            hub.has("distance") && hub.optDouble("distance", -1.0) == 0.0
+    }
+    val named = matching.filter { hub ->
+        hub.optString("name").filter(Char::isDigit).trimStart('0') == store.code.trimStart('0')
+    }
+    val candidates = if (named.isNotEmpty()) named else matching
+    val ids = candidates.mapNotNull { hub ->
+        hub.optLong("storeId").takeIf { it > 0L } ?: hub.optLong("aliasId").takeIf { it > 0L }
+    }.distinct()
+    return ids.singleOrNull() ?: error("Лента не подтвердила ID выбранного магазина")
+}
+
 data class LentaProduct(
     val id: Long, val name: String, val image: String, val pack: String,
     val price: String, val priceType: String, val ean: String, val address: String,
@@ -222,6 +267,25 @@ class LentaCatalog internal constructor(context: Context, private val db: AppDat
             dao.upsertTombstone(Tombstone(TombKind.PRODUCT.code, id.toString(), at))
             dao.upsertStoreProducts(retiredStoreMemberships(dao.getStoreProducts(), at) { it.productKey == "lenta:$id" })
         }
+    }
+
+    internal suspend fun searchStores(query: String, page: Int = 1): LentaStorePage = withContext(Dispatchers.IO) {
+        require(page >= 1)
+        val data = call("storefront_stores_list", JSONObject().put("query", query.trim()).put("page", page))
+        val items = data.getJSONArray("items")
+        val stores = (0 until items.length()).mapNotNull { index ->
+            val item = items.getJSONObject(index)
+            val code = item.optString("id")
+            val address = item.optString("address")
+            if (code.isBlank() || address.isBlank() || !item.optBoolean("pickupAvailable")) null
+            else LentaStore(code, item.optString("city"), address, item.optString("type"))
+        }
+        LentaStorePage(stores, page.toLong() * 10L < data.optLong("total", page.toLong() * 10L))
+    }
+
+    internal suspend fun resolveStore(store: LentaStore): Long = withContext(Dispatchers.IO) {
+        val data = call("storefront_resolve_store", JSONObject().put("storeCode", store.code))
+        resolveLentaStoreId(store, data.getJSONArray("hubs"))
     }
 
     suspend fun search(query: String, address: String, page: Int = 1, storeId: Long = 0): List<LentaProduct> = withContext(Dispatchers.IO) {

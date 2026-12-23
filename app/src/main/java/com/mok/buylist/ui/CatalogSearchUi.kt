@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mok.buylist.R
 import com.mok.buylist.ShoppingApp
+import com.mok.buylist.lentaCatalog
+import kotlinx.coroutines.launch
 import com.mok.buylist.data.*
 import com.mok.buylist.ui.theme.LocalPalette
 import com.mok.buylist.ui.theme.UiTextStyles
@@ -77,10 +79,10 @@ internal fun CatalogStoreSettingsEditor(onDismiss: () -> Unit, sheet: Boolean = 
     var draft by remember(selection.account, saved) { mutableStateOf(saved) }
     var lentaAddress by rememberSaveable(selection.account, selection.address) { mutableStateOf(selection.address) }
     var lentaStoreId by rememberSaveable(selection.account, selection.storeId) {
-        mutableStateOf(selection.storeId.takeIf { it > 0L }?.toString().orEmpty())
+        mutableStateOf(selection.storeId)
     }
     val p = LocalPalette.current
-    val parsedLentaStoreId = lentaStoreId.toLongOrNull()?.takeIf { it > 0L }
+    val parsedLentaStoreId = lentaStoreId.takeIf { it > 0L }
     val valid = !draft.lentaEnabled || (lentaAddress.isNotBlank() && parsedLentaStoreId != null)
     val dirty = draft != saved || lentaAddress.trim() != selection.address ||
         parsedLentaStoreId != selection.storeId.takeIf { it > 0L }
@@ -110,11 +112,10 @@ internal fun CatalogStoreSettingsEditor(onDismiss: () -> Unit, sheet: Boolean = 
                     draft = draft.copy(lentaEnabled = it)
                 }
                 if (draft.lentaEnabled) {
-                    Text("Выбранный магазин", color = p.textSecondary, style = UiTextStyles.caption)
-                    SheetTextField(lentaAddress, { lentaAddress = it.take(500) }, "Город, улица и дом")
-                    SheetTextField(lentaStoreId, { lentaStoreId = it.filter { char -> char in '0'..'9' }.take(19) }, "ID магазина (storeId)")
-                    if (parsedLentaStoreId == null) Text("Укажите ID хаба Ленты, не код торгового комплекса.",
-                        color = p.textSecondary, style = UiTextStyles.bodySmall)
+                    LentaStoreSelector(lentaStoreId, lentaAddress) { store, id ->
+                        lentaAddress = store.fullAddress
+                        lentaStoreId = id
+                    }
                 }
             }
             AppCard {
@@ -138,6 +139,98 @@ internal fun CatalogStoreSettingsEditor(onDismiss: () -> Unit, sheet: Boolean = 
     else {
         fields()
         SheetSaveAction(valid = dirty && valid, busy = false, onSave = save)
+    }
+}
+
+@Composable
+private fun LentaStoreSelector(selectedId: Long, selectedAddress: String, onSelect: (LentaStore, Long) -> Unit) {
+    val catalog = LocalContext.current.lentaCatalog
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val dismissKeyboard = rememberDismissKeyboard()
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var stores by remember { mutableStateOf<List<LentaStore>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var resolving by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var page by remember { mutableStateOf(1) }
+    var hasMore by remember { mutableStateOf(false) }
+    var retry by remember { mutableStateOf(0) }
+    LaunchedEffect(catalog, expanded, query, page, retry) {
+        if (page == 1) {
+            stores = emptyList()
+            hasMore = false
+        }
+        failure = null
+        if (!expanded || query.trim().length < 2) {
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        try {
+            if (page == 1) kotlinx.coroutines.delay(450)
+            val result = catalog.searchStores(query.trim(), page)
+            stores = (if (page == 1) result.stores else stores + result.stores).distinctBy { it.code }
+            hasMore = result.hasMore
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failure = "Не удалось загрузить магазины Ленты."
+        } finally {
+            loading = false
+        }
+    }
+    Text("Выбранный магазин", color = p.textSecondary, style = UiTextStyles.caption)
+    Text(selectedAddress.ifBlank { "Магазин не выбран" }, color = p.text, style = UiTextStyles.bodyStrong)
+    if (selectedId > 0L) Text("ID $selectedId", color = p.textSecondary, style = UiTextStyles.caption)
+    else Text("Выберите магазин, чтобы получить его ID автоматически.", color = p.textSecondary, style = UiTextStyles.bodySmall)
+    FreshCutSecondaryButton(if (expanded) "Свернуть поиск" else "Выбрать магазин", {
+        if (!resolving) {
+            expanded = !expanded
+            page = 1
+            if (expanded && query.isBlank()) query = selectedAddress.substringBefore(',').trim()
+            if (!expanded) dismissKeyboard()
+        }
+    })
+    if (expanded) {
+        SheetTextField(query, { if (!resolving) { page = 1; query = it.take(200) } }, "Город или адрес")
+        if (resolving) FreshCutLoading("Определение ID магазина…", compact = true)
+        else {
+            if (loading) FreshCutLoading("Поиск магазинов…", compact = true)
+            failure?.let { message ->
+                SheetFormError(message)
+                FreshCutSecondaryButton("Повторить поиск", { retry++ })
+            }
+            if (!loading && failure == null && stores.isEmpty() && query.trim().length >= 2 && !hasMore)
+                FreshCutEmptyState(R.drawable.ic_store, "Магазины не найдены", compact = true, fillAvailable = false)
+            stores.forEach { store ->
+                FreshCutListRow(R.drawable.ic_store, store.fullAddress, store.typeLabel,
+                    selected = false, showChevron = false,
+                    onClick = {
+                        if (!resolving && !loading) {
+                            resolving = true
+                            failure = null
+                            dismissKeyboard()
+                            scope.launch {
+                                try {
+                                    val id = catalog.resolveStore(store)
+                                    onSelect(store, id)
+                                    expanded = false
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    failure = "Не удалось подтвердить ID магазина. Выберите магазин повторно."
+                                } finally {
+                                    resolving = false
+                                }
+                            }
+                        }
+                    })
+            }
+            if (!loading && hasMore && failure == null)
+                FreshCutSecondaryButton("Показать ещё", { page++ })
+        }
     }
 }
 

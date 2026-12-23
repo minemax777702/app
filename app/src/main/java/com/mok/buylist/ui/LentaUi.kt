@@ -191,7 +191,7 @@ internal fun LentaSuggestions(query: String, modifier: Modifier = Modifier,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (useLenta && (address.isBlank() || lentaStoreId <= 0L) && trimmed.length >= 2 && ready) item(key = "search-address") {
-                    FreshCutStatusCard("Магазин не выбран", "Для поиска в Ленте укажите адрес и ID магазина.", "Настройки магазинов", onSettings)
+                    FreshCutStatusCard("Магазин не выбран", "Для поиска в Ленте выберите магазин в настройках.", "Настройки магазинов", onSettings)
                 }
                 if (useLenta && state.failed && !lentaSearching) item(key = "search-error") {
                     FreshCutStatusCard("Не удалось загрузить товары Ленты",
