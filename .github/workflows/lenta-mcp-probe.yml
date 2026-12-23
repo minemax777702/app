@@ -63,6 +63,8 @@ jobs:
                   break
           stores = call('tools/call', {'name':'storefront_stores_list','arguments':args}, 4)
           print('Stores reply:', json.dumps(stores, ensure_ascii=False)[:10000], flush=True)
+          resolved = call('tools/call', {'name':'storefront_resolve_store','arguments':{'storeCode':'0050'}}, 5)
+          print('Resolved reply:', json.dumps(resolved, ensure_ascii=False)[:10000], flush=True)
           search = next(t for t in tools['result']['tools'] if t['name'] == 'storefront_products_search')
           print('Search schema:', json.dumps(search.get('inputSchema'), ensure_ascii=False))
           result = call('tools/call', {'name': 'storefront_products_search', 'arguments': {'query':'хлеб','page':1,'channel':'locc','storeId':50}}, 3)
